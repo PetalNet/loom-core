@@ -1,0 +1,29 @@
+name: loom_ui_shell
+description: "A new Flutter project."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_svg: ^2.5.1
+  lucide_icons_flutter: ^4.0.5
+  material_ui: ^1.1.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  fonts:
+    - family: Geist
+      fonts:
+        - asset: assets/Geist.ttf
+  assets:
+    - assets/discord.svg
+    - assets/googlechat.svg
