@@ -68,7 +68,13 @@ Future<T?> go<T>(BuildContext c, Widget page) => Navigator.of(c).push<T>(
     pageBuilder: (_, _, _) => page,
     transitionsBuilder: (_, a, _, child) => FadeTransition(
       opacity: CurvedAnimation(parent: a, curve: Curves.fastOutSlowIn),
-      child: child,
+      child: ScaleTransition(
+        scale: Tween(
+          begin: .97,
+          end: 1.0,
+        ).animate(CurvedAnimation(parent: a, curve: Curves.easeOutBack)),
+        child: child,
+      ),
     ),
   ),
 );
@@ -159,13 +165,19 @@ class Avatar extends StatelessWidget {
   });
   @override
   Widget build(BuildContext c) {
+    final photo = const {
+      'ines': 'chelsea',
+      'june': 'camera',
+      'studio': 'rocket',
+      'sage': 'coffee',
+    }[p.id];
     final routes = [
       ...p.routes.where((r) => r.roomId != active).toList().reversed,
       ...p.routes.where((r) => r.roomId == active),
     ];
     return SizedBox(
-      width: size + 4,
-      height: size + 4,
+      width: size,
+      height: size,
       child: Stack(
         children: [
           ClipOval(
@@ -174,9 +186,22 @@ class Avatar extends StatelessWidget {
               height: size,
               color: plate(c),
               alignment: Alignment.center,
-              child: p.kind == Kind.chats
+              child: photo != null
+                  ? Image.asset(
+                      'assets/avatars/$photo.jpg',
+                      width: size,
+                      height: size,
+                      fit: BoxFit.cover,
+                    )
+                  : p.kind == Kind.chats
                   ? Text(
-                      p.name.split(' ').map((s) => s[0]).take(2).join(),
+                      p.name
+                          .trim()
+                          .split(RegExp(r'\s+'))
+                          .where((s) => s.isNotEmpty)
+                          .take(2)
+                          .map((s) => s.characters.first)
+                          .join(),
                       style: type(size * .34, FontWeight.w500),
                     )
                   : Icon(

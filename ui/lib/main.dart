@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import 'style.dart';
 import 'mock.dart';
+import 'live.dart';
 import 'conversation.dart';
 import 'account.dart';
 
@@ -22,7 +23,29 @@ class LoomApp extends StatefulWidget {
 
 class _LoomAppState extends State<LoomApp> {
   final demo = MockLoom();
-  late LoomSession session = demo;
+  LoomSession? session;
+  final liveBook = PeopleBook([], {}, {}, fromRooms: true);
+  bool booting = true;
+  String? bootError;
+  @override
+  void initState() {
+    super.initState();
+    boot();
+  }
+
+  Future<void> boot() async {
+    try {
+      final s = await LiveSession.restore();
+      if (mounted) setState(() => session = s);
+    } catch (_) {
+      if (mounted) {
+        setState(() => bootError = 'Could not restore this device session.');
+      }
+    } finally {
+      if (mounted) setState(() => booting = false);
+    }
+  }
+
   final prefs = Preferences();
   @override
   void dispose() {
@@ -39,13 +62,24 @@ class _LoomAppState extends State<LoomApp> {
       theme: theme(false),
       darkTheme: theme(true),
       themeMode: prefs.night ? ThemeMode.dark : ThemeMode.light,
-      home: Inbox(
-        key: ObjectKey(session),
-        session: session,
-        people: demo.book,
-        prefs: prefs,
-        onLogin: (s) => setState(() => session = s),
-      ),
+      home: booting
+          ? const Scaffold(body: Center(child: CircularProgressIndicator()))
+          : session == null
+          ? LoginPage(
+              live: true,
+              initialError: bootError,
+              onSession: (s) => setState(() => session = s),
+              onPreview: () => setState(() => session = demo),
+            )
+          : Inbox(
+              key: ObjectKey(session),
+              session: session!,
+              people: session is MockLoom
+                  ? (session as MockLoom).book
+                  : liveBook,
+              prefs: prefs,
+              onLogin: (s) => setState(() => session = s),
+            ),
     ),
   );
 }
@@ -102,10 +136,11 @@ class _InboxState extends State<Inbox> {
     };
   });
   String filter = 'All', query = '';
+  String? pressed;
   bool searching = false;
   final read = <String>{}; // Local to the fixture session; no receipt is sent.
   void open(Contact p, {String? room}) {
-    setState(() => read.add(p.id));
+    if (widget.session is MockLoom) setState(() => read.add(p.id));
     widget.prefs.tick();
     go(
       context,
@@ -184,6 +219,18 @@ class _InboxState extends State<Inbox> {
                       )
                     : Text('Inbox', style: type(23, FontWeight.w600)),
                 actions: [
+                  IconButton(
+                    tooltip: 'Settings',
+                    icon: const Icon(LucideIcons.settings2),
+                    onPressed: () => go(
+                      c,
+                      SettingsPage(
+                        prefs: widget.prefs,
+                        session: widget.session,
+                        onLogin: widget.onLogin,
+                      ),
+                    ),
+                  ),
                   IconButton(
                     tooltip: searching ? 'Close search' : 'Search inbox',
                     icon: Icon(
@@ -295,7 +342,7 @@ class _InboxState extends State<Inbox> {
                                           tag: r.contact.id,
                                           child: Avatar(
                                             r.contact,
-                                            size: 48,
+                                            size: 80,
                                             active:
                                                 read.contains(r.contact.id) ||
                                                     r.unread == 0
@@ -367,7 +414,9 @@ class _InboxState extends State<Inbox> {
                     ),
                   ),
                 ),
-              SliverList.builder(
+              SliverList.separated(
+                separatorBuilder: (_, _) =>
+                    const Divider(indent: 80, height: .36, thickness: .36),
                 itemCount: visible.length,
                 itemBuilder: (c, i) {
                   final r = visible[i],
@@ -375,77 +424,115 @@ class _InboxState extends State<Inbox> {
                           .firstWhere((e) => e.roomId == r.latest.roomId)
                           .network;
                   final unread = read.contains(r.contact.id) ? 0 : r.unread;
-                  return ListTile(
+                  return Listener(
                     key: ValueKey(r.contact.id),
-                    onTap: () => pick(r),
-                    minVerticalPadding: 10,
-                    horizontalTitleGap: 10,
-                    contentPadding: const EdgeInsets.only(left: 15, right: 15),
-                    leading: Hero(
-                      tag: r.contact.id,
-                      child: Avatar(
-                        r.contact,
-                        active: unread > 0 ? r.latest.roomId : null,
-                      ),
-                    ),
-                    title: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            r.contact.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(c).textTheme.bodyLarge!.copyWith(
-                              fontWeight: unread > 0
-                                  ? FontWeight.w600
-                                  : FontWeight.w500,
-                            ),
+                    onPointerDown: (_) =>
+                        setState(() => pressed = r.contact.id),
+                    onPointerUp: (_) => setState(() => pressed = null),
+                    onPointerCancel: (_) => setState(() => pressed = null),
+                    child: AnimatedScale(
+                      scale:
+                          pressed == r.contact.id &&
+                              !MediaQuery.disableAnimationsOf(c)
+                          ? 0.985
+                          : 1,
+                      duration: motion(c),
+                      curve: Curves.easeOutBack,
+                      child: ListTile(
+                        onTap: () => pick(r),
+                        minTileHeight: 80,
+                        minVerticalPadding: 8,
+                        horizontalTitleGap: 9,
+                        contentPadding: const EdgeInsets.only(
+                          left: 23,
+                          right: 16,
+                        ),
+                        leading: Hero(
+                          tag: r.contact.id,
+                          child: Avatar(
+                            r.contact,
+                            size: 48,
+                            active: unread > 0 ? r.latest.roomId : null,
                           ),
                         ),
-                        const SizedBox(width: 10),
-                        Text(
-                          DateUtils.isSameDay(r.latest.time, DateTime.now())
-                              ? clock(r.latest.time)
-                              : 'Yesterday',
-                          style: type(13, FontWeight.w400, muted(c)),
-                        ),
-                        Icon(
-                          LucideIcons.chevronRight,
-                          size: 15,
-                          color: muted(c),
-                        ),
-                      ],
-                    ),
-                    subtitle: Padding(
-                      padding: const EdgeInsets.only(right: 20),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              r.latest.body,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(c).textTheme.bodyMedium!
-                                  .copyWith(height: 1.5, color: muted(c)),
-                            ),
-                          ),
-                          if (unread > 0)
-                            Container(
-                              margin: const EdgeInsets.only(left: 8),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: dye(net),
-                                borderRadius: BorderRadius.circular(20),
-                              ),
+                        title: Row(
+                          children: [
+                            Expanded(
                               child: Text(
-                                '$unread',
-                                style: type(12, FontWeight.w600, Colors.white),
+                                r.contact.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(c).textTheme.bodyLarge!
+                                    .copyWith(
+                                      fontWeight: unread > 0
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
+                                    ),
                               ),
                             ),
-                        ],
+                            const SizedBox(width: 10),
+                            Text(
+                              DateUtils.isSameDay(r.latest.time, DateTime.now())
+                                  ? clock(r.latest.time)
+                                  : DateUtils.isSameDay(
+                                      r.latest.time,
+                                      DateTime.now().subtract(
+                                        const Duration(days: 1),
+                                      ),
+                                    )
+                                  ? 'Yesterday'
+                                  : r.latest.time.millisecondsSinceEpoch == 0
+                                  ? ''
+                                  : MaterialLocalizations.of(c)
+                                        .formatShortMonthDay(r.latest.time),
+                              style: type(13, FontWeight.w400, muted(c)),
+                            ),
+                          ],
+                        ),
+                        subtitle: Padding(
+                          padding: const EdgeInsets.only(top: 3),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  r.latest.body,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(c).textTheme.bodyMedium!
+                                      .copyWith(
+                                        height: 1.35,
+                                        color: unread > 0
+                                            ? Theme.of(c).colorScheme.onSurface
+                                            : muted(c),
+                                        fontWeight: unread > 0
+                                            ? FontWeight.w600
+                                            : FontWeight.w400,
+                                      ),
+                                ),
+                              ),
+                              if (unread > 0)
+                                Container(
+                                  margin: const EdgeInsets.only(left: 8),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: dye(net),
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                  child: Text(
+                                    '$unread',
+                                    style: type(
+                                      12,
+                                      FontWeight.w600,
+                                      Colors.white,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                   );

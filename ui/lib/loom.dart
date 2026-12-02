@@ -10,6 +10,11 @@ abstract interface class LoomSession {
   Stream<List<TimelineEntry>> timeline({required String roomId});
   Future<bool> paginateBack({required String roomId, required int count});
   Future<void> sendText({required String roomId, required String body});
+  Future<void> react({
+    required String roomId,
+    required String itemId,
+    required String key,
+  });
   Future<void> recover({required String recoveryKey});
   Future<E2eeStatus> e2EeStatus();
 }
@@ -69,6 +74,7 @@ typedef Event = ({
   DateTime time,
   Delivery delivery,
   DateTime? readAt,
+  Map<String, int> reactions,
 });
 typedef ThreadRow = ({
   Contact contact,
@@ -82,40 +88,59 @@ class PeopleBook {
   final List<Contact> contacts;
   final Set<String> pins;
   final Map<String, Folder> folders;
-  PeopleBook(this.contacts, this.pins, this.folders);
-  Stream<List<ThreadRow>> inbox(LoomSession session) =>
-      applyEdits(snapshots(session.rooms())).map((rooms) {
-        final byId = {for (final r in rooms) r.id: r};
-        final rows = <ThreadRow>[];
-        for (final p in contacts) {
-          final group = p.routes.map((r) => byId[r.roomId]).nonNulls.toList()
-            ..sort(
-              (a, b) =>
-                  (b.lastTs ?? BigInt.zero).compareTo(a.lastTs ?? BigInt.zero),
-            );
-          if (group.isEmpty) continue;
-          final r = group.first;
-          rows.add((
-            contact: p,
-            pinned: pins.contains(p.id),
-            folder: folders[p.id] ?? Folder.inbox,
-            unread: group.fold(0, (n, r) => n + r.unread.toInt()),
-            latest: (
+  final bool fromRooms;
+  PeopleBook(this.contacts, this.pins, this.folders, {this.fromRooms = false});
+  Stream<List<ThreadRow>> inbox(
+    LoomSession session,
+  ) => applyEdits(snapshots(session.rooms())).map((rooms) {
+    final byId = {for (final r in rooms) r.id: r};
+    if (fromRooms) {
+      // No bridge or stable person IDs in RoomSummary yet. Never merge by name.
+      contacts
+        ..clear()
+        ..addAll(
+          rooms.map(
+            (r) => (
               id: r.id,
-              roomId: r.id,
-              body: r.lastMessage ?? '',
-              time: DateTime.fromMillisecondsSinceEpoch(r.lastTs?.toInt() ?? 0),
-              delivery: r.lastSender == session.userId()
-                  ? Delivery.sent
-                  : Delivery.received,
-              readAt: null,
+              name: r.name.isEmpty ? r.id : r.name,
+              kind: Kind.chats,
+              routes: [(roomId: r.id, network: Network.matrix, handle: r.id)],
             ),
-          ));
-        }
-        return rows..sort((a, b) => b.latest.time.compareTo(a.latest.time));
-      });
+          ),
+        );
+    }
+    final rows = <ThreadRow>[];
+    for (final p in contacts) {
+      final group = p.routes.map((r) => byId[r.roomId]).nonNulls.toList()
+        ..sort(
+          (a, b) =>
+              (b.lastTs ?? BigInt.zero).compareTo(a.lastTs ?? BigInt.zero),
+        );
+      if (group.isEmpty) continue;
+      final r = group.first;
+      rows.add((
+        contact: p,
+        pinned: pins.contains(p.id),
+        folder: folders[p.id] ?? Folder.inbox,
+        unread: group.fold(0, (n, r) => n + r.unread.toInt()),
+        latest: (
+          id: r.id,
+          roomId: r.id,
+          body: r.lastMessage ?? '',
+          time: DateTime.fromMillisecondsSinceEpoch(r.lastTs?.toInt() ?? 0),
+          delivery: r.lastSender == session.userId()
+              ? Delivery.sent
+              : Delivery.received,
+          readAt: null,
+          reactions: const <String, int>{},
+        ),
+      ));
+    }
+    return rows..sort((a, b) => b.latest.time.compareTo(a.latest.time));
+  });
   Stream<List<Event>> conversation(LoomSession session, Contact p) =>
       Stream.multi((sink) {
+        final me = session.userId();
         final parts = <String, List<Event>>{};
         final subs = [
           for (final r in p.routes)
@@ -123,6 +148,7 @@ class PeopleBook {
               entries,
             ) {
               parts[r.roomId] = entries
+                  .where((e) => e.kind != 'state')
                   .map(
                     (e) => (
                       id: e.id,
@@ -133,16 +159,20 @@ class PeopleBook {
                           ? 'Message removed'
                           : e.body,
                       time: DateTime.fromMillisecondsSinceEpoch(e.ts.toInt()),
-                      delivery: e.kind == 'utd' || e.kind == 'redacted'
+                      delivery: e.kind != 'text'
                           ? Delivery.system
                           : !e.isOwn
                           ? Delivery.received
                           : switch (e.sendState) {
                               'failed' => Delivery.failed,
                               'sending' => Delivery.queued,
-                              _ => Delivery.sent,
+                              _ =>
+                                e.readBy.any((id) => id != me)
+                                    ? Delivery.read
+                                    : Delivery.sent,
                             },
                       readAt: null,
+                      reactions: e.reactions,
                     ),
                   )
                   .toList();
@@ -163,6 +193,4 @@ class PeopleBook {
 /// Optional event relations not exposed by the spike DTO. Keys are room + event.
 abstract interface class EventAnnotations {
   DateTime? readTime(String room, String event);
-  String? ownReaction(String room, String event);
-  void toggleReaction(String room, String event, String reaction);
 }

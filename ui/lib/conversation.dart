@@ -3,6 +3,12 @@
 // Loom supplies projected Matrix events and composer routes; see third_party/openbubbles/NOTICE.
 import 'package:flutter_svg/flutter_svg.dart';
 
+import 'dart:io';
+
+import 'package:image_picker/image_picker.dart';
+import 'package:record/record.dart';
+import 'package:path_provider/path_provider.dart';
+
 import 'openbubbles/tail_clipper.dart';
 import 'openbubbles/reaction_clipper.dart';
 import 'style.dart';
@@ -50,8 +56,50 @@ class _ConversationState extends State<Conversation> {
   (String, String)? expanded;
   String? error;
   bool sending = false;
+  final recorder = AudioRecorder();
+  bool recording = false, capturing = false;
+  XFile? photo;
+  File? voice;
+  Future<void> media(ImageSource? source) async {
+    if (capturing) return;
+    setState(() {
+      capturing = true;
+      error = null;
+    });
+    try {
+      if (source != null) {
+        final f = await ImagePicker().pickImage(source: source);
+        if (mounted && f != null) setState(() => photo = f);
+      } else if (recording) {
+        await recorder.stop();
+        if (mounted) setState(() => recording = false);
+      } else if (await recorder.hasPermission()) {
+        final dir = await getTemporaryDirectory();
+        if (!mounted) return;
+        voice = File(
+          '${dir.path}/loom-voice-${DateTime.now().microsecondsSinceEpoch}.m4a',
+        );
+        await recorder.start(const RecordConfig(), path: voice!.path);
+        if (mounted) setState(() => recording = true);
+      } else if (mounted) {
+        setState(() => error = 'Microphone permission is needed to record.');
+      }
+    } catch (_) {
+      if (mounted) setState(() => error = 'Could not capture this attachment.');
+    } finally {
+      if (mounted) setState(() => capturing = false);
+    }
+  }
+
+  Future<void> clearVoice() async {
+    final f = voice;
+    voice = null;
+    if (f != null && await f.exists()) await f.delete();
+  }
+
   @override
   void dispose() {
+    recorder.dispose().whenComplete(clearVoice);
     draft.dispose();
     scroll.dispose();
     super.dispose();
@@ -151,7 +199,15 @@ class _ConversationState extends State<Conversation> {
       ),
     );
     if (mounted && picked != null) {
-      annotations?.toggleReaction(e.roomId, e.id, picked);
+      try {
+        await widget.session.react(
+          roomId: e.roomId,
+          itemId: e.id,
+          key: _reactions[picked]!,
+        );
+      } catch (_) {
+        if (mounted) setState(() => error = 'Reaction not confirmed.');
+      }
     }
   }
 
@@ -211,7 +267,7 @@ class _ConversationState extends State<Conversation> {
                     controller: scroll,
                     reverse: true,
                     physics: const BouncingScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(5, 8, 5, 8),
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                     itemCount: list.length,
                     itemBuilder: (c, j) {
                       final i = list.length - j - 1,
@@ -239,7 +295,7 @@ class _ConversationState extends State<Conversation> {
                           !same(next) ||
                           next!.time.difference(e.time).inMinutes.abs() > 1;
                       final key = (e.roomId, e.id),
-                          reaction = annotations?.ownReaction(e.roomId, e.id),
+                          reaction = e.reactions.keys.firstOrNull,
                           read =
                               annotations?.readTime(e.roomId, e.id) ?? e.readAt;
                       final tapped = expanded == key;
@@ -256,8 +312,16 @@ class _ConversationState extends State<Conversation> {
                       return Padding(
                         key: ValueKey(key),
                         padding: EdgeInsets.only(
-                          top: prev != null && !same(prev) ? 5 : 0,
-                          bottom: next != null && !same(next) ? 5 : 0,
+                          top: prev == null
+                              ? 0
+                              : same(prev) &&
+                                    e.time
+                                            .difference(prev.time)
+                                            .inMinutes
+                                            .abs() <=
+                                        1
+                              ? 2
+                              : 7,
                         ),
                         child: Column(
                           crossAxisAlignment: own
@@ -281,15 +345,13 @@ class _ConversationState extends State<Conversation> {
                               ),
                             Padding(
                               padding: EdgeInsets.only(
-                                top: reaction != null ? 14 : 2,
+                                top: reaction != null ? 12 : 0,
                               ),
                               child: GestureDetector(
                                 onTap: () => setState(
                                   () => expanded = tapped ? null : key,
                                 ),
-                                onLongPress: annotations == null
-                                    ? null
-                                    : () => react(e),
+                                onLongPress: () => react(e),
                                 child: Stack(
                                   clipBehavior: Clip.none,
                                   children: [
@@ -298,15 +360,14 @@ class _ConversationState extends State<Conversation> {
                                       child: Container(
                                         constraints: BoxConstraints(
                                           maxWidth:
-                                              MediaQuery.sizeOf(c).width * .75 -
-                                              40,
+                                              MediaQuery.sizeOf(c).width * .78,
                                           minHeight: 40,
                                         ),
                                         padding: EdgeInsets.fromLTRB(
-                                          own ? 15 : 25,
-                                          10,
-                                          own ? 25 : 15,
-                                          10,
+                                          own ? 13 : 23,
+                                          9,
+                                          own ? 23 : 13,
+                                          9,
                                         ),
                                         color: own ? _sent : _received(c),
                                         child: Text(
@@ -336,7 +397,8 @@ class _ConversationState extends State<Conversation> {
                                         left: own ? -20 : null,
                                         right: own ? null : -20,
                                         child: Semantics(
-                                          label: 'Your reaction: $reaction',
+                                          label:
+                                              'Reactions: ${e.reactions.entries.map((r) => "${r.key} ${r.value}").join(", ")}',
                                           child: Stack(
                                             children: [
                                               ClipPath(
@@ -398,7 +460,7 @@ class _ConversationState extends State<Conversation> {
                                 ),
                                 child: _stamp(
                                   status,
-                                  '${clock(read ?? e.time)}${tapped ? ' · ${p.routes.firstWhere((r) => r.roomId == e.roomId).network.label}' : ''}',
+                                  '${e.delivery == Delivery.read && read == null ? "" : clock(read ?? e.time)}${tapped ? ' · ${p.routes.firstWhere((r) => r.roomId == e.roomId).network.label}' : ''}',
                                 ),
                               ),
                           ],
@@ -410,21 +472,59 @@ class _ConversationState extends State<Conversation> {
               ),
             ),
             if (error != null) Text(error!),
+            if (photo != null || voice != null)
+              ListTile(
+                leading: photo == null
+                    ? const Icon(LucideIcons.mic)
+                    : Image.file(
+                        File(photo!.path),
+                        width: 40,
+                        height: 40,
+                        fit: BoxFit.cover,
+                      ),
+                title: Text(
+                  recording
+                      ? 'Recording…'
+                      : photo != null
+                      ? 'Photo draft'
+                      : 'Voice draft',
+                ),
+                subtitle: const Text(
+                  'Local only. Media sending is not available.',
+                ),
+                trailing: recording
+                    ? null
+                    : IconButton(
+                        tooltip: 'Discard draft',
+                        onPressed: () async {
+                          await clearVoice();
+                          if (mounted) setState(() => photo = null);
+                        },
+                        icon: const Icon(LucideIcons.x),
+                      ),
+              ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(5, 5, 5, 8),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   IconButton(
                     tooltip: 'Send via ${route.network.label}',
+                    constraints: const BoxConstraints.tightFor(
+                      width: 48,
+                      height: 48,
+                    ),
                     onPressed: routes,
-                    icon: const Icon(Icons.add_circle, size: 26),
+                    icon: ExcludeSemantics(
+                      child: Mark(route.network, size: 24),
+                    ),
                   ),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: Container(
                       decoration: BoxDecoration(
-                        border: Border.all(color: _received(c), width: 1.5),
-                        borderRadius: BorderRadius.circular(20),
+                        color: plate(c),
+                        borderRadius: BorderRadius.circular(26),
                       ),
                       clipBehavior: Clip.antiAlias,
                       child: TextField(
@@ -439,26 +539,78 @@ class _ConversationState extends State<Conversation> {
                           fontFamily: 'Roboto',
                         ),
                         decoration: InputDecoration(
-                          hintText: route.network.label,
+                          hintText: 'Message',
                           filled: false,
                           isDense: true,
-                          contentPadding: const EdgeInsets.all(10),
+                          contentPadding: const EdgeInsets.fromLTRB(
+                            16,
+                            14,
+                            4,
+                            14,
+                          ),
                           enabledBorder: InputBorder.none,
                           focusedBorder: InputBorder.none,
                           border: InputBorder.none,
                           suffixIcon: ValueListenableBuilder(
                             valueListenable: draft,
-                            builder: (c, v, _) => IconButton(
-                              tooltip: 'Send message',
-                              onPressed: sending || v.text.trim().isEmpty
-                                  ? null
-                                  : send,
-                              icon: Icon(
-                                Icons.arrow_circle_up,
-                                color: v.text.trim().isEmpty ? muted(c) : _sent,
-                                size: 28,
-                              ),
-                            ),
+                            builder: (c, v, _) => v.text.trim().isEmpty
+                                ? Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      for (final action in [
+                                        (
+                                          LucideIcons.camera,
+                                          'Camera',
+                                          ImageSource.camera,
+                                        ),
+                                        (
+                                          LucideIcons.image,
+                                          'Gallery',
+                                          ImageSource.gallery,
+                                        ),
+                                        (
+                                          recording
+                                              ? LucideIcons.square
+                                              : LucideIcons.mic,
+                                          recording
+                                              ? 'Stop recording'
+                                              : 'Record voice',
+                                          null,
+                                        ),
+                                      ])
+                                        IconButton(
+                                          constraints:
+                                              const BoxConstraints.tightFor(
+                                                width: 48,
+                                                height: 48,
+                                              ),
+                                          tooltip: action.$2,
+                                          onPressed:
+                                              capturing ||
+                                                  (recording &&
+                                                      action.$3 != null) ||
+                                                  (!recording &&
+                                                      (voice != null ||
+                                                          photo != null))
+                                              ? null
+                                              : () => media(action.$3),
+                                          icon: Icon(action.$1, size: 19),
+                                        ),
+                                    ],
+                                  )
+                                : IconButton(
+                                    tooltip: 'Send message',
+                                    onPressed: sending || v.text.trim().isEmpty
+                                        ? null
+                                        : send,
+                                    icon: Icon(
+                                      Icons.arrow_circle_up,
+                                      color: v.text.trim().isEmpty
+                                          ? muted(c)
+                                          : _sent,
+                                      size: 28,
+                                    ),
+                                  ),
                           ),
                         ),
                       ),

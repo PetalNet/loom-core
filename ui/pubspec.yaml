@@ -12,6 +12,11 @@ dependencies:
   flutter_svg: ^2.5.1
   lucide_icons_flutter: ^4.0.5
   material_ui: ^1.1.0
+  loom_spike:
+    path: ../app
+  path_provider: ^2.1.6
+  image_picker: ^1.2.4
+  record: ^7.1.2
 
 dev_dependencies:
   flutter_test:
@@ -25,6 +30,7 @@ flutter:
       fonts:
         - asset: assets/Geist.ttf
   assets:
+    - assets/avatars/
     - third_party/openbubbles/LICENSE
     - third_party/openbubbles/NOTICE
     - third_party/openbubbles/assets/

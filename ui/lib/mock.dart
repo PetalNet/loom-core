@@ -23,17 +23,19 @@ Future<LoomSession?> restoreSession({required String dataDir}) async =>
 
 class MockLoom implements LoomSession, EventAnnotations {
   final _reactions = <(String, String), String>{
-    ('!ines-chat:example.org', 'ines-p4'): 'love',
+    ('!ines-chat:example.org', 'ines-p4'): '❤️',
   };
   @override
-  String? ownReaction(String room, String event) => _reactions[(room, event)];
-  @override
-  void toggleReaction(String room, String event, String reaction) {
-    final key = (room, event);
-    if (_reactions[key] == reaction) {
-      _reactions.remove(key);
+  Future<void> react({
+    required String roomId,
+    required String itemId,
+    required String key,
+  }) async {
+    final target = (roomId, itemId);
+    if (_reactions[target] == key) {
+      _reactions.remove(target);
     } else {
-      _reactions[key] = reaction;
+      _reactions[target] = key;
     }
     _updates.add(null);
   }
@@ -87,6 +89,7 @@ class MockLoom implements LoomSession, EventAnnotations {
           time: day.add(Duration(minutes: mins)),
           delivery: Delivery.received,
           readAt: null,
+          reactions: const <String, int>{},
         ),
       ];
     }
@@ -199,6 +202,7 @@ class MockLoom implements LoomSession, EventAnnotations {
           body: v.$2.$4,
           delivery: v.$2.$3 ? Delivery.read : Delivery.received,
           readAt: v.$2.$3 ? day.add(Duration(minutes: v.$2.$2 + 1)) : null,
+          reactions: const <String, int>{},
         ),
       ),
     );
@@ -255,6 +259,9 @@ class MockLoom implements LoomSession, EventAnnotations {
         .where((e) => e.roomId == roomId)
         .map(
           (e) => TimelineEntry(
+            edited: false,
+            readBy: e.readAt == null ? [] : ['@reader:example.org'],
+            reactions: {?_reactions[(roomId, e.id)]: 1},
             id: e.id,
             sender: e.delivery == Delivery.received
                 ? '@${e.id.split('-').first}:example.org'
@@ -302,6 +309,7 @@ class MockLoom implements LoomSession, EventAnnotations {
       body: body.trim(),
       delivery: Delivery.sent,
       readAt: null,
+      reactions: const <String, int>{},
     ));
     _updates.add(null);
   }

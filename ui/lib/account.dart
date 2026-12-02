@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 
 import 'main.dart' show Preferences;
+import 'live.dart';
 import 'mock.dart' show beeperRequestCode, beeperLogin;
 import 'style.dart';
 
@@ -18,34 +19,42 @@ class SettingsPage extends StatelessWidget {
   Widget build(BuildContext c) => ListenableBuilder(
     listenable: prefs,
     builder: (c, _) => Scaffold(
-      appBar: AppBar(),
+      appBar: AppBar(title: const Text('Settings'), centerTitle: true),
       body: SafeArea(
         top: false,
         child: ListView(
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-              child: Text('Settings', style: type(38, FontWeight.w500)),
-            ),
             const Section('Account'),
             ListTile(
               leading: const CircleAvatar(child: Icon(LucideIcons.userRound)),
-              title: const Text('Avery Lane'),
+              title: Text(
+                session is LiveSession
+                    ? session.userId().split(':').first
+                    : 'Avery Lane',
+              ),
               subtitle: Text(session.userId()),
             ),
             ListTile(
-              leading: const Icon(LucideIcons.logIn),
-              title: const Text('Preview sign-in'),
-              subtitle: const Text('Beeper email code'),
+              leading: const Icon(LucideIcons.shieldCheck),
+              title: const Text('Device verification'),
+              subtitle: const Text('Device, key backup and recovery'),
               trailing: const Icon(LucideIcons.chevronRight, size: 18),
-              onTap: () async {
-                final s = await go<LoomSession>(c, const LoginPage());
-                if (s != null && c.mounted) {
-                  onLogin(s);
-                  Navigator.pop(c);
-                }
-              },
+              onTap: () => go(c, VerificationPage(session: session)),
             ),
+            if (session is! LiveSession)
+              ListTile(
+                leading: const Icon(LucideIcons.logIn),
+                title: const Text('Preview sign-in'),
+                subtitle: const Text('Beeper email code'),
+                trailing: const Icon(LucideIcons.chevronRight, size: 18),
+                onTap: () async {
+                  final s = await go<LoomSession>(c, const LoginPage());
+                  if (s != null && c.mounted) {
+                    onLogin(s);
+                    Navigator.pop(c);
+                  }
+                },
+              ),
             const Section('Preferences'),
             SwitchListTile(
               secondary: const Icon(LucideIcons.moon),
@@ -62,8 +71,10 @@ class SettingsPage extends StatelessWidget {
                 prefs.tick();
               },
             ),
-            const Section('Preview networks', detail: '3'),
-            for (final n in Network.values)
+            if (session is! LiveSession)
+              const Section('Preview networks', detail: '3'),
+            for (final n
+                in session is LiveSession ? <Network>[] : Network.values)
               ListTile(
                 leading: Mark(n, size: 32),
                 title: Text(n.label),
@@ -76,7 +87,9 @@ class SettingsPage extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.all(20),
               child: Text(
-                'Loom  /  UI preview',
+                session is LiveSession
+                    ? 'Loom for Android'
+                    : 'Loom  /  UI preview',
                 style: type(12, FontWeight.w500, muted(c)),
               ),
             ),
@@ -87,8 +100,240 @@ class SettingsPage extends StatelessWidget {
   );
 }
 
+class VerificationPage extends StatefulWidget {
+  final LoomSession session;
+  const VerificationPage({super.key, required this.session});
+  @override
+  State<VerificationPage> createState() => _VerificationState();
+}
+
+class _VerificationState extends State<VerificationPage> {
+  late Future<E2eeStatus> status = widget.session.e2EeStatus();
+  final keyField = TextEditingController();
+  final deviceField = TextEditingController();
+  String? flow, verificationError;
+  VerificationSnapshot? comparison;
+  Future<void> verify([VerificationAction? action]) async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      verificationError = null;
+    });
+    final handle = (widget.session as LiveSession).handle;
+    try {
+      flow ??= await handle.requestDeviceVerification(
+        deviceId: deviceField.text.trim(),
+      );
+      if (action != null) {
+        await handle.verificationAction(flowId: flow!, action: action);
+      }
+      final next = await handle.verificationState(flowId: flow!);
+      if (mounted) {
+        setState(() {
+          comparison = next;
+          if (next.state == 'done') status = widget.session.e2EeStatus();
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => verificationError = 'Could not update verification. Check the device ID and connection.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  String? error;
+  bool busy = false;
+  @override
+  void dispose() {
+    keyField.dispose();
+    deviceField.dispose();
+    super.dispose();
+  }
+
+  Future<void> recover() async {
+    if (busy || keyField.text.trim().isEmpty) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      await widget.session.recover(recoveryKey: keyField.text.trim());
+      if (mounted) {
+        keyField.clear();
+        setState(() => status = widget.session.e2EeStatus());
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => error = 'Recovery failed. Check the key and your connection.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext c) => Scaffold(
+    appBar: AppBar(title: const Text('Device verification')),
+    body: SafeArea(
+      child: FutureBuilder(
+        future: status,
+        builder: (c, s) {
+          if (s.hasError) {
+            return Center(
+              child: TextButton(
+                onPressed: () =>
+                    setState(() => status = widget.session.e2EeStatus()),
+                child: const Text('Status unavailable. Retry'),
+              ),
+            );
+          }
+          if (!s.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final data = s.requireData, live = widget.session is LiveSession;
+          return ListView(
+            padding: const EdgeInsets.all(20),
+            children: [
+              Icon(
+                data.deviceVerified
+                    ? LucideIcons.shieldCheck
+                    : LucideIcons.shield,
+                size: 64,
+              ),
+              const SizedBox(height: 16),
+              Text(
+                live
+                    ? (data.deviceVerified
+                          ? 'Device verified'
+                          : 'Device not verified')
+                    : 'Preview device',
+                textAlign: TextAlign.center,
+                style: type(24, FontWeight.w600),
+              ),
+              const Section('Encryption'),
+              for (final row in [
+                ('Device', data.deviceId),
+                ('Key backup', data.backup),
+                ('Recovery', data.recovery),
+              ])
+                ListTile(title: Text(row.$1), subtitle: Text(row.$2)),
+              if (live) ...[
+                const Section('Verify with another device'),
+                if (flow == null)
+                  TextField(
+                    controller: deviceField,
+                    enabled: !busy,
+                    autocorrect: false,
+                    decoration: const InputDecoration(
+                      labelText: 'Other device ID',
+                    ),
+                  ),
+                if (verificationError != null) Text(verificationError!),
+                if (flow == null)
+                  TextButton(
+                    onPressed: busy ? null : () => verify(),
+                    child: const Text('Request verification'),
+                  )
+                else ...[
+                  Text('Verification: ${comparison?.state ?? "requested"}'),
+                  if (comparison?.decimals case final numbers?
+                      when numbers.length == 3) ...[
+                    const Text(
+                      'Compare all three numbers on the other device.',
+                    ),
+                    SelectableText(
+                      numbers.join('   '),
+                      style: type(24, FontWeight.w600),
+                    ),
+                    FilledButton(
+                      onPressed: busy
+                          ? null
+                          : () => verify(VerificationAction.confirmMatch),
+                      child: const Text('All three match'),
+                    ),
+                  ],
+                  if (comparison?.state == 'ready')
+                    TextButton(
+                      onPressed: busy
+                          ? null
+                          : () => verify(VerificationAction.start),
+                      child: const Text('Start comparison'),
+                    ),
+                  if (comparison?.state == 'sas' &&
+                      comparison?.decimals == null)
+                    TextButton(
+                      onPressed: busy
+                          ? null
+                          : () => verify(VerificationAction.acceptSas),
+                      child: const Text('Accept comparison'),
+                    ),
+                  if (!['cancelled', 'done'].contains(comparison?.state)) ...[
+                    TextButton(
+                      onPressed: busy ? null : () => verify(),
+                      child: const Text('Refresh status'),
+                    ),
+                    TextButton(
+                      onPressed: busy
+                          ? null
+                          : () => verify(VerificationAction.cancel),
+                      child: const Text('Cancel verification'),
+                    ),
+                  ] else
+                    TextButton(
+                      onPressed: () => setState(() {
+                        flow = null;
+                        comparison = null;
+                      }),
+                      child: const Text('Verify another device'),
+                    ),
+                ],
+                const Section('Recover encrypted history'),
+                TextField(
+                  controller: keyField,
+                  enabled: !busy,
+                  obscureText: true,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  decoration: InputDecoration(
+                    labelText: 'Recovery key',
+                    errorText: error,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                FilledButton(
+                  onPressed: busy ? null : recover,
+                  child: Text(busy ? 'Recovering…' : 'Recover keys'),
+                ),
+              ] else
+                const Text(
+                  'No encrypted account is connected in offline preview.',
+                ),
+            ],
+          );
+        },
+      ),
+    ),
+  );
+}
+
 class LoginPage extends StatefulWidget {
-  const LoginPage({super.key});
+  final bool live;
+  final String? initialError;
+  final ValueChanged<LoomSession>? onSession;
+  final VoidCallback? onPreview;
+  const LoginPage({
+    super.key,
+    this.live = false,
+    this.initialError,
+    this.onSession,
+    this.onPreview,
+  });
   @override
   State<LoginPage> createState() => _LoginState();
 }
@@ -116,21 +361,39 @@ class _LoginState extends State<LoginPage> {
             .hasMatch(email.text.trim())) {
           throw const FormatException('Enter an email address.');
         }
-        final id = await beeperRequestCode(email: email.text.trim());
+        final id = widget.live
+            ? await LiveSession.requestCode(email.text.trim())
+            : await beeperRequestCode(email: email.text.trim());
         if (mounted) {
           FocusScope.of(context).unfocus();
           setState(() => request = id);
         }
       } else {
-        final session = await beeperLogin(
-          dataDir: 'preview',
-          request: request!,
-          code: code.text,
-        );
-        if (mounted) Navigator.pop(context, session);
+        final session = widget.live
+            ? await LiveSession.login(request!, code.text.trim())
+            : await beeperLogin(
+                dataDir: 'preview',
+                request: request!,
+                code: code.text,
+              );
+        if (mounted) {
+          if (widget.onSession != null) {
+            widget.onSession!(session);
+          } else {
+            Navigator.pop(context, session);
+          }
+        }
       }
     } on FormatException catch (e) {
       if (mounted) setState(() => error = e.message);
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => error = request == null
+              ? 'Could not request a code. Check your connection.'
+              : 'Could not sign in. Check the code and try again.',
+        );
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -161,7 +424,7 @@ class _LoginState extends State<LoginPage> {
             const SizedBox(height: 8),
             Text(
               verify
-                  ? 'Preview code for ${email.text.trim()}'
+                  ? '${widget.live ? 'Code sent to' : 'Preview code for'} ${email.text.trim()}'
                   : 'Continue with your Beeper email address.',
               style: type(16, FontWeight.w400, muted(c)),
             ),
@@ -213,21 +476,28 @@ class _LoginState extends State<LoginPage> {
                 child: const Text('Change email'),
               ),
             const SizedBox(height: 20),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(LucideIcons.flaskConical, size: 16, color: muted(c)),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    verify
-                        ? 'Use 123456 in this preview.'
-                        : 'UI preview. No email will be sent.',
-                    style: type(13, FontWeight.w400, muted(c)),
+            if (widget.initialError != null) Text(widget.initialError!),
+            if (widget.onPreview != null)
+              TextButton(
+                onPressed: busy ? null : widget.onPreview,
+                child: const Text('Explore offline preview'),
+              ),
+            if (!widget.live)
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(LucideIcons.flaskConical, size: 16, color: muted(c)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      verify
+                          ? 'Use 123456 in this preview.'
+                          : 'UI preview. No email will be sent.',
+                      style: type(13, FontWeight.w400, muted(c)),
+                    ),
                   ),
-                ),
-              ],
-            ),
+                ],
+              ),
           ],
         ),
       ),

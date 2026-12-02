@@ -2,7 +2,27 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:loom_ui_shell/loom.dart';
 import 'package:loom_ui_shell/mock.dart';
 
+class _SameNames extends MockLoom {
+  @override
+  Stream<List<RoomSummary>> rooms() => Stream.value([
+    for (final id in ['!one:x', '!two:x'])
+      RoomSummary(id: id, name: 'Alex', unread: BigInt.one, encrypted: true),
+  ]);
+}
+
 void main() {
+  test(
+    'without identity metadata, equal display names stay separate',
+    () async {
+      final book = PeopleBook([], {}, {}, fromRooms: true);
+      final rows = await book.inbox(_SameNames()).first;
+      expect(
+        rows.map((r) => r.contact.routes.single.roomId),
+        unorderedEquals(['!one:x', '!two:x']),
+      );
+      expect(rows.map((r) => r.unread), [1, 1]);
+    },
+  );
   test('two rooms share one inbox row and timeline; a send uses only the selected room', () async {
     final s = MockLoom(), book = s.book;
     final p = book.contacts.firstWhere((p) => p.name == 'Inés Park');
