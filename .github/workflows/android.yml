@@ -23,8 +23,9 @@ jobs:
         shell: bash -eo pipefail {0}
         working-directory: app
     env:
-      CARGO_BUILD_JOBS: 2
-      GRADLE_OPTS: -Dorg.gradle.workers.max=2
+      # Rust and Gradle share the runner's 8 GiB limit.
+      CARGO_BUILD_JOBS: 1
+      GRADLE_OPTS: -Dorg.gradle.workers.max=1 -Dorg.gradle.jvmargs=-Xmx1536m -Dorg.gradle.daemon=false
     steps:
       # v7's conditional gitdir credentials miss the DynamicUser cache's real path.
       - uses: actions/checkout@v4
@@ -80,12 +81,12 @@ jobs:
           key=$(mktemp "$RUNNER_TEMP/loom.XXXXXX")
           trap 'rm -f "$key"' EXIT
           printf '%s' "$KEYSTORE" | base64 -d > "$key"
-          signer="$ANDROID_HOME/build-tools/36.1.0/apksigner"
+          signer=(java -Xmx256m -jar "$ANDROID_HOME/build-tools/36.1.0/lib/apksigner.jar")
           mkdir -p dist
           for abi in x86_64 arm64-v8a; do
             out="dist/loom-spike-$abi.apk"
-            "$signer" sign --ks "$key" --ks-key-alias loom --ks-pass env:PASSWORD --out "$out" "build/app/outputs/flutter-apk/app-$abi-release.apk"
-            "$signer" verify --print-certs "$out" | grep -Fx 'Signer #1 certificate SHA-256 digest: 0b8713556240e67f618d1b3fb260ea21e7061c82c95a1f874891e4c591def87c'
+            "${signer[@]}" sign --ks "$key" --ks-key-alias loom --ks-pass env:PASSWORD --out "$out" "build/app/outputs/flutter-apk/app-$abi-release.apk"
+            "${signer[@]}" verify --print-certs "$out" | grep -Fx 'Signer #1 certificate SHA-256 digest: 0b8713556240e67f618d1b3fb260ea21e7061c82c95a1f874891e4c591def87c'
           done
 
       - uses: actions/upload-artifact@v7
