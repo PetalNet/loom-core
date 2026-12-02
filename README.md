@@ -20,6 +20,8 @@ Use the Apache-2.0 Rust SDK directly. Element X Android is a reference for call 
 | Encryption, verification and recovery | `matrix-sdk` crypto store, SDK encryption sync, `recovery().recover`, backup/cross-signing and device trust status | `requestDeviceVerification` initiates SAS with another of the user's devices. Use the returned flow ID with `verificationState` and `verificationAction`; confirm only after the user compares all three decimals on both devices. No verification UI is included. |
 | Push contents | No push receiver or push decryption in the spike | After starting sync, `resolveNotification(roomId, eventId)` reuses a single `matrix-sdk-ui` `NotificationClient` coordinated with that session's encryption sync. It returns a message preview (body may be absent), filtered, redacted or not found. Errors remain errors. Distributor registration, background delivery and display are separate. |
 
+A local Matrix fixture verified the Phase 1 core's outbound edit, reply, reaction and public/private read-receipt requests against distinct event IDs. Notification lookup returned room, sender and body for a plaintext message, and `Redacted` for a redacted event. These checks did not use real devices or a push distributor.
+
 **Android push:** use the UnifiedPush distributor to obtain the device endpoint, then register a Matrix HTTP pusher with that endpoint as its push key and `https://ntfy.petalcat.dev/_matrix/push/v1/notify` as the gateway URL. On 2026-12-02 gateway discovery returned HTTP 200 and `{"unifiedpush":{"gateway":"matrix"}}`. This confirms the gateway, not delivery: Phase 1 still needs a background-device notification and tap-to-room test. No separate PetalNet Matrix push server is required for this path.
 
 ## Verified (CLI, `core/examples/cli.rs`, 2026-12-02)
@@ -40,6 +42,8 @@ On the x86-64 `loom-smoke` emulator, the release app signed in with an emailed c
 With that fix, the app listed rooms, decrypted the CLI device's earlier test message, and sent “Android spike send via Rust” in the same test room. A separate Matrix client read back an `m.room.encrypted` event from Android device `WYLXLUQOIB` in the exact room. Both spike devices were logged out; each former token then received HTTP 401 `M_UNKNOWN_TOKEN`.
 
 The first x64 release was **79,666,533 bytes** and took **18m47s** on a partially populated build cache. The subsequent arm64-targeted build took **27m59s** and produced **131,718,592 bytes**, including a stale 61,203,504-byte x64 Rust library from the same build directory. Do not use that number as a phone download estimate; use the clean, per-ABI CI artifacts. The tests exercised x64; arm64 compilation alone is not a phone runtime test.
+
+The [Phase 1 CI job](https://github.com/PetalNet/loom-core/actions/runs/46983524712) built and signed both APKs on VM 116 in **39m59s** (**41m41s** including queue time). Its [APKs](https://github.com/PetalNet/loom-core/actions/runs/46983524712/artifacts/15665130664) are **72,533,732 bytes** for arm64 and **81,929,944 bytes** for x64. Each downloaded APK passed release-certificate verification and contains only the named ABI. The x64 APK installed and cold-launched to the Beeper email-code screen on `emulator-5582`; that final smoke test did not create another device.
 
 ## Build
 
