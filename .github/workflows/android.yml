@@ -1,0 +1,96 @@
+name: Loom Core Android
+
+# Only trusted revisions may execute on the shared builder or use the signing key.
+on:
+  push:
+    branches: [main]
+    paths: ['app/**', 'core/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: loom-core-android-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  apk:
+    runs-on: [self-hosted, petalnet, worker]
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+        working-directory: app
+    env:
+      # Rust and Gradle share the runner's 8 GiB limit.
+      CARGO_BUILD_JOBS: 1
+      GRADLE_OPTS: -Dorg.gradle.workers.max=1 -Dorg.gradle.jvmargs=-Xmx1536m -Dorg.gradle.daemon=false
+    steps:
+      # v7's conditional gitdir credentials miss the DynamicUser cache's real path.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Prepare Flutter and Android SDKs
+        env:
+          HOST_CC_BIN: ${{ vars.LOOM_HOST_CC_BIN }}
+        run: |
+          tools="$RUNNER_TOOL_CACHE/loom"
+          export ANDROID_HOME="$tools/android-sdk"
+          manager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          version=3.50.1
+          mkdir -p "$tools"
+          if [[ $(cat "$tools/flutter.version" 2>/dev/null) != "$version" ]]; then
+            rm -rf "$tools/flutter"
+            curl -fsSL "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${version}-stable.tar.xz" | tar -xJ -C "$tools"
+            echo "$version" > "$tools/flutter.version"
+          fi
+          if [[ ! -x "$manager" ]]; then
+            curl -fsSL -o "$RUNNER_TEMP/clt.zip" https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip
+            unzip -q "$RUNNER_TEMP/clt.zip" -d "$RUNNER_TEMP/clt"
+            mkdir -p "$ANDROID_HOME/cmdline-tools"
+            mv "$RUNNER_TEMP/clt/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+          fi
+          export PATH="$PATH:/run/current-system/sw/bin"
+          # DynamicUser's passwd home isn't the writable HOME provided by the unit.
+          export JAVA_TOOL_OPTIONS="-Duser.home=$HOME -Djava.net.preferIPv4Stack=true"
+          echo "JAVA_TOOL_OPTIONS=$JAVA_TOOL_OPTIONS" >> "$GITHUB_ENV"
+          yes | "$manager" --licenses >/dev/null || test "${PIPESTATUS[1]}" = 0
+          "$manager" --verbose 'platform-tools' 'platforms;android-37.0' 'build-tools;36.1.0' 'ndk;28.2.13676358'
+          rustup set profile minimal
+          rustup default stable
+          rustup target add aarch64-linux-android x86_64-linux-android
+          test -x "$HOST_CC_BIN/cc"
+          printf '%s\n' "$tools/flutter/bin" "$HOST_CC_BIN" /run/current-system/sw/bin >> "$GITHUB_PATH"
+          printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\nFLUTTER_ROOT=%s\n' "$ANDROID_HOME" "$ANDROID_HOME" "$tools/flutter" >> "$GITHUB_ENV"
+
+      - name: Build spike for emulator and phone
+        run: |
+          flutter config --no-analytics
+          flutter pub get
+          flutter analyze lib
+          flutter build apk --release --split-per-abi --target-platform android-x64,android-arm64 --build-number "$((10000 + GITHUB_RUN_NUMBER))"
+
+      - name: Sign and verify both APKs
+        env:
+          KEYSTORE: ${{ secrets.LOOM_KEYSTORE_B64 }}
+          PASSWORD: ${{ secrets.LOOM_KEYSTORE_PASSWORD }}
+        run: |
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/loom.XXXXXX")
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE" | base64 -d > "$key"
+          signer=(java -Xmx256m -jar "$ANDROID_HOME/build-tools/36.1.0/lib/apksigner.jar")
+          mkdir -p dist
+          for abi in x86_64 arm64-v8a; do
+            out="dist/loom-spike-$abi.apk"
+            "${signer[@]}" sign --ks "$key" --ks-key-alias loom --ks-pass env:PASSWORD --out "$out" "build/app/outputs/flutter-apk/app-$abi-release.apk"
+            "${signer[@]}" verify --print-certs "$out" | grep -Fx 'Signer #1 certificate SHA-256 digest: 0b8713556240e67f618d1b3fb260ea21e7061c82c95a1f874891e4c591def87c'
+          done
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: loom-spike-apks
+          path: app/dist/*.apk
+          if-no-files-found: error

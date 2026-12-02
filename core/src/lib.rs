@@ -208,8 +208,9 @@ impl LoomClient {
     /// Starts SyncService (MSC4186 room list + encryption sync).
     pub async fn start_sync(&self, on_state: impl Fn(String) + Send + Sync + 'static) -> Result<()> {
         let svc = Arc::new(SyncService::builder(self.client.clone()).build().await?);
-        svc.start().await;
         let mut states = svc.state();
+        svc.start().await;
+        *self.sync.lock().unwrap() = Some(svc);
         self.spawn(async move {
             while let Some(s) = states.next().await {
                 let s = match s {
@@ -223,7 +224,6 @@ impl LoomClient {
                 on_state(s);
             }
         });
-        *self.sync.lock().unwrap() = Some(svc);
         Ok(())
     }
 

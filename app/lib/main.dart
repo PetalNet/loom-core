@@ -123,7 +123,7 @@ class _LoginPageState extends State<LoginPage> {
                       } else {
                         final s = await beeperLogin(
                             dataDir: dataDir, request: request!, code: code.text.trim());
-                        if (!mounted) return;
+                        if (!context.mounted) return;
                         Navigator.of(context).pushReplacement(
                             MaterialPageRoute(builder: (_) => RoomsPage(session: s)));
                       }
@@ -255,7 +255,7 @@ class _RoomsPageState extends State<RoomsPage> {
           ? const Center(child: CircularProgressIndicator())
           : ListView.separated(
               itemCount: r.length,
-              separatorBuilder: (_, __) => const Divider(height: 1),
+              separatorBuilder: (_, _) => const Divider(height: 1),
               itemBuilder: (c, i) {
                 final room = r[i];
                 final preview = room.lastMessage == null
