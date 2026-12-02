@@ -26,10 +26,15 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   fonts:
-    - family: Geist
+    - family: Schibsted Grotesk
       fonts:
-        - asset: assets/Geist.ttf
+        - asset: assets/SchibstedGrotesk.ttf
+    - family: IBM Plex Mono
+      fonts:
+        - asset: assets/IBMPlexMono-Regular.ttf
   assets:
+    - assets/SchibstedGrotesk-OFL.txt
+    - assets/IBMPlexMono-OFL.txt
     - assets/avatars/
     - third_party/openbubbles/LICENSE
     - third_party/openbubbles/NOTICE

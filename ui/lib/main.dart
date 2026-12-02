@@ -485,7 +485,11 @@ class _InboxState extends State<Inbox> {
                                   ? ''
                                   : MaterialLocalizations.of(c)
                                         .formatShortMonthDay(r.latest.time),
-                              style: type(13, FontWeight.w400, muted(c)),
+                              style: type(
+                                13,
+                                FontWeight.w400,
+                                muted(c),
+                              ).merge(figures),
                             ),
                           ],
                         ),
@@ -525,9 +529,9 @@ class _InboxState extends State<Inbox> {
                                     '$unread',
                                     style: type(
                                       12,
-                                      FontWeight.w600,
+                                      FontWeight.w400,
                                       Colors.white,
-                                    ),
+                                    ).merge(figures),
                                   ),
                                 ),
                             ],

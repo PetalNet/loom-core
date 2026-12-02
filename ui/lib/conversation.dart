@@ -376,7 +376,7 @@ class _ConversationState extends State<Conversation> {
                                               .englishLike2021
                                               .bodyMedium!
                                               .copyWith(
-                                                fontFamily: 'Roboto',
+                                                fontFamily: textFamily,
                                                 fontSize: 15,
                                                 height:
                                                     Typography
@@ -460,7 +460,17 @@ class _ConversationState extends State<Conversation> {
                                 ),
                                 child: _stamp(
                                   status,
-                                  '${e.delivery == Delivery.read && read == null ? "" : clock(read ?? e.time)}${tapped ? ' · ${p.routes.firstWhere((r) => r.roomId == e.roomId).network.label}' : ''}',
+                                  e.delivery == Delivery.read && read == null
+                                      ? ''
+                                      : clock(read ?? e.time),
+                                  tapped
+                                      ? p.routes
+                                            .firstWhere(
+                                              (r) => r.roomId == e.roomId,
+                                            )
+                                            .network
+                                            .label
+                                      : null,
                                 ),
                               ),
                           ],
@@ -536,7 +546,7 @@ class _ConversationState extends State<Conversation> {
                         textCapitalization: TextCapitalization.sentences,
                         style: const TextStyle(
                           fontSize: 15,
-                          fontFamily: 'Roboto',
+                          fontFamily: textFamily,
                         ),
                         decoration: InputDecoration(
                           hintText: 'Message',
@@ -625,7 +635,7 @@ class _ConversationState extends State<Conversation> {
     );
   }
 
-  Widget _stamp(String label, String time) => Text.rich(
+  Widget _stamp(String label, String time, [String? network]) => Text.rich(
     TextSpan(
       style: type(12, FontWeight.w400, muted(context)),
       children: [
@@ -633,7 +643,8 @@ class _ConversationState extends State<Conversation> {
           text: '$label ',
           style: const TextStyle(fontWeight: FontWeight.w600),
         ),
-        TextSpan(text: time),
+        TextSpan(text: time, style: figures),
+        if (network != null) TextSpan(text: ' · $network'),
       ],
     ),
   );

@@ -32,7 +32,7 @@ class SettingsPage extends StatelessWidget {
                     ? session.userId().split(':').first
                     : 'Avery Lane',
               ),
-              subtitle: Text(session.userId()),
+              subtitle: Text(session.userId(), style: figures),
             ),
             ListTile(
               leading: const Icon(LucideIcons.shieldCheck),
@@ -222,12 +222,19 @@ class _VerificationState extends State<VerificationPage> {
                 ('Key backup', data.backup),
                 ('Recovery', data.recovery),
               ])
-                ListTile(title: Text(row.$1), subtitle: Text(row.$2)),
+                ListTile(
+                  title: Text(row.$1),
+                  subtitle: Text(
+                    row.$2,
+                    style: row.$1 == 'Device' ? figures : null,
+                  ),
+                ),
               if (live) ...[
                 const Section('Verify with another device'),
                 if (flow == null)
                   TextField(
                     controller: deviceField,
+                    style: figures,
                     enabled: !busy,
                     autocorrect: false,
                     decoration: const InputDecoration(
@@ -249,7 +256,7 @@ class _VerificationState extends State<VerificationPage> {
                     ),
                     SelectableText(
                       numbers.join('   '),
-                      style: type(24, FontWeight.w600),
+                      style: type(24).merge(figures),
                     ),
                     FilledButton(
                       onPressed: busy
@@ -296,6 +303,7 @@ class _VerificationState extends State<VerificationPage> {
                 const Section('Recover encrypted history'),
                 TextField(
                   controller: keyField,
+                  style: figures,
                   enabled: !busy,
                   obscureText: true,
                   autocorrect: false,
@@ -437,6 +445,7 @@ class _LoginState extends State<LoginPage> {
             TextField(
               key: ValueKey(verify),
               controller: verify ? code : email,
+              style: verify ? figures : null,
               keyboardType: verify
                   ? TextInputType.number
                   : TextInputType.emailAddress,

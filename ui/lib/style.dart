@@ -10,6 +10,11 @@ export 'package:material_ui/material_ui.dart';
 export 'loom.dart';
 
 const blue = Color(0xff2d6cf6);
+const textFamily = 'Schibsted Grotesk';
+const figures = TextStyle(
+  fontFamily: 'IBM Plex Mono',
+  fontWeight: FontWeight.w400,
+);
 bool dark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
 Color muted(BuildContext c) =>
     dark(c) ? const Color(0xffabb1b6) : const Color(0xff545c63);
@@ -27,7 +32,7 @@ ThemeData theme(bool night) {
       );
   return ThemeData(
     colorScheme: scheme,
-    fontFamily: 'Geist',
+    fontFamily: textFamily,
     scaffoldBackgroundColor: bg,
     appBarTheme: AppBarTheme(
       backgroundColor: bg,
@@ -93,7 +98,10 @@ class Section extends StatelessWidget {
         const Expanded(child: Divider()),
         if (detail != null) ...[
           const SizedBox(width: 12),
-          Text(detail!, style: type(12, FontWeight.w500, muted(c))),
+          Text(
+            detail!,
+            style: type(12, FontWeight.w400, muted(c)).merge(figures),
+          ),
         ],
       ],
     ),
