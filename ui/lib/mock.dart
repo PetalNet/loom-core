@@ -77,27 +77,13 @@ class MockLoom implements LoomSession {
       582,
       3,
     );
-    add(
-      'milo',
-      'Milo Reyes',
-      [Network.discord],
-      'Found the original pressing!',
-      573,
-      1,
-    );
-    add(
-      'theo',
-      'Theo Ellis',
-      [Network.matrix],
-      'I’ll bring the field recorder.',
-      555,
-      0,
-    );
+    add('milo', 'Milo Reyes', [Network.discord], 'Found it!', 573, 1);
+    add('theo', 'Theo Ellis', [Network.matrix], 'Recorder’s ready.', 555, 0);
     add(
       'studio',
       'Studio radio',
       [Network.discord],
-      'June: Putting this one on repeat.',
+      'June: Putting this one on repeat. The live version sounds so different.',
       548,
       6,
       Kind.channels,
@@ -106,9 +92,9 @@ class MockLoom implements LoomSession {
       'june',
       'June Ito',
       [Network.chat],
-      'Can you send the contact sheet?',
-      531,
-      0,
+      'Can you send the contact sheet? I’d love to see how the last roll turned out.',
+      550,
+      2,
     );
     add(
       'sage',
@@ -144,12 +130,42 @@ class MockLoom implements LoomSession {
       0,
     );
     final routes = _people.first.routes;
+    add(
+      'lev',
+      'Lev Novak',
+      [Network.discord],
+      'Here’s the track I meant.',
+      449,
+      1,
+    );
+    add('remy', 'Remy Diaz', [Network.chat], 'We saved you a seat.', 430, 0);
+    add(
+      'nora',
+      'Nora James',
+      [Network.chat],
+      'I can drop the prints off tomorrow.',
+      -552,
+      0,
+    );
+    add('ash', 'Ash Chen', [Network.discord], 'Tuesday works for me.', -648, 0);
+    add(
+      'ruth',
+      'Ruth Finn',
+      [Network.chat],
+      'Just sent the invitation.',
+      -702,
+      0,
+    );
     final prior = [
       (0, 535, false, 'Did you see the listening room is open again?'),
       (0, 536, false, 'They kept the old speakers.'),
       (0, 538, true, 'The ones from the archive? I thought those were gone.'),
-      (1, 567, false, 'Same pair. I saved us a spot for the first session.'),
+      (0, 540, false, 'They had them in storage while they fixed the roof.'),
+      (0, 541, false, 'First record on the list is Blue Train.'),
+      (0, 544, true, 'That settles it. What time do the doors open?'),
+      (1, 567, false, 'Ten. I saved us a spot for the first session.'),
       (1, 570, true, 'Perfect. I’ll get there a little early.'),
+      (1, 571, true, 'I can grab coffee on the way.'),
     ];
     _events['ines']!.insertAll(
       0,

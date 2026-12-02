@@ -25,5 +25,7 @@ flutter:
       fonts:
         - asset: assets/Geist.ttf
   assets:
+    - assets/element.svg
+    - assets/matrix.svg
     - assets/discord.svg
     - assets/googlechat.svg

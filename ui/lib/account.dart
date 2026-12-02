@@ -148,16 +148,9 @@ class _LoginState extends State<LoginPage> {
           children: [
             Align(
               alignment: Alignment.centerLeft,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(2),
-                child: CustomPaint(
-                  size: const Size(80, 80),
-                  painter: Print(
-                    verify ? 1 : 0,
-                    const Color(0xff1e386c),
-                    const Color(0xff9ebcff),
-                  ),
-                ),
+              child: Icon(
+                verify ? LucideIcons.mailCheck : LucideIcons.mail,
+                size: 40,
               ),
             ),
             const SizedBox(height: 32),

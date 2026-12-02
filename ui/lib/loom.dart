@@ -58,7 +58,7 @@ enum Kind { chats, channels, agents }
 
 enum Folder { inbox, archive, low }
 
-enum Delivery { received, sent, delivered, read, queued, failed }
+enum Delivery { received, sent, delivered, read, queued, failed, system }
 
 typedef Endpoint = ({String roomId, Network network, String handle});
 typedef Contact = ({String id, String name, List<Endpoint> routes, Kind kind});
@@ -129,9 +129,13 @@ class PeopleBook {
                       roomId: r.roomId,
                       body: e.kind == 'utd'
                           ? 'Unable to decrypt this message'
+                          : e.kind == 'redacted'
+                          ? 'Message removed'
                           : e.body,
                       time: DateTime.fromMillisecondsSinceEpoch(e.ts.toInt()),
-                      delivery: !e.isOwn
+                      delivery: e.kind == 'utd' || e.kind == 'redacted'
+                          ? Delivery.system
+                          : !e.isOwn
                           ? Delivery.received
                           : switch (e.sendState) {
                               'failed' => Delivery.failed,
