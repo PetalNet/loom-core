@@ -6,6 +6,8 @@
 import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
+part 'loom.freezed.dart';
 
 // These functions are ignored because they are not marked as `pub`: `on_rt`
 
@@ -33,6 +35,13 @@ abstract class LoomSession implements RustOpaqueInterface {
 
   Future<void> recover({required String recoveryKey});
 
+  Future<String> requestDeviceVerification({required String deviceId});
+
+  Future<PushPreview> resolveNotification({
+    required String roomId,
+    required String eventId,
+  });
+
   Stream<List<RoomSummary>> rooms();
 
   Future<void> sendText({required String roomId, required String body});
@@ -41,7 +50,23 @@ abstract class LoomSession implements RustOpaqueInterface {
 
   Stream<List<TimelineEntry>> timeline({required String roomId});
 
+  /// Use `TimelineEntry.id` from this room's snapshot. For a reaction the result
+  /// means added vs removed; receipt and retry return whether any work was needed.
+  Future<bool> timelineAction({
+    required String roomId,
+    required String itemId,
+    required TimelineAction action,
+  });
+
   String userId();
+
+  /// ConfirmMatch must come from a person comparing all three numbers, never a timer.
+  Future<void> verificationAction({
+    required String flowId,
+    required VerificationAction action,
+  });
+
+  Future<VerificationSnapshot> verificationState({required String flowId});
 }
 
 class E2eeStatus {
@@ -77,6 +102,20 @@ class E2eeStatus {
           backup == other.backup &&
           crossSigningComplete == other.crossSigningComplete &&
           deviceVerified == other.deviceVerified;
+}
+
+@freezed
+sealed class PushPreview with _$PushPreview {
+  const PushPreview._();
+
+  const factory PushPreview.message({
+    required String room,
+    required String sender,
+    String? body,
+  }) = PushPreview_Message;
+  const factory PushPreview.filtered() = PushPreview_Filtered;
+  const factory PushPreview.redacted() = PushPreview_Redacted;
+  const factory PushPreview.notFound() = PushPreview_NotFound;
 }
 
 class RoomSummary {
@@ -122,6 +161,21 @@ class RoomSummary {
           encrypted == other.encrypted;
 }
 
+@freezed
+sealed class TimelineAction with _$TimelineAction {
+  const TimelineAction._();
+
+  const factory TimelineAction.edit({required String body}) =
+      TimelineAction_Edit;
+  const factory TimelineAction.reply({required String body}) =
+      TimelineAction_Reply;
+  const factory TimelineAction.reaction({required String key}) =
+      TimelineAction_Reaction;
+  const factory TimelineAction.read({required bool private}) =
+      TimelineAction_Read;
+  const factory TimelineAction.retry() = TimelineAction_Retry;
+}
+
 class TimelineEntry {
   final String id;
   final String sender;
@@ -131,6 +185,11 @@ class TimelineEntry {
   final bool isOwn;
   final String kind;
   final String? sendState;
+  final String? eventId;
+  final String? replyTo;
+  final bool edited;
+  final Map<String, int> reactions;
+  final List<String> readBy;
 
   const TimelineEntry({
     required this.id,
@@ -141,6 +200,11 @@ class TimelineEntry {
     required this.isOwn,
     required this.kind,
     this.sendState,
+    this.eventId,
+    this.replyTo,
+    required this.edited,
+    required this.reactions,
+    required this.readBy,
   });
 
   @override
@@ -152,7 +216,12 @@ class TimelineEntry {
       ts.hashCode ^
       isOwn.hashCode ^
       kind.hashCode ^
-      sendState.hashCode;
+      sendState.hashCode ^
+      eventId.hashCode ^
+      replyTo.hashCode ^
+      edited.hashCode ^
+      reactions.hashCode ^
+      readBy.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -166,5 +235,36 @@ class TimelineEntry {
           ts == other.ts &&
           isOwn == other.isOwn &&
           kind == other.kind &&
-          sendState == other.sendState;
+          sendState == other.sendState &&
+          eventId == other.eventId &&
+          replyTo == other.replyTo &&
+          edited == other.edited &&
+          reactions == other.reactions &&
+          readBy == other.readBy;
+}
+
+enum VerificationAction {
+  acceptRequest,
+  start,
+  acceptSas,
+  confirmMatch,
+  cancel,
+}
+
+class VerificationSnapshot {
+  final String state;
+  final Uint16List? decimals;
+
+  const VerificationSnapshot({required this.state, this.decimals});
+
+  @override
+  int get hashCode => state.hashCode ^ decimals.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VerificationSnapshot &&
+          runtimeType == other.runtimeType &&
+          state == other.state &&
+          decimals == other.decimals;
 }

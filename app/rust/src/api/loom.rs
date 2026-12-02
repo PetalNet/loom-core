@@ -28,6 +28,11 @@ pub struct TimelineEntry {
     pub is_own: bool,
     pub kind: String,
     pub send_state: Option<String>,
+    pub event_id: Option<String>,
+    pub reply_to: Option<String>,
+    pub edited: bool,
+    pub reactions: std::collections::HashMap<String, u32>,
+    pub read_by: Vec<String>,
 }
 
 pub struct E2eeStatus {
@@ -63,7 +68,9 @@ pub async fn beeper_login(data_dir: String, request: String, code: String) -> Re
 
 pub async fn restore_session(data_dir: String) -> Result<Option<LoomSession>> {
     on_rt(async move {
-        Ok(LoomClient::restore(&data_dir).await?.map(|c| LoomSession { inner: Arc::new(c) }))
+        Ok(LoomClient::restore(&data_dir)
+            .await?
+            .map(|c| LoomSession { inner: Arc::new(c) }))
     })
     .await
 }
@@ -125,6 +132,11 @@ impl LoomSession {
                             is_own: i.is_own,
                             kind: i.kind,
                             send_state: i.send_state,
+                            event_id: i.event_id,
+                            reply_to: i.reply_to,
+                            edited: i.edited,
+                            reactions: i.reactions,
+                            read_by: i.read_by,
                         })
                         .collect(),
                 );
@@ -142,6 +154,62 @@ impl LoomSession {
     pub async fn send_text(&self, room_id: String, body: String) -> Result<()> {
         let c = self.inner.clone();
         on_rt(async move { c.send_text(&room_id, &body).await }).await
+    }
+
+    /// Use `TimelineEntry.id` from this room's snapshot. For a reaction the result
+    /// means added vs removed; receipt and retry return whether any work was needed.
+    pub async fn timeline_action(&self, room_id: String, item_id: String, action: TimelineAction) -> Result<bool> {
+        use loom_core::actions::ItemAction as A;
+        let action = match action {
+            TimelineAction::Edit { body } => A::Edit(body),
+            TimelineAction::Reply { body } => A::Reply(body),
+            TimelineAction::Reaction { key } => A::React(key),
+            TimelineAction::Read { private } => A::Read { private },
+            TimelineAction::Retry => A::Retry,
+        };
+        let c = self.inner.clone();
+        on_rt(async move { c.item_action(&room_id, &item_id, action).await }).await
+    }
+
+    pub async fn resolve_notification(&self, room_id: String, event_id: String) -> Result<PushPreview> {
+        use loom_core::actions::PushResult as P;
+        let c = self.inner.clone();
+        Ok(
+            match on_rt(async move { c.notification(&room_id, &event_id).await }).await? {
+                P::Message { room, sender, body } => PushPreview::Message { room, sender, body },
+                P::Filtered => PushPreview::Filtered,
+                P::Redacted => PushPreview::Redacted,
+                P::NotFound => PushPreview::NotFound,
+            },
+        )
+    }
+
+    pub async fn request_device_verification(&self, device_id: String) -> Result<String> {
+        let c = self.inner.clone();
+        on_rt(async move { c.request_sas(&device_id).await }).await
+    }
+
+    pub async fn verification_state(&self, flow_id: String) -> Result<VerificationSnapshot> {
+        let c = self.inner.clone();
+        let (state, numbers) = on_rt(async move { c.sas_state(&flow_id).await }).await?;
+        Ok(VerificationSnapshot {
+            state: state.into(),
+            decimals: numbers.map(|(a, b, c)| vec![a, b, c]),
+        })
+    }
+
+    /// ConfirmMatch must come from a person comparing all three numbers, never a timer.
+    pub async fn verification_action(&self, flow_id: String, action: VerificationAction) -> Result<()> {
+        use loom_core::actions::SasAction as A;
+        let action = match action {
+            VerificationAction::AcceptRequest => A::AcceptRequest,
+            VerificationAction::Start => A::Start,
+            VerificationAction::AcceptSas => A::AcceptSas,
+            VerificationAction::ConfirmMatch => A::ConfirmMatch,
+            VerificationAction::Cancel => A::Cancel,
+        };
+        let c = self.inner.clone();
+        on_rt(async move { c.advance_sas(&flow_id, action).await }).await
     }
 
     pub async fn recover(&self, recovery_key: String) -> Result<()> {
@@ -165,6 +233,35 @@ impl LoomSession {
     }
 }
 
+pub enum TimelineAction {
+    Edit { body: String },
+    Reply { body: String },
+    Reaction { key: String },
+    Read { private: bool },
+    Retry,
+}
+pub enum PushPreview {
+    Message {
+        room: String,
+        sender: String,
+        body: Option<String>,
+    },
+    Filtered,
+    Redacted,
+    NotFound,
+}
+pub enum VerificationAction {
+    AcceptRequest,
+    Start,
+    AcceptSas,
+    ConfirmMatch,
+    Cancel,
+}
+pub struct VerificationSnapshot {
+    pub state: String,
+    pub decimals: Option<Vec<u16>>,
+}
+
 #[frb(init)]
 pub fn init_app() {
     flutter_rust_bridge::setup_default_user_utils();
@@ -176,5 +273,8 @@ pub fn init_app() {
         .with(filter)
         .try_init();
     #[cfg(not(target_os = "android"))]
-    let _ = tracing_subscriber::registry().with(tracing_subscriber::fmt::layer()).with(filter).try_init();
+    let _ = tracing_subscriber::registry()
+        .with(tracing_subscriber::fmt::layer())
+        .with(filter)
+        .try_init();
 }
