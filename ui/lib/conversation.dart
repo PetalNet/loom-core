@@ -563,7 +563,8 @@ class _ConversationState extends State<Conversation> {
                           border: InputBorder.none,
                           suffixIcon: ValueListenableBuilder(
                             valueListenable: draft,
-                            builder: (c, v, _) => v.text.trim().isEmpty
+                            builder: (c, v, _) =>
+                                recording || v.text.trim().isEmpty
                                 ? Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
