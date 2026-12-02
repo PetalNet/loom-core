@@ -39,6 +39,8 @@ dependencies:
   path_provider: ^2.1.6
   freezed_annotation: ^3.1.0
   flutter_rust_bridge_hooks: 2.13.0
+  # Path consumers resolve their own lockfile. Older builders target API 35.
+  native_toolchain_rust: ^1.1.1
 
 dev_dependencies:
   flutter_test:

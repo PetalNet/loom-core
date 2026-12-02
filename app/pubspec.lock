@@ -464,7 +464,7 @@ packages:
     source: hosted
     version: "2.1.0"
   native_toolchain_rust:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: native_toolchain_rust
       sha256: "17d083e9d2375d9371b7e23f950746d3dfacc512431f4418a5aa953a73af69a8"
