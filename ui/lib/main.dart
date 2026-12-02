@@ -1,3 +1,5 @@
+// Inbox ListTile adapted from OpenBubbles / BlueBubbles CupertinoConversationTile
+// (Apache-2.0). Loom supplies merged rows, badge fan and unread tint; see third_party/openbubbles/NOTICE.
 import 'dart:async';
 
 import 'package:flutter/services.dart';
@@ -373,109 +375,76 @@ class _InboxState extends State<Inbox> {
                           .firstWhere((e) => e.roomId == r.latest.roomId)
                           .network;
                   final unread = read.contains(r.contact.id) ? 0 : r.unread;
-                  return InkWell(
+                  return ListTile(
                     key: ValueKey(r.contact.id),
                     onTap: () => pick(r),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                    minVerticalPadding: 10,
+                    horizontalTitleGap: 10,
+                    contentPadding: const EdgeInsets.only(left: 15, right: 15),
+                    leading: Hero(
+                      tag: r.contact.id,
+                      child: Avatar(
+                        r.contact,
+                        active: unread > 0 ? r.latest.roomId : null,
+                      ),
+                    ),
+                    title: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            r.contact.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(c).textTheme.bodyLarge!.copyWith(
+                              fontWeight: unread > 0
+                                  ? FontWeight.w600
+                                  : FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Text(
+                          DateUtils.isSameDay(r.latest.time, DateTime.now())
+                              ? clock(r.latest.time)
+                              : 'Yesterday',
+                          style: type(13, FontWeight.w400, muted(c)),
+                        ),
+                        Icon(
+                          LucideIcons.chevronRight,
+                          size: 15,
+                          color: muted(c),
+                        ),
+                      ],
+                    ),
+                    subtitle: Padding(
+                      padding: const EdgeInsets.only(right: 20),
                       child: Row(
                         children: [
-                          Hero(
-                            tag: r.contact.id,
-                            child: Avatar(
-                              r.contact,
-                              active: unread > 0 ? r.latest.roomId : null,
-                            ),
-                          ),
-                          const SizedBox(width: 14),
                           Expanded(
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(vertical: 16),
-                              decoration: BoxDecoration(
-                                border: Border(
-                                  bottom: BorderSide(
-                                    color: Theme.of(c).dividerTheme.color!,
-                                    width: .6,
-                                  ),
-                                ),
-                              ),
-                              child: Column(
-                                children: [
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: Text(
-                                          r.contact.name,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: type(
-                                            17,
-                                            unread > 0
-                                                ? FontWeight.w600
-                                                : FontWeight.w500,
-                                          ),
-                                        ),
-                                      ),
-                                      Text(
-                                        DateUtils.isSameDay(
-                                              r.latest.time,
-                                              DateTime.now(),
-                                            )
-                                            ? clock(r.latest.time)
-                                            : 'Yesterday',
-                                        style: type(
-                                          12,
-                                          FontWeight.w400,
-                                          muted(c),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 5),
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: Text(
-                                          r.latest.body,
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: type(
-                                            14,
-                                            FontWeight.w400,
-                                            muted(c),
-                                          ),
-                                        ),
-                                      ),
-                                      if (unread > 0)
-                                        Container(
-                                          margin: const EdgeInsets.only(
-                                            left: 8,
-                                          ),
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                            vertical: 2,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: dye(net),
-                                            borderRadius: BorderRadius.circular(
-                                              20,
-                                            ),
-                                          ),
-                                          child: Text(
-                                            '$unread',
-                                            style: type(
-                                              12,
-                                              FontWeight.w600,
-                                              Colors.white,
-                                            ),
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                ],
-                              ),
+                            child: Text(
+                              r.latest.body,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(c).textTheme.bodyMedium!
+                                  .copyWith(height: 1.5, color: muted(c)),
                             ),
                           ),
+                          if (unread > 0)
+                            Container(
+                              margin: const EdgeInsets.only(left: 8),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: dye(net),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Text(
+                                '$unread',
+                                style: type(12, FontWeight.w600, Colors.white),
+                              ),
+                            ),
                         ],
                       ),
                     ),

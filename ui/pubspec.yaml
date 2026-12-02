@@ -25,6 +25,9 @@ flutter:
       fonts:
         - asset: assets/Geist.ttf
   assets:
+    - third_party/openbubbles/LICENSE
+    - third_party/openbubbles/NOTICE
+    - third_party/openbubbles/assets/
     - assets/element.svg
     - assets/matrix.svg
     - assets/discord.svg

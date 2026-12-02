@@ -21,7 +21,29 @@ Future<LoomSession> beeperLogin({
 Future<LoomSession?> restoreSession({required String dataDir}) async =>
     _session;
 
-class MockLoom implements LoomSession {
+class MockLoom implements LoomSession, EventAnnotations {
+  final _reactions = <(String, String), String>{
+    ('!ines-chat:example.org', 'ines-p4'): 'love',
+  };
+  @override
+  String? ownReaction(String room, String event) => _reactions[(room, event)];
+  @override
+  void toggleReaction(String room, String event, String reaction) {
+    final key = (room, event);
+    if (_reactions[key] == reaction) {
+      _reactions.remove(key);
+    } else {
+      _reactions[key] = reaction;
+    }
+    _updates.add(null);
+  }
+
+  @override
+  DateTime? readTime(String room, String event) => _events.values
+      .expand((v) => v)
+      .where((e) => e.roomId == room && e.id == event)
+      .firstOrNull
+      ?.readAt;
   final _updates = StreamController<void>.broadcast(sync: true);
   final _people = <Contact>[];
   final _events = <String, List<Event>>{};

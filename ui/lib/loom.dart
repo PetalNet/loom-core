@@ -159,3 +159,10 @@ class PeopleBook {
         };
       });
 }
+
+/// Optional event relations not exposed by the spike DTO. Keys are room + event.
+abstract interface class EventAnnotations {
+  DateTime? readTime(String room, String event);
+  String? ownReaction(String room, String event);
+  void toggleReaction(String room, String event, String reaction);
+}
