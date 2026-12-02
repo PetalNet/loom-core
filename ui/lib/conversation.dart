@@ -2,6 +2,7 @@
 // ConversationTextField adapted from OpenBubbles / BlueBubbles (Apache-2.0).
 // Loom supplies projected Matrix events and composer routes; see third_party/openbubbles/NOTICE.
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'dart:io';
 
@@ -12,6 +13,7 @@ import 'package:path_provider/path_provider.dart';
 import 'openbubbles/tail_clipper.dart';
 import 'openbubbles/reaction_clipper.dart';
 import 'style.dart';
+import 'providers.dart';
 
 const _sent = Color(0xff1982fc);
 Color _received(BuildContext c) =>
@@ -25,26 +27,23 @@ const _reactions = {
   'question': '❓',
 };
 
-class Conversation extends StatefulWidget {
+class Conversation extends ConsumerStatefulWidget {
   final LoomSession session;
-  final PeopleBook people;
   final Contact person;
   final String? initialRoom;
   final VoidCallback tick;
   const Conversation({
     super.key,
     required this.session,
-    required this.people,
     required this.person,
     this.initialRoom,
     required this.tick,
   });
   @override
-  State<Conversation> createState() => _ConversationState();
+  ConsumerState<Conversation> createState() => _ConversationState();
 }
 
-class _ConversationState extends State<Conversation> {
-  late final stream = widget.people.conversation(widget.session, widget.person);
+class _ConversationState extends ConsumerState<Conversation> {
   late Endpoint route = widget.person.routes.firstWhere(
     (r) => r.roomId == widget.initialRoom,
     orElse: () => widget.person.routes.first,
@@ -55,7 +54,6 @@ class _ConversationState extends State<Conversation> {
   final draft = TextEditingController(), scroll = ScrollController();
   (String, String)? expanded;
   String? error;
-  bool sending = false;
   final recorder = AudioRecorder();
   bool recording = false, capturing = false;
   XFile? photo;
@@ -107,15 +105,14 @@ class _ConversationState extends State<Conversation> {
 
   Future<void> send() async {
     final text = draft.text.trim();
-    if (text.isEmpty || sending) return;
+    if (text.isEmpty) return;
     widget.tick();
-    setState(() {
-      sending = true;
-      error = null;
-    });
-    try {
-      await widget.session.sendText(roomId: route.roomId, body: text);
-      if (!mounted) return;
+    setState(() => error = null);
+    final target = route;
+    if (await ref
+        .read(sendProvider(widget.session, target.roomId).notifier)
+        .submit(text)) {
+      if (!mounted || route != target || draft.text.trim() != text) return;
       draft.clear();
       if (scroll.hasClients) {
         if (MediaQuery.disableAnimationsOf(context)) {
@@ -128,15 +125,6 @@ class _ConversationState extends State<Conversation> {
           );
         }
       }
-    } catch (_) {
-      if (mounted) {
-        setState(
-          () => error =
-              'Send not confirmed. Check the conversation before trying again.',
-        );
-      }
-    } finally {
-      if (mounted) setState(() => sending = false);
     }
   }
 
@@ -214,6 +202,9 @@ class _ConversationState extends State<Conversation> {
   @override
   Widget build(BuildContext c) {
     final p = widget.person;
+    final s = ref.watch(mergedConversationProvider(widget.session, p.id));
+    final command = ref.watch(sendProvider(widget.session, route.roomId));
+    final sending = command.isLoading;
     return Scaffold(
       backgroundColor: dark(c) ? Colors.black : Colors.white,
       appBar: AppBar(
@@ -243,10 +234,9 @@ class _ConversationState extends State<Conversation> {
           children: [
             const Divider(),
             Expanded(
-              child: StreamBuilder(
-                stream: stream,
-                builder: (c, s) {
-                  if (!s.hasData || s.hasError) {
+              child: Builder(
+                builder: (c) {
+                  if (!s.hasValue || s.hasError) {
                     return Center(
                       child: Text(
                         s.hasError
@@ -255,7 +245,7 @@ class _ConversationState extends State<Conversation> {
                       ),
                     );
                   }
-                  final list = s.requireData;
+                  final list = s.requireValue;
                   final lastOwn = list
                       .where(
                         (e) =>
@@ -481,7 +471,10 @@ class _ConversationState extends State<Conversation> {
                 },
               ),
             ),
-            if (error != null) Text(error!),
+            if (error != null || command.hasError)
+              Text(
+                error ?? 'Send not confirmed. Check the conversation before trying again.',
+              ),
             if (photo != null || voice != null)
               ListTile(
                 leading: photo == null

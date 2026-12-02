@@ -1,24 +1,20 @@
 import 'package:flutter/services.dart';
 
-import 'main.dart' show Preferences;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'providers.dart';
 import 'live.dart';
 import 'mock.dart' show beeperRequestCode, beeperLogin;
 import 'style.dart';
 
-class SettingsPage extends StatelessWidget {
-  final Preferences prefs;
+class SettingsPage extends ConsumerWidget {
   final LoomSession session;
-  final ValueChanged<LoomSession> onLogin;
-  const SettingsPage({
-    super.key,
-    required this.prefs,
-    required this.session,
-    required this.onLogin,
-  });
+  const SettingsPage({super.key, required this.session});
   @override
-  Widget build(BuildContext c) => ListenableBuilder(
-    listenable: prefs,
-    builder: (c, _) => Scaffold(
+  Widget build(BuildContext c, WidgetRef ref) {
+    final prefs = ref.watch(preferencesProvider),
+        actions = ref.read(preferencesProvider.notifier);
+    return Scaffold(
       appBar: AppBar(title: const Text('Settings'), centerTitle: true),
       body: SafeArea(
         top: false,
@@ -50,8 +46,7 @@ class SettingsPage extends StatelessWidget {
                 onTap: () async {
                   final s = await go<LoomSession>(c, const LoginPage());
                   if (s != null && c.mounted) {
-                    onLogin(s);
-                    Navigator.pop(c);
+                    ref.read(accountProvider.notifier).replace(s);
                   }
                 },
               ),
@@ -60,15 +55,15 @@ class SettingsPage extends StatelessWidget {
               secondary: const Icon(LucideIcons.moon),
               title: const Text('Dark appearance'),
               value: prefs.night,
-              onChanged: prefs.themeMode,
+              onChanged: actions.themeMode,
             ),
             SwitchListTile(
               secondary: const Icon(LucideIcons.vibrate),
               title: const Text('Haptic feedback'),
               value: prefs.haptics,
               onChanged: (v) {
-                prefs.tactile(v);
-                prefs.tick();
+                actions.tactile(v);
+                actions.tick();
               },
             ),
             if (session is! LiveSession)
@@ -96,8 +91,8 @@ class SettingsPage extends StatelessWidget {
           ],
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class VerificationPage extends StatefulWidget {

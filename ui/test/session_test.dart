@@ -1,6 +1,46 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:loom_ui_shell/conversation.dart';
 import 'package:loom_ui_shell/loom.dart';
 import 'package:loom_ui_shell/mock.dart';
+import 'package:loom_ui_shell/providers.dart';
+
+ProviderContainer containerFor(MockLoom session) => ProviderContainer.test(
+  overrides: [accountProvider.overrideWithBuild((ref, notifier) => session)],
+);
+
+class _Counting extends MockLoom {
+  final statuses = StreamController<String>.broadcast();
+  int starts = 0, lists = 0, attempts = 0;
+  final timelines = <String, int>{};
+  @override
+  Stream<String> startSync() {
+    starts++;
+    return statuses.stream;
+  }
+
+  @override
+  Stream<List<RoomSummary>> rooms() {
+    lists++;
+    return super.rooms();
+  }
+
+  @override
+  Stream<List<TimelineEntry>> timeline({required String roomId}) {
+    timelines.update(roomId, (n) => n + 1, ifAbsent: () => 1);
+    return super.timeline(roomId: roomId);
+  }
+
+  @override
+  Future<void> sendText({required String roomId, required String body}) async {
+    attempts++;
+    throw StateError('offline');
+  }
+}
 
 class _SameNames extends MockLoom {
   @override
@@ -10,12 +50,62 @@ class _SameNames extends MockLoom {
   ]);
 }
 
+class _DelayedSend extends MockLoom {
+  final sent = Completer<void>();
+  @override
+  Future<void> sendText({required String roomId, required String body}) =>
+      sent.future;
+}
+
 void main() {
+  testWidgets('a late send completion cannot clear the other route draft', (
+    tester,
+  ) async {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('com.llfbandit.record/messages'),
+      (_) async => null,
+    );
+    final s = _DelayedSend(),
+        p = s.book.contacts.firstWhere((p) => p.id == 'ines');
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [accountProvider.overrideWithBuild((_, _) => s)],
+        child: MaterialApp(
+          home: Conversation(
+            session: s,
+            person: p,
+            initialRoom: p.routes
+                .firstWhere((r) => r.network == Network.chat)
+                .roomId,
+            tick: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Same text');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Send message'));
+    await tester.pump();
+    expect(tester.widget<TextField>(find.byType(TextField)).readOnly, isTrue);
+    await tester.tap(find.byTooltip('Send via Google Chat'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Discord').last);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(find.byType(TextField)).readOnly, isFalse);
+    s.sent.complete();
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      'Same text',
+    );
+  });
   test(
     'without identity metadata, equal display names stay separate',
     () async {
       final book = PeopleBook([], {}, {}, fromRooms: true);
-      final rows = await book.inbox(_SameNames()).first;
+      final s = _SameNames();
+      final rows = book.inbox(s.userId(), await s.rooms().first);
       expect(
         rows.map((r) => r.contact.routes.single.roomId),
         unorderedEquals(['!one:x', '!two:x']),
@@ -28,17 +118,36 @@ void main() {
     final p = book.contacts.firstWhere((p) => p.name == 'Inés Park');
     final chat = p.routes.firstWhere((r) => r.network == Network.chat),
         discord = p.routes.firstWhere((r) => r.network == Network.discord);
-    final before = await book.conversation(s, p).first;
+    final c = containerFor(s);
+    final updated = Completer<void>(), inboxUpdated = Completer<void>();
+    final merged = c.listen(mergedConversationProvider(s, p.id), (_, v) {
+      if (!updated.isCompleted && v.value?.lastOrNull?.body == 'Meet at ten.') {
+        updated.complete();
+      }
+    });
+    final inbox = c.listen(inboxRowsProvider(s), (_, v) {
+      if (!inboxUpdated.isCompleted &&
+          v.value?.firstOrNull?.latest.body == 'Meet at ten.') {
+        inboxUpdated.complete();
+      }
+    });
+    await c.read(timelineProvider(s, discord.roomId).future);
+    await c.read(timelineProvider(s, chat.roomId).future);
+    await c.pump();
+    final before = merged.read().requireValue;
     expect(before.map((e) => e.roomId).toSet(), {chat.roomId, discord.roomId});
     expect(before.first.body, 'Did you see the listening room is open again?');
     expect(before.last.body, 'See you by the west doors.');
-    await s.sendText(roomId: discord.roomId, body: 'Meet at ten.');
-    final rows = await book.inbox(s).first;
+    await c
+        .read(sendProvider(s, discord.roomId).notifier)
+        .submit('Meet at ten.');
+    await Future.wait([updated.future, inboxUpdated.future]);
+    final rows = inbox.read().requireValue;
     expect(
       rows.where((r) => r.contact.id == p.id).single.latest.roomId,
       discord.roomId,
     );
-    expect((await book.conversation(s, p).first).last.body, 'Meet at ten.');
+    expect(merged.read().requireValue.last.body, 'Meet at ten.');
     expect(
       (await s.timeline(roomId: chat.roomId).first).where(
         (e) => e.body == 'Meet at ten.',
@@ -46,6 +155,89 @@ void main() {
       isEmpty,
     );
   });
+  test(
+    'replacement releases unopened views and isolates identical room IDs',
+    () async {
+      final old = MockLoom(), next = MockLoom(), c = containerFor(old);
+      final room = old.book.contacts.first.routes.first.roomId;
+      await old.sendText(roomId: room, body: 'Only old account');
+      final timeline = timelineProvider(old, room);
+      final view = c.listen(timeline, (_, _) {});
+      final inbox = c.listen(roomListProvider(old), (_, _) {});
+      await c.read(roomListProvider(old).future);
+      expect((await c.read(timeline.future)).last.body, 'Only old account');
+      view.close();
+      inbox.close();
+      await c.pump();
+      c.read(accountProvider.notifier).replace(next);
+      await c.pump();
+      expect(c.read(timeline.exists), isFalse);
+      await c.pump();
+      expect(c.read(roomListProvider(old).exists), isFalse);
+      expect(c.read(syncStatusProvider(old).exists), isFalse);
+      c.listen(timelineProvider(next, room), (_, _) {});
+      expect(c.read(timelineProvider(next, room)).hasValue, isFalse);
+      expect(
+        (await c.read(timelineProvider(next, room).future)).map((e) => e.body),
+        isNot(contains('Only old account')),
+      );
+    },
+  );
+  test(
+    'inbox, directory and revisited conversation share session subscriptions',
+    () async {
+      final s = _Counting(), c = containerFor(s);
+      addTearDown(s.statuses.close);
+      final offline = Completer<void>();
+      final inbox = c.listen(inboxRowsProvider(s), (_, v) {
+        if (v.hasError && !offline.isCompleted) offline.complete();
+      });
+      c.listen(contactsProvider(s), (_, _) {});
+      expect(s.lists, 0);
+      s.statuses.add('error:offline');
+      await offline.future;
+      expect(inbox.read().hasError, isTrue);
+      s.statuses.add('running');
+      await c.read(roomListProvider(s).future);
+      final p = s.book.contacts.firstWhere((p) => p.id == 'ines');
+      final view = mergedConversationProvider(s, p.id);
+      final first = c.listen(view, (_, _) {});
+      for (final r in p.routes) {
+        await c.read(timelineProvider(s, r.roomId).future);
+      }
+      first.close();
+      await c.pump();
+      c.listen(view, (_, _) {});
+      s.statuses.add('error:offline');
+      await c.pump();
+      expect(inbox.read().requireValue, isNotEmpty);
+      s.statuses.add('running');
+      await c.pump();
+      expect((s.starts, s.lists), (1, 1));
+      expect(s.timelines, {for (final r in p.routes) r.roomId: 1});
+    },
+  );
+  test(
+    'observing a failed command never replays it or fails another room',
+    () async {
+      final s = _Counting(), c = containerFor(s);
+      final a = sendProvider(s, 'a'), b = sendProvider(s, 'b');
+      final obs = c.listen(a, (_, _) {});
+      final action = c.read(a.notifier);
+      final attempt = action.submit('hello');
+      expect(c.read(a).isLoading, isTrue);
+      expect(c.read(b).isLoading, isFalse);
+      expect(await action.submit('duplicate'), isFalse);
+      expect(await attempt, isFalse);
+      expect(obs.read().hasError, isTrue);
+      expect(c.read(b).hasError, isFalse);
+      obs.close();
+      await c.pump();
+      c.listen(a, (_, _) {});
+      await c.pump();
+      expect(s.attempts, 1);
+    },
+  );
   test(
     'vector edits preserve unaffected rows and delete the replaced range',
     () async {
