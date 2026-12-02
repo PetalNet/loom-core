@@ -1,0 +1,180 @@
+//! The FFI surface Dart sees. Thin: every call hops onto the core's tokio
+//! runtime and converts core types into plain records.
+
+use std::sync::Arc;
+
+use anyhow::Result;
+use flutter_rust_bridge::frb;
+use loom_core::{LoomClient, beeper, runtime};
+
+use crate::frb_generated::StreamSink;
+
+pub struct RoomSummary {
+    pub id: String,
+    pub name: String,
+    pub last_sender: Option<String>,
+    pub last_message: Option<String>,
+    pub last_ts: Option<u64>,
+    pub unread: u64,
+    pub encrypted: bool,
+}
+
+pub struct TimelineEntry {
+    pub id: String,
+    pub sender: String,
+    pub sender_name: Option<String>,
+    pub body: String,
+    pub ts: u64,
+    pub is_own: bool,
+    pub kind: String,
+    pub send_state: Option<String>,
+}
+
+pub struct E2eeStatus {
+    pub device_id: String,
+    pub recovery: String,
+    pub backup: String,
+    pub cross_signing_complete: bool,
+    pub device_verified: bool,
+}
+
+/// Runs `fut` on the core runtime (matrix-sdk needs tokio).
+async fn on_rt<T: Send + 'static>(fut: impl Future<Output = Result<T>> + Send + 'static) -> Result<T> {
+    runtime().spawn(fut).await?
+}
+
+#[frb(opaque)]
+pub struct LoomSession {
+    inner: Arc<LoomClient>,
+}
+
+pub async fn beeper_request_code(email: String) -> Result<String> {
+    on_rt(async move { beeper::request_email_code(&email).await }).await
+}
+
+pub async fn beeper_login(data_dir: String, request: String, code: String) -> Result<LoomSession> {
+    on_rt(async move {
+        let jwt = beeper::submit_code(&request, &code).await?;
+        let c = LoomClient::login_jwt(&data_dir, beeper::HOMESERVER, &jwt, "Loom spike (Android)").await?;
+        Ok(LoomSession { inner: Arc::new(c) })
+    })
+    .await
+}
+
+pub async fn restore_session(data_dir: String) -> Result<Option<LoomSession>> {
+    on_rt(async move {
+        Ok(LoomClient::restore(&data_dir).await?.map(|c| LoomSession { inner: Arc::new(c) }))
+    })
+    .await
+}
+
+impl LoomSession {
+    #[frb(sync)]
+    pub fn user_id(&self) -> String {
+        self.inner.user_id()
+    }
+
+    pub async fn start_sync(&self, sink: StreamSink<String>) -> Result<()> {
+        let c = self.inner.clone();
+        on_rt(async move {
+            c.start_sync(move |s| {
+                let _ = sink.add(s);
+            })
+            .await
+        })
+        .await
+    }
+
+    pub async fn rooms(&self, sink: StreamSink<Vec<RoomSummary>>) -> Result<()> {
+        let c = self.inner.clone();
+        on_rt(async move {
+            c.subscribe_rooms(move |rooms| {
+                let _ = sink.add(
+                    rooms
+                        .into_iter()
+                        .map(|r| RoomSummary {
+                            id: r.id,
+                            name: r.name,
+                            last_sender: r.last_sender,
+                            last_message: r.last_message,
+                            last_ts: r.last_ts,
+                            unread: r.unread,
+                            encrypted: r.encrypted,
+                        })
+                        .collect(),
+                );
+            })
+            .await
+        })
+        .await
+    }
+
+    pub async fn timeline(&self, room_id: String, sink: StreamSink<Vec<TimelineEntry>>) -> Result<()> {
+        let c = self.inner.clone();
+        on_rt(async move {
+            c.subscribe_timeline(&room_id, move |items| {
+                let _ = sink.add(
+                    items
+                        .into_iter()
+                        .map(|i| TimelineEntry {
+                            id: i.id,
+                            sender: i.sender,
+                            sender_name: i.sender_name,
+                            body: i.body,
+                            ts: i.ts,
+                            is_own: i.is_own,
+                            kind: i.kind,
+                            send_state: i.send_state,
+                        })
+                        .collect(),
+                );
+            })
+            .await
+        })
+        .await
+    }
+
+    pub async fn paginate_back(&self, room_id: String, count: u16) -> Result<bool> {
+        let c = self.inner.clone();
+        on_rt(async move { c.paginate_back(&room_id, count).await }).await
+    }
+
+    pub async fn send_text(&self, room_id: String, body: String) -> Result<()> {
+        let c = self.inner.clone();
+        on_rt(async move { c.send_text(&room_id, &body).await }).await
+    }
+
+    pub async fn recover(&self, recovery_key: String) -> Result<()> {
+        let c = self.inner.clone();
+        on_rt(async move { c.recover(&recovery_key).await }).await
+    }
+
+    pub async fn e2ee_status(&self) -> Result<E2eeStatus> {
+        let c = self.inner.clone();
+        on_rt(async move {
+            let s = c.e2ee_status().await?;
+            Ok(E2eeStatus {
+                device_id: s.device_id,
+                recovery: s.recovery,
+                backup: s.backup,
+                cross_signing_complete: s.cross_signing_complete,
+                device_verified: s.device_verified,
+            })
+        })
+        .await
+    }
+}
+
+#[frb(init)]
+pub fn init_app() {
+    flutter_rust_bridge::setup_default_user_utils();
+    use tracing_subscriber::{EnvFilter, prelude::*};
+    let filter = EnvFilter::new("loom_core=info,matrix_sdk::sliding_sync=info,warn");
+    #[cfg(target_os = "android")]
+    let _ = tracing_subscriber::registry()
+        .with(paranoid_android::layer("loom"))
+        .with(filter)
+        .try_init();
+    #[cfg(not(target_os = "android"))]
+    let _ = tracing_subscriber::registry().with(tracing_subscriber::fmt::layer()).with(filter).try_init();
+}
