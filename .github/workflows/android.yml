@@ -26,7 +26,8 @@ jobs:
       CARGO_BUILD_JOBS: 2
       GRADLE_OPTS: -Dorg.gradle.workers.max=2
     steps:
-      - uses: actions/checkout@v7
+      # v7's conditional gitdir credentials miss the DynamicUser cache's real path.
+      - uses: actions/checkout@v4
         with:
           persist-credentials: false
 
