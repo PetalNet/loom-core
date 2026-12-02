@@ -47,10 +47,10 @@ The [Phase 1 CI job](https://github.com/PetalNet/loom-core/actions/runs/46983524
 
 ## Build
 
-- Runs on .137 inside `~/toolchains/fhs-env/bin/loom-android-fhs -c '…'` with rustup stable 1.100, NDK 28.2.13676358 and Flutter 3.50.1.
+- CI and the `.137` FHS shell use Flutter 3.50.1 (Dart 3.14.0), NDK 28.2.13676358 and rustup. `app/rust/rust-toolchain.toml` selects Rust 1.100.1 and the cross targets. No native-assets experiment flag is necessary.
 - `cargo install flutter_rust_bridge_codegen@2.13.0`. Then `cd app && flutter_rust_bridge_codegen generate` after editing `rust/src/api/`.
 - `cd app && flutter build apk --release --target-platform android-x64` builds for the emulator. Use `android-arm64` for phones.
-- Cargokit cross-compiles by itself. You need `ndkVersion` pinned in `android/app/build.gradle.kts`; cargo-ndk is not needed.
+- Rust is built by `app/hook/build.dart`, the FRB 2.13.0 `--integration-backend native-assets` hook. Flutter invokes it for the app or for a downstream package that depends on `loom_spike`. No Cargokit, Gradle Rust plugin, cargo-ndk, generated API change or custom Dart loader is required. On hosts with multiple NDKs, set `ANDROID_NDK_HOME` to the pinned NDK so Flutter's hook compiler matches Gradle's `ndkVersion`. The locked Rust builder uses the app's minimum Android API (24) with the NDK's Clang wrappers.
 - TLS: reqwest 0.13 defaults to rustls-platform-verifier, which needs a JNI init on Android. The spike avoids that by trusting the bundled `webpki-root-certs` only. Phase 1 should do the JNI init instead, which is the Element X approach.
 
 ## Gotchas

@@ -35,11 +35,10 @@ dependencies:
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
-  rust_lib_loom_spike:
-    path: rust_builder
   flutter_rust_bridge: 2.13.0
   path_provider: ^2.1.6
   freezed_annotation: ^3.1.0
+  flutter_rust_bridge_hooks: 2.13.0
 
 dev_dependencies:
   flutter_test:
