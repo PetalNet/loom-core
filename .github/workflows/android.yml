@@ -52,8 +52,11 @@ jobs:
             mv "$RUNNER_TEMP/clt/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
           fi
           export PATH="$PATH:/run/current-system/sw/bin"
+          # DynamicUser's passwd home isn't the writable HOME provided by the unit.
+          export JAVA_TOOL_OPTIONS="-Duser.home=$HOME -Djava.net.preferIPv4Stack=true"
+          echo "JAVA_TOOL_OPTIONS=$JAVA_TOOL_OPTIONS" >> "$GITHUB_ENV"
           yes | "$manager" --licenses >/dev/null || test "${PIPESTATUS[1]}" = 0
-          "$manager" 'platform-tools' 'platforms;android-37.0' 'build-tools;36.1.0' 'ndk;28.2.13676358'
+          "$manager" --verbose 'platform-tools' 'platforms;android-37.0' 'build-tools;36.1.0' 'ndk;28.2.13676358'
           rustup set profile minimal
           rustup default stable
           rustup target add aarch64-linux-android x86_64-linux-android
