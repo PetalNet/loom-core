@@ -5,6 +5,7 @@
 //! (`app/rust`) turns the callbacks into Dart streams.
 
 pub mod beeper;
+pub mod actions;
 
 use std::{
     collections::HashMap,
@@ -89,6 +90,11 @@ pub struct TimelineEntry {
     pub kind: String,
     /// None for remote events; "sending", "failed" or "sent" for local echoes.
     pub send_state: Option<String>,
+    pub event_id: Option<String>,
+    pub reply_to: Option<String>,
+    pub edited: bool,
+    pub reactions: HashMap<String, u32>,
+    pub read_by: Vec<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -103,7 +109,8 @@ pub struct E2eeStatus {
 pub struct LoomClient {
     client: Client,
     data_dir: PathBuf,
-    sync: Mutex<Option<Arc<SyncService>>>,
+    sync: tokio::sync::OnceCell<Arc<SyncService>>,
+    notifications: tokio::sync::OnceCell<matrix_sdk_ui::notification_client::NotificationClient>,
     timelines: Mutex<HashMap<OwnedRoomId, Arc<Timeline>>>,
     tasks: Mutex<Vec<JoinHandle<()>>>,
 }
@@ -138,7 +145,8 @@ impl LoomClient {
         Self {
             client,
             data_dir,
-            sync: Mutex::new(None),
+            sync: Default::default(),
+            notifications: Default::default(),
             timelines: Mutex::new(HashMap::new()),
             tasks: Mutex::new(Vec::new()),
         }
@@ -207,12 +215,14 @@ impl LoomClient {
 
     /// Starts SyncService (MSC4186 room list + encryption sync).
     pub async fn start_sync(&self, on_state: impl Fn(String) + Send + Sync + 'static) -> Result<()> {
-        let svc = Arc::new(SyncService::builder(self.client.clone()).build().await?);
+        let svc = self.sync.get_or_try_init(|| async {
+            SyncService::builder(self.client.clone()).build().await.map(Arc::new)
+        }).await?;
         let mut states = svc.state();
         svc.start().await;
-        *self.sync.lock().unwrap() = Some(svc);
         self.spawn(async move {
-            while let Some(s) = states.next().await {
+            let mut state = Some(states.next_now());
+            while let Some(s) = state {
                 let s = match s {
                     SyncState::Idle => "idle".to_owned(),
                     SyncState::Running => "running".to_owned(),
@@ -222,13 +232,14 @@ impl LoomClient {
                 };
                 info!(state = %s, "sync state");
                 on_state(s);
+                state = states.next().await;
             }
         });
         Ok(())
     }
 
     fn sync_service(&self) -> Result<Arc<SyncService>> {
-        self.sync.lock().unwrap().clone().ok_or_else(|| anyhow!("sync not started"))
+        self.sync.get().cloned().ok_or_else(|| anyhow!("sync not started"))
     }
 
     fn spawn(&self, fut: impl Future<Output = ()> + Send + 'static) {
@@ -412,7 +423,7 @@ fn entry(item: &Arc<TimelineItem>) -> Option<TimelineEntry> {
         .to_owned()
     });
     Some(TimelineEntry {
-        id: format!("{:?}", item.unique_id()),
+        id: item.unique_id().0.clone(),
         sender: ev.sender().to_string(),
         sender_name: profile_name(ev.sender_profile()),
         body,
@@ -420,6 +431,11 @@ fn entry(item: &Arc<TimelineItem>) -> Option<TimelineEntry> {
         is_own: ev.is_own(),
         kind,
         send_state,
+        event_id: ev.event_id().map(ToString::to_string),
+        reply_to: ev.content().in_reply_to().map(|r| r.event_id.to_string()),
+        edited: ev.content().as_message().is_some_and(|m| m.is_edited()),
+        reactions: ev.reactions().iter().map(|(k, senders)| (k.clone(), senders.len() as u32)).collect(),
+        read_by: ev.read_receipts().keys().map(ToString::to_string).collect(),
     })
 }
 

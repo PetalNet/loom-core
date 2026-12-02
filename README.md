@@ -5,6 +5,23 @@ Is a Rust core on matrix-rust-sdk, exposed to Flutter through flutter_rust_bridg
 - `core/` holds `loom-core`, a UI-agnostic facade over `matrix-sdk` 0.20.0 and `matrix-sdk-ui` 0.20.0. It covers SyncService/RoomListService on MSC4186, Timeline, E2EE (sqlite crypto store) and Beeper's email-code → JWT login. `core/examples/cli.rs` drives it headlessly.
 - `app/` is a minimal Flutter Android app (`dev.petalnet.loom_spike`). `app/rust/src/api/loom.rs` is the FRB 2.13.0 surface, and `lib/main.dart` has the login, room list and room pages.
 
+## Phase 1 recommendation
+
+Build fresh Flutter screens over `loom-core` and keep Matrix state, the crypto store and send operations in Rust. The CLI already exercises login, sync, recovery and encrypted send in one implementation. Reusing the fork's screen layer would pull in a second SDK model: 152 of 291 FluffyChat Dart files imported `package:matrix` in the Phase 0 audit. Port translations, theme pieces and UI-only widgets selectively. The separate `ui/` shell starts against mock data; a shell build alone does not exercise FRB.
+
+Keep the FRB session handle thin. Replace full-list snapshots with an initial reset and incremental updates; unsubscribe from SDK timelines when their Flutter routes close. Before shipping, protect tokens and store keys with Android Keystore, initialize the Android platform TLS verifier, test pagination and restore across process death, and verify decryption of a controlled bridged chat. Native Matrix sends do not establish bridged-history decryption.
+
+Use the Apache-2.0 Rust SDK directly. Element X Android is a reference for call patterns, not a source of AGPL code to copy.
+
+| Responsibility | Verified in the spike | Phase 1 API (implemented, not yet exercised on two live devices) |
+|---|---|---|
+| Sliding sync and room lists | `matrix-sdk-ui` `SyncService` and its `RoomListService` | Forward the service's list changes; keep the forced Beeper MSC4186 endpoint. |
+| Timelines and sends | SDK `Timeline` subscriptions, back-pagination, `send`, queue-backed local echo and send state | `timelineAction(roomId, itemId, action)` delegates edits, replies, reaction toggles, public/private read receipts and failed-message retry to the SDK. Use the opaque `TimelineEntry.id`, not the Matrix event ID. Entries expose the remote event ID, reply target, edited flag, reaction counts and read receipts. |
+| Encryption, verification and recovery | `matrix-sdk` crypto store, SDK encryption sync, `recovery().recover`, backup/cross-signing and device trust status | `requestDeviceVerification` initiates SAS with another of the user's devices. Use the returned flow ID with `verificationState` and `verificationAction`; confirm only after the user compares all three decimals on both devices. No verification UI is included. |
+| Push contents | No push receiver or push decryption in the spike | After starting sync, `resolveNotification(roomId, eventId)` reuses a single `matrix-sdk-ui` `NotificationClient` coordinated with that session's encryption sync. It returns a message preview (body may be absent), filtered, redacted or not found. Errors remain errors. Distributor registration, background delivery and display are separate. |
+
+**Android push:** use the UnifiedPush distributor to obtain the device endpoint, then register a Matrix HTTP pusher with that endpoint as its push key and `https://ntfy.petalcat.dev/_matrix/push/v1/notify` as the gateway URL. On 2026-12-02 gateway discovery returned HTTP 200 and `{"unifiedpush":{"gateway":"matrix"}}`. This confirms the gateway, not delivery: Phase 1 still needs a background-device notification and tap-to-room test. No separate PetalNet Matrix push server is required for this path.
+
 ## Verified (CLI, `core/examples/cli.rs`, 2026-12-02)
 
 | Check | Result |
@@ -15,6 +32,14 @@ Is a Rust core on matrix-rust-sdk, exposed to Flutter through flutter_rust_bridg
 | E2EE | `recover(recovery key)` → recovery Enabled, backup Enabled, cross-signing complete, device verified. Beeper shows the key as dash-separated groups, and the core normalises it. |
 | Encrypted send | In the self-created encrypted room "Loom spike test" (`!Ah9euYKZdPywaPArjVu6jQ7pebMS3qX3O3qlX7hpQ7c`), the message went local echo → sent → remote echo. |
 | Decrypting bridged (Google Chat) rooms | **Not verified.** The account currently has no bridged chats joined: `joined_rooms` is 2 personal rooms plus Beeper system rooms. |
+
+## Verified on Android (2026-12-02)
+
+On the x86-64 `loom-smoke` emulator, the release app signed in with an emailed code as a fresh device, enabled recovery, and restored its own session after restart. Android testing exposed a startup race: `SyncService::state()` only notifies subscribers of subsequent changes. Subscribe **before** `start()` and publish the service handle before forwarding states, or the UI can stay on “starting” while the SDK is already syncing.
+
+With that fix, the app listed rooms, decrypted the CLI device's earlier test message, and sent “Android spike send via Rust” in the same test room. A separate Matrix client read back an `m.room.encrypted` event from Android device `WYLXLUQOIB` in the exact room. Both spike devices were logged out; each former token then received HTTP 401 `M_UNKNOWN_TOKEN`.
+
+The first x64 release was **79,666,533 bytes** and took **18m47s** on a partially populated build cache. The subsequent arm64-targeted build took **27m59s** and produced **131,718,592 bytes**, including a stale 61,203,504-byte x64 Rust library from the same build directory. Do not use that number as a phone download estimate; use the clean, per-ABI CI artifacts. The tests exercised x64; arm64 compilation alone is not a phone runtime test.
 
 ## Build
 
