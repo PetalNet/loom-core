@@ -229,7 +229,9 @@ pub struct LoomClient {
     timelines: Mutex<HashMap<OwnedRoomId, Arc<Timeline>>>,
     /// Rooms `fill_preview` already fetched, with the newest event's time
     /// when none of the fetched events makes a preview.
-    filled: Arc<Mutex<HashMap<OwnedRoomId, Option<u64>>>>,
+    filled: Arc<Mutex<HashMap<OwnedRoomId, Fallback>>>,
+    /// "room|session" pairs `rescue_utds` already fetched from backup.
+    rescued: Arc<Mutex<std::collections::HashSet<String>>>,
     /// "Delete for me": event IDs hidden on this account's devices only.
     pub(crate) hidden: Arc<Mutex<std::collections::HashSet<String>>>,
     /// Events whose bridge failure this process already re-sent, so a second
@@ -330,6 +332,7 @@ impl LoomClient {
             sync_lock: Default::default(),
             timelines: Mutex::new(HashMap::new()),
             filled: Default::default(),
+            rescued: Default::default(),
             hidden: Default::default(),
             resent: Default::default(),
             tasks: Mutex::new(Vec::new()),
@@ -541,8 +544,12 @@ impl LoomClient {
                         listening.insert(room.room_id().to_owned());
                     }
                     let mut s = summarize(&room).await;
-                    if s.last_ts.is_none() {
-                        s.last_ts = filled.lock().unwrap().get(room.room_id()).copied().flatten();
+                    // No previewable latest event: say what the newest event is.
+                    if s.last_message.is_none()
+                        && let Some(f) = filled.lock().unwrap().get(room.room_id())
+                    {
+                        s.last_ts = s.last_ts.or(f.ts);
+                        s.last_message = f.text.clone();
                     }
                     out.push(s);
                 }
@@ -587,15 +594,15 @@ impl LoomClient {
         {
             return Ok(());
         }
-        self.filled.lock().unwrap().insert(room.room_id().to_owned(), None);
+        self.filled.lock().unwrap().insert(room.room_id().to_owned(), Fallback::default());
         let (cache, _drop) =
             self.client.event_cache().context("event cache")?.room(room.room_id()).await.sdk()?;
         // A batch of 10 gets past trailing state, reactions and receipts to a
         // message in most rooms; LatestEvents picks it up from the cache.
         let out = cache.pagination().run_backwards_once(10).await.sdk()?;
-        let ts = out.events.first().and_then(|e| e.timestamp()).map(|t| t.0.into());
-        self.filled.lock().unwrap().insert(room.room_id().to_owned(), ts);
+        self.filled.lock().unwrap().insert(room.room_id().to_owned(), fallback(&out.events));
         self.changes.send_modify(|n| *n += 1);
+        rescue_utds(&self.client, &self.rescued, room.room_id(), &out.events).await;
         Ok(())
     }
 
@@ -639,6 +646,8 @@ impl LoomClient {
         let me_str = me.as_ref().map(|m| m.to_string()).unwrap_or_default();
         let bridged = Bridged::new(&me_str, &bots, &events);
         on_items(items.iter().filter_map(|i| entry(i, me.as_deref(), &bridged)).filter(&visible).collect());
+        rescue_utds(&self.client, &self.rescued, room.room_id(), &events).await;
+        let (client, rescued, room_id) = (self.client.clone(), self.rescued.clone(), room.room_id().to_owned());
         self.spawn(async move {
             let _keep = cache.1;
             futures_util::pin_mut!(stream);
@@ -662,6 +671,7 @@ impl LoomClient {
                 let events = cache.0.events().await.unwrap_or_default();
                 let bridged = Bridged::new(&me_str, &bots, &events);
                 on_items(items.iter().filter_map(|i| entry(i, me.as_deref(), &bridged)).filter(&visible).collect());
+                rescue_utds(&client, &rescued, &room_id, &events).await;
             }
         });
         Ok(())
@@ -687,6 +697,18 @@ impl LoomClient {
         // Beeper displays recovery keys as dash-separated groups.
         let key = recovery_key.trim().replace('-', " ");
         self.client.encryption().recovery().recover(&key).await.sdk()?;
+        // Events that failed to decrypt before now never ask the backup again.
+        let (client, rescued) = (self.client.clone(), self.rescued.clone());
+        self.spawn(async move {
+            let Some(ec) = client.event_cache() else { return };
+            for room in client.joined_rooms() {
+                if let Ok((cache, _drop)) = ec.room(room.room_id()).await
+                    && let Ok(events) = cache.events().await
+                {
+                    rescue_utds(&client, &rescued, room.room_id(), &events).await;
+                }
+            }
+        });
         Ok(())
     }
 
@@ -786,6 +808,8 @@ fn preview_text(c: &TimelineItemContent) -> String {
         "file" => format!("📎 {body}"),
         "sticker" => "Sticker".into(),
         "redacted" => "Message deleted".into(),
+        // Bridges sometimes send a message with no text (Google Voice MMS).
+        _ if body.trim().is_empty() => "Message".into(),
         _ => body,
     }
 }
@@ -1054,6 +1078,94 @@ async fn bridge_info(room: &matrix_sdk::Room, me: Option<&matrix_sdk::ruma::User
     Bridge { network: network.unwrap_or_else(|| "matrix".to_owned()), dm, identifiers }
 }
 
+/// A room list row's preview when no latest event can be shown.
+#[derive(Clone, Default)]
+struct Fallback {
+    ts: Option<u64>,
+    text: Option<String>,
+}
+
+/// The newest event worth naming in `events` (newest first): "Encrypted
+/// message" for one we can't decrypt yet, or what kind of event it is.
+fn fallback(events: &[matrix_sdk::deserialized_responses::TimelineEvent]) -> Fallback {
+    for e in events {
+        let Ok(v) = e.raw().deserialize_as::<serde_json::Value>() else { continue };
+        let c = &v["content"];
+        let text = match v["type"].as_str().unwrap_or_default() {
+            "m.room.encrypted" => "Encrypted message".to_owned(),
+            "m.room.message" => match c["msgtype"].as_str().unwrap_or_default() {
+                "m.image" => "📷 Photo".into(),
+                "m.video" => "🎥 Video".into(),
+                "m.audio" => "🎤 Audio".into(),
+                "m.file" => "📎 File".into(),
+                _ => match c["body"].as_str() {
+                    Some(b) if !b.is_empty() => b.to_owned(),
+                    _ => "Message".into(),
+                },
+            },
+            "m.sticker" => "Sticker".into(),
+            "m.reaction" => format!("Reacted {}", c["m.relates_to"]["key"].as_str().unwrap_or_default()),
+            "m.room.redaction" => "Message deleted".into(),
+            t if t.starts_with("m.call.") || t.ends_with("call.notify") || t == "m.rtc.notification" => {
+                "Call".into()
+            }
+            "m.room.member" => {
+                let who = c["displayname"].as_str().or(v["state_key"].as_str()).unwrap_or("Someone");
+                let what = match c["membership"].as_str().unwrap_or_default() {
+                    "join" => "joined",
+                    "leave" => "left",
+                    "invite" => "was invited",
+                    "ban" => "was banned",
+                    _ => continue,
+                };
+                format!("{who} {what}")
+            }
+            _ => continue,
+        };
+        let ts = v["origin_server_ts"].as_u64();
+        return Fallback { ts, text: Some(text) };
+    }
+    Fallback { ts: events.first().and_then(|e| e.timestamp()).map(|t| t.0.into()), text: None }
+}
+
+/// The SDK fetches a backup key only when an event first fails to decrypt.
+/// Events that failed before recovery, or that later load from the store,
+/// never ask again; this downloads their keys and has the event cache retry.
+async fn rescue_utds(
+    client: &Client,
+    tried: &Mutex<std::collections::HashSet<String>>,
+    room_id: &matrix_sdk::ruma::RoomId,
+    events: &[matrix_sdk::deserialized_responses::TimelineEvent],
+) {
+    use matrix_sdk::encryption::backups::BackupState;
+    if client.encryption().backups().state() != BackupState::Enabled {
+        return;
+    }
+    let sessions: std::collections::BTreeSet<String> = events
+        .iter()
+        .filter_map(|e| {
+            let v = e.raw().deserialize_as::<serde_json::Value>().ok()?;
+            (v["type"] == "m.room.encrypted").then(|| v["content"]["session_id"].as_str().map(ToOwned::to_owned))?
+        })
+        .filter(|s| tried.lock().unwrap().insert(format!("{room_id}|{s}")))
+        .collect();
+    if sessions.is_empty() {
+        return;
+    }
+    for s in &sessions {
+        if let Err(e) = client.encryption().backups().download_room_key(room_id, s).await {
+            warn!("backup key {s}: {e}");
+        }
+    }
+    if let Some(ec) = client.event_cache() {
+        ec.request_decryption(matrix_sdk::event_cache::DecryptionRetryRequest {
+            room_id: room_id.to_owned(),
+            utd_session_ids: sessions.into_iter().map(Into::into).collect(),
+            refresh_info_session_ids: Default::default(),
+        });
+    }
+}
+
 async fn summarize(room: &matrix_sdk::Room) -> RoomSummary {
     let name = match room.cached_display_name() {
         Some(n) => n.to_string(),
@@ -1092,5 +1204,32 @@ async fn summarize(room: &matrix_sdk::Room) -> RoomSummary {
         marked_unread: room.is_marked_unread(),
         invite: room.state() == matrix_sdk::RoomState::Invited,
         is_space: room.is_space(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use matrix_sdk::{deserialized_responses::TimelineEvent, ruma::serde::Raw};
+
+    fn ev(v: serde_json::Value) -> TimelineEvent {
+        TimelineEvent::from_plaintext(Raw::from_json(serde_json::value::to_raw_value(&v).unwrap()))
+    }
+
+    #[test]
+    fn fallback_names_the_newest_meaningful_event() {
+        let features = ev(serde_json::json!({"type": "com.beeper.room_features", "state_key": "", "sender": "@b:x",
+            "event_id": "$f", "origin_server_ts": 30, "content": {}}));
+        let utd = ev(serde_json::json!({"type": "m.room.encrypted", "sender": "@g:x", "event_id": "$e",
+            "origin_server_ts": 20, "content": {"algorithm": "m.megolm.v1.aes-sha2", "session_id": "s"}}));
+        let join = ev(serde_json::json!({"type": "m.room.member", "state_key": "@g:x", "sender": "@g:x",
+            "event_id": "$m", "origin_server_ts": 10, "content": {"membership": "join", "displayname": "Gus"}}));
+        // Newest first, as back-pagination returns them; room state is skipped.
+        let f = super::fallback(&[features.clone(), utd, join.clone()]);
+        assert_eq!((f.ts, f.text.as_deref()), (Some(20), Some("Encrypted message")));
+        let f = super::fallback(&[features.clone(), join]);
+        assert_eq!((f.ts, f.text.as_deref()), (Some(10), Some("Gus joined")));
+        // Nothing nameable: the time alone.
+        let f = super::fallback(&[features]);
+        assert_eq!((f.ts, f.text), (Some(30), None));
     }
 }
