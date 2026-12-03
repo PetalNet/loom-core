@@ -11,6 +11,7 @@ import "package:loom_ui_shell/conversation.dart";
 import "package:loom_ui_shell/live.dart";
 import "package:loom_ui_shell/location.dart";
 import "package:loom_ui_shell/main.dart" show LoomApp;
+import "package:loom_ui_shell/message_parts.dart";
 import "package:loom_ui_shell/mock.dart";
 import "package:loom_ui_shell/onboarding.dart";
 import "package:loom_ui_shell/providers.dart";
@@ -124,6 +125,37 @@ void main() {
     await tester.pump();
     check(find.text("inbox")).findsOne();
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+  testWidgets("posterless video keeps its stamp and fits its bubble", (
+    tester,
+  ) async {
+    const video = MediaInfo(
+      source: "fixture",
+      filename: "clip.mp4",
+      mimetype: "video/mp4",
+      width: 400,
+      height: 300,
+    );
+    var opened = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: SizedBox(
+            width: 160,
+            child: MediaView(
+              session: MockLoom(),
+              media: video,
+              onOpen: () => opened = true,
+              corner: const Text("10:42"),
+            ),
+          ),
+        ),
+      ),
+    );
+    check(find.text("10:42")).findsOne();
+    check(tester.getSize(find.byType(MediaView))).equals(const Size(160, 120));
+    await tester.tap(find.byIcon(Symbols.play_arrow_rounded));
+    check(opened).isTrue();
   });
   testWidgets(
     "last chat clears the floating bar; Low and Archive are in Search",

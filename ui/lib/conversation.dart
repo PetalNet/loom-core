@@ -12,7 +12,6 @@ import "package:geolocator/geolocator.dart" show Geolocator;
 import "package:hooks_riverpod/experimental/mutation.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:image_picker/image_picker.dart";
-import "package:intl/intl.dart" show DateFormat;
 import "package:path_provider/path_provider.dart";
 import "package:record/record.dart";
 
@@ -1130,7 +1129,12 @@ class _ConversationState extends ConsumerState<Conversation> {
                                     ),
                                     // Image tiles carry time and receipt
                                     // on their corner instead.
-                                    if (own && !tapped && !_isTile(e))
+                                    if (own &&
+                                        !tapped &&
+                                        (!_isTile(e) ||
+                                            (group &&
+                                                (facesAt[key]?.isNotEmpty ??
+                                                    false))))
                                       DeliveryLine(
                                         event: e,
                                         readers: facesAt[key] ?? const [],
@@ -1595,7 +1599,9 @@ class _ConversationState extends ConsumerState<Conversation> {
     );
     final media = e.media;
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: own && _isTile(e)
+          ? CrossAxisAlignment.end
+          : CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
         if (e.reply case final q?) ReplyQuoteView(quote: q, color: ink),
@@ -1608,13 +1614,13 @@ class _ConversationState extends ConsumerState<Conversation> {
               mainAxisSize: MainAxisSize.min,
               spacing: 3,
               children: [
-                Text(DateFormat.jm().format(e.time)),
+                Text(TimeOfDay.fromDateTime(e.time.toLocal()).format(c)),
                 if (own)
-                  Icon(
-                    e.delivery == Delivery.read
-                        ? Symbols.done_all_rounded
-                        : Symbols.check_rounded,
-                  ),
+                  Icon(switch (e.delivery) {
+                    Delivery.queued => Symbols.schedule_rounded,
+                    Delivery.read => Symbols.done_all_rounded,
+                    _ => Symbols.check_rounded,
+                  }),
               ],
             ),
           ),
@@ -1623,7 +1629,7 @@ class _ConversationState extends ConsumerState<Conversation> {
             const SizedBox(height: 2),
             Container(
               constraints: BoxConstraints(
-                maxWidth: MediaView.tileSize(c, media).width,
+                maxWidth: math.max(220, MediaView.tileSize(c, media).width),
               ),
               padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
               decoration: BoxDecoration(
