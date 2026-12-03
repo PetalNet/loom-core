@@ -18,6 +18,8 @@ import "package:record/record.dart";
 
 import "ago.dart";
 import "attach_panel.dart";
+import "attachment_input.dart"
+    if (dart.library.js_interop) "attachment_input_web.dart";
 import "body_text.dart";
 import "confirm.dart";
 import "emoji_panel.dart";
@@ -32,6 +34,7 @@ import "saved_identity.dart"
     if (dart.library.js_interop) "saved_identity_web.dart";
 import "select_text.dart";
 import "shared_media.dart";
+import "shell.dart" show isWide;
 import "style.dart";
 import "tapback.dart";
 import "video_source.dart";
@@ -85,6 +88,11 @@ class _ConversationState extends ConsumerState<Conversation> {
       ? widget.session as EventAnnotations
       : null;
   final draft = TextEditingController();
+  final _inputState = ValueNotifier<(bool, String?)>((false, null));
+  void _updateInputState() {
+    _inputState.value = (draft.text.trim().isNotEmpty, shortcode(draft.value));
+  }
+
   final scroll = ScrollController();
   late final _drafts = RoomDrafts(
     ref.read(deviceSettingsProvider),
@@ -92,6 +100,7 @@ class _ConversationState extends ConsumerState<Conversation> {
   );
   Timer? _draftTimer;
   late final void Function() _stopPageListener;
+  late final void Function() _stopAttachments;
   void saveDraft() {
     _draftTimer?.cancel();
     if (editing == null) _drafts.write(route.roomId, draft.text, replyTo);
@@ -122,8 +131,24 @@ class _ConversationState extends ConsumerState<Conversation> {
   void initState() {
     super.initState();
     restoreDraft();
+    _updateInputState();
+    draft.addListener(_updateInputState);
     draft.addListener(queueDraft);
     _stopPageListener = onPageExit(saveDraft);
+    _stopAttachments = listenForAttachments(
+      accepts: (point) {
+        if (uploading ||
+            recording ||
+            editing != null ||
+            ModalRoute.of(context)?.isCurrent != true) {
+          return false;
+        }
+        if (point == null) return field.hasFocus;
+        final box = context.findRenderObject() as RenderBox?;
+        return box != null && box.size.contains(box.globalToLocal(point));
+      },
+      onFiles: (files) => setState(() => picks.addAll(files)),
+    );
     final rooms = ref.read(roomListProvider(widget.session)).value;
     final ids = {for (final r in widget.person.routes) r.roomId};
     for (final r in rooms ?? const <RoomSummary>[]) {
@@ -298,24 +323,53 @@ class _ConversationState extends ConsumerState<Conversation> {
   bool panel = false;
   Event? reactTo;
   final field = FocusNode();
+  final emojiMenu = MenuController();
+
+  static final _shortcode = RegExp(
+    r"(?:^|\s):([a-z0-9_+\-]+)$",
+    caseSensitive: false,
+  );
+  String? shortcode(TextEditingValue v) {
+    if (!field.hasFocus ||
+        !v.selection.isValid ||
+        !v.selection.isCollapsed ||
+        !v.composing.isCollapsed) {
+      return null;
+    }
+    return _shortcode
+        .firstMatch(v.text.substring(0, v.selection.start))
+        ?.group(1);
+  }
+
+  void completeEmoji(String prefix, String emoji) {
+    final end = draft.selection.start;
+    final start = end - prefix.length - 1;
+    draft.value = TextEditingValue(
+      text: draft.text.replaceRange(start, end, emoji),
+      selection: TextSelection.collapsed(offset: start + emoji.length),
+    );
+    field.requestFocus();
+  }
 
   void emoji() {
     widget.tick();
-    if (panel) {
+    if (emojiMenu.isOpen) {
+      emojiMenu.close();
+      field.requestFocus();
+    } else if (panel) {
       setState(() => panel = false);
       field.requestFocus();
     } else {
-      field.unfocus();
-      setState(() {
-        panel = true;
-        attaching = false;
-        reactTo = null;
-      });
+      openEmoji(null);
     }
   }
 
   Future<void> pickEmoji(String e) async {
     final target = reactTo;
+    if (emojiMenu.isOpen) {
+      emojiMenu.close();
+      if (target == null) field.requestFocus();
+    }
     if (target == null) return insert(e);
     setState(() {
       panel = false;
@@ -512,9 +566,11 @@ class _ConversationState extends ConsumerState<Conversation> {
   void dispose() {
     saveDraft();
     _stopPageListener();
+    _stopAttachments();
     unawaited(recorder.dispose().whenComplete(clearVoice));
     draft.dispose();
     field.dispose();
+    _inputState.dispose();
     scroll.dispose();
     super.dispose();
   }
@@ -622,13 +678,15 @@ class _ConversationState extends ConsumerState<Conversation> {
     field.requestFocus();
   }
 
-  void startReact(Event e) {
+  void openEmoji(Event? e) {
     field.unfocus();
+    final popover = isWide(context);
     setState(() {
-      panel = true;
+      panel = !popover;
       attaching = false;
       reactTo = e;
     });
+    if (popover) emojiMenu.open();
   }
 
   /// Long-press on a bubble: the locked menu (longpress3). Delete asks first
@@ -671,12 +729,7 @@ class _ConversationState extends ConsumerState<Conversation> {
           ),
         );
       case MessageAction.moreReactions:
-        field.unfocus();
-        setState(() {
-          panel = true;
-          attaching = false;
-          reactTo = e;
-        });
+        openEmoji(e);
       case MessageAction.edit:
         edit(e);
       case MessageAction.delete:
@@ -759,12 +812,7 @@ class _ConversationState extends ConsumerState<Conversation> {
       },
       onReact: (e) {
         if (!mounted) return;
-        field.unfocus();
-        setState(() {
-          panel = true;
-          attaching = false;
-          reactTo = e;
-        });
+        openEmoji(e);
       },
     );
   }
@@ -796,6 +844,7 @@ class _ConversationState extends ConsumerState<Conversation> {
   @override
   Widget build(BuildContext c) {
     final p = widget.person;
+    final widePicker = isWide(c);
     final s = ref.watch(mergedConversationProvider(widget.session, p.id));
     final list = [
       for (final Event e in s.value?.unlock ?? const <Event>[])
@@ -989,29 +1038,9 @@ class _ConversationState extends ConsumerState<Conversation> {
                                 )
                               : const KnotLoader();
                         }
-                        // The newest message clears J2's band above the
-                        // composer (jumpdown2, P2). While scrolled up the
-                        // band fades out, so J2 floats in clear space.
-                        return ShaderMask(
-                          blendMode: BlendMode.dstIn,
-                          shaderCallback: (r) => LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: const [
-                              Colors.black,
-                              Colors.black,
-                              Colors.transparent,
-                            ],
-                            // Fade from band+8 above the bottom to clear
-                            // at band-16; no fade at the newest message.
-                            stops: scrolledUp
-                                ? [
-                                    0,
-                                    1 - (_band + 8) / r.height,
-                                    1 - (_band - 16) / r.height,
-                                  ]
-                                : const [0, 1, 1],
-                          ).createShader(r),
+                        // J2 overlays history. Reserve only the normal inset
+                        // below the newest message, not a row for the button.
+                        return RepaintBoundary(
                           child: ListView.builder(
                             controller: scroll,
                             reverse: true,
@@ -1020,7 +1049,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                               16,
                               8,
                               16,
-                              _band,
+                              8,
                             ),
                             // The oldest slot (top) says where history
                             // stands: loading more, or the very start.
@@ -1170,7 +1199,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                                             child: Builder(
                                               builder: (bubble) => _HoverActions(
                                                 own: own,
-                                                onReact: () => startReact(e),
+                                                onReact: () => openEmoji(e),
                                                 onReply: () => startReply(e),
                                                 onMore: () => react(e, bubble),
                                                 child: GestureDetector(
@@ -1223,7 +1252,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                                                           child: Container(
                                                             constraints: BoxConstraints(
                                                               maxWidth: math.min(
-                                                                480,
+                                                                _messageWidth,
                                                                 MediaQuery.sizeOf(
                                                                       c,
                                                                     ).width *
@@ -1382,11 +1411,25 @@ class _ConversationState extends ConsumerState<Conversation> {
                   // only while scrolled up, with a dot when new messages came.
                   if (scrolledUp)
                     Positioned(
-                      right: 16,
+                      left: 0,
+                      right: 0,
                       bottom: 12,
-                      child: _JumpDown(
-                        fresh: freshBelow || _forceDot,
-                        onTap: jumpDown,
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            maxWidth: _messageWidth,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.only(right: 16),
+                            child: Align(
+                              alignment: Alignment.centerRight,
+                              child: _JumpDown(
+                                fresh: freshBelow || _forceDot,
+                                onTap: jumpDown,
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                 ],
@@ -1454,312 +1497,345 @@ class _ConversationState extends ConsumerState<Conversation> {
                         icon: const Icon(Symbols.close_rounded),
                       ),
               ),
-            // One network needs no "Send via" label.
-            if (p.routes.length > 1)
-              _SendLabel(
-                routes: order(list),
-                current: route,
-                last: {
-                  for (final e in list)
-                    if (e.delivery != Delivery.system) e.roomId: e.time,
-                },
-                onPick: pickRoute,
-              ),
+            ValueListenableBuilder(
+              valueListenable: _inputState,
+              builder: (c, state, _) {
+                final prefix = state.$2;
+                if (prefix == null) return const SizedBox.shrink();
+                final matches = shortcodeMatches(prefix.toLowerCase()).take(5);
+                if (matches.isEmpty) return const SizedBox.shrink();
+                return SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final alias in matches)
+                        TextButton(
+                          onPressed: () => completeEmoji(prefix, alias.value),
+                          child: Text("${alias.value} :${alias.key}:"),
+                        ),
+                    ],
+                  ),
+                );
+              },
+            ),
             // Composer per the mocks: add_circle, a 48 dp surfaceContainer
             // field with the emoji button, and a separate 48 dp
             // primaryContainer circle (mic when empty on devices that can
             // record, otherwise send).
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  SizedBox(
-                    height: 48,
-                    child: IconButton(
-                      tooltip: attaching ? "Keyboard" : "Attachments",
-                      color: attaching
-                          ? Theme.of(c).colorScheme.primary
-                          : Theme.of(c).colorScheme.onSurfaceVariant,
-                      onPressed:
-                          sending ||
-                              capturing ||
-                              voice != null ||
-                              document != null
-                          ? null
-                          : attach,
-                      icon: Icon(
-                        attaching
-                            ? Symbols.keyboard_rounded
-                            : Symbols.add_circle_rounded,
-                        size: 24,
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: _messageWidth),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    SizedBox(
+                      height: 48,
+                      child: IconButton(
+                        tooltip: attaching ? "Keyboard" : "Attachments",
+                        color: attaching
+                            ? Theme.of(c).colorScheme.primary
+                            : Theme.of(c).colorScheme.onSurfaceVariant,
+                        onPressed:
+                            sending ||
+                                capturing ||
+                                voice != null ||
+                                document != null
+                            ? null
+                            : attach,
+                        icon: Badge.count(
+                          count: picks.length,
+                          isLabelVisible: picks.isNotEmpty,
+                          child: Icon(
+                            attaching
+                                ? Symbols.keyboard_rounded
+                                : Symbols.add_circle_rounded,
+                            size: 24,
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 4),
-                  Expanded(
-                    child: Container(
-                      constraints: const BoxConstraints(minHeight: 48),
-                      decoration: BoxDecoration(
-                        color: Theme.of(c).colorScheme.surfaceContainer,
-                        borderRadius: BorderRadius.circular(24),
-                      ),
-                      clipBehavior: Clip.antiAlias,
-                      // With a hardware keyboard, Enter sends and Shift+Enter
-                      // adds a line.
-                      child: CallbackShortcuts(
-                        bindings: {
-                          if (kIsWeb ||
-                              defaultTargetPlatform == TargetPlatform.linux ||
-                              defaultTargetPlatform == TargetPlatform.macOS ||
-                              defaultTargetPlatform == TargetPlatform.windows)
-                            const SingleActivator(
-                              LogicalKeyboardKey.enter,
-                            ): () => unawaited(
-                              picks.isNotEmpty ? sendDraft() : send(),
-                            ),
-                          const SingleActivator(LogicalKeyboardKey.escape): () {
-                            if (editing != null) cancelEdit();
-                          },
+                    if (p.routes.length > 1)
+                      _SendLabel(
+                        routes: order(list),
+                        current: route,
+                        last: {
+                          for (final e in list)
+                            if (e.delivery != Delivery.system) e.roomId: e.time,
                         },
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            // Picked photos grow the top of the field; ×
-                            // drops one (stock2b, 5).
-                            if (picks.isNotEmpty)
-                              SizedBox(
-                                height: 76,
-                                child: ListView(
-                                  scrollDirection: Axis.horizontal,
+                        onPick: pickRoute,
+                      ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Container(
+                        constraints: const BoxConstraints(minHeight: 48),
+                        decoration: BoxDecoration(
+                          color: Theme.of(c).colorScheme.surfaceContainer,
+                          borderRadius: BorderRadius.circular(24),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        // With a hardware keyboard, Enter sends and Shift+Enter
+                        // adds a line.
+                        child: CallbackShortcuts(
+                          bindings: {
+                            if (kIsWeb ||
+                                defaultTargetPlatform == TargetPlatform.linux ||
+                                defaultTargetPlatform == TargetPlatform.macOS ||
+                                defaultTargetPlatform == TargetPlatform.windows)
+                              const SingleActivator(
+                                LogicalKeyboardKey.enter,
+                              ): () {
+                                final prefix = shortcode(draft.value);
+                                if (prefix != null) {
+                                  final alias = shortcodeMatches(
+                                    prefix.toLowerCase(),
+                                  ).firstOrNull;
+                                  if (alias != null) {
+                                    completeEmoji(prefix, alias.value);
+                                    return;
+                                  }
+                                }
+                                unawaited(
+                                  picks.isNotEmpty ||
+                                          document != null ||
+                                          voice != null
+                                      ? sendDraft()
+                                      : send(),
+                                );
+                              },
+                            const SingleActivator(
+                              LogicalKeyboardKey.escape,
+                            ): () {
+                              if (editing != null) cancelEdit();
+                            },
+                          },
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (editing ?? replyTo case final r?)
+                                Padding(
                                   padding: const EdgeInsets.fromLTRB(
-                                    12,
-                                    12,
-                                    12,
+                                    16,
+                                    8,
+                                    4,
                                     0,
                                   ),
-                                  children: [
-                                    for (final x in picks)
-                                      Padding(
-                                        padding: const EdgeInsets.only(
-                                          right: 8,
-                                        ),
-                                        child: Stack(
-                                          clipBehavior: Clip.none,
-                                          children: [
-                                            ClipRRect(
-                                              borderRadius:
-                                                  BorderRadius.circular(10),
-                                              child: pickThumb(x, size: 64),
-                                            ),
-                                            Positioned(
-                                              top: -4,
-                                              right: -4,
-                                              child: Material(
-                                                color:
-                                                    Theme.of(
-                                                          c,
-                                                        )
-                                                        .colorScheme
-                                                        .surfaceContainerHighest,
-                                                shape: const CircleBorder(),
-                                                child: InkWell(
-                                                  customBorder:
-                                                      const CircleBorder(),
-                                                  onTap: uploading
-                                                      ? null
-                                                      : () => togglePick(x),
-                                                  child: Tooltip(
-                                                    message: "Remove photo",
-                                                    child: Padding(
-                                                      padding:
-                                                          const EdgeInsets.all(
-                                                            3,
-                                                          ),
-                                                      child: Icon(
-                                                        Symbols.close_rounded,
-                                                        size: 14,
-                                                        color: Theme.of(
-                                                          c,
-                                                        ).colorScheme.onSurface,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
+                                  child: Row(
+                                    spacing: 6,
+                                    children: [
+                                      Icon(
+                                        editing != null
+                                            ? Symbols.edit_rounded
+                                            : Symbols.reply_rounded,
+                                        size: 16,
+                                        color: muted(c),
                                       ),
-                                  ],
-                                ),
-                              ),
-                            if (editing ?? replyTo case final r?)
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(16, 8, 4, 0),
-                                child: Row(
-                                  spacing: 6,
-                                  children: [
-                                    Icon(
-                                      editing != null
-                                          ? Symbols.edit_rounded
-                                          : Symbols.reply_rounded,
-                                      size: 16,
-                                      color: muted(c),
-                                    ),
-                                    Text(
-                                      editing != null
-                                          ? "Editing"
-                                          : r.delivery == Delivery.received
-                                          ? p.name
-                                          : "You",
-                                      // A1: the sender's name in their hue.
-                                      style: type(
-                                        13,
-                                        FontWeight.w600,
-                                        editing == null &&
-                                                r.delivery == Delivery.received
-                                            ? nameHue(r.sender ?? p.name)
-                                            : Theme.of(c).colorScheme.primary,
-                                      ),
-                                    ),
-                                    Expanded(
-                                      child: Text(
-                                        r.media != null
-                                            ? "Photo"
-                                            : previewOf(r.body),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
+                                      Text(
+                                        editing != null
+                                            ? "Editing"
+                                            : r.delivery == Delivery.received
+                                            ? p.name
+                                            : "You",
+                                        // A1: the sender's name in their hue.
                                         style: type(
                                           13,
-                                          FontWeight.w400,
-                                          muted(c),
+                                          FontWeight.w600,
+                                          editing == null &&
+                                                  r.delivery ==
+                                                      Delivery.received
+                                              ? nameHue(r.sender ?? p.name)
+                                              : Theme.of(c).colorScheme.primary,
                                         ),
                                       ),
-                                    ),
-                                    IconButton(
-                                      tooltip: editing != null
-                                          ? "Cancel edit"
-                                          : "Cancel reply",
-                                      visualDensity: VisualDensity.compact,
-                                      iconSize: 18,
-                                      onPressed: editing != null
-                                          ? cancelEdit
-                                          : () =>
-                                                setState(() => replyTo = null),
-                                      icon: const Icon(Symbols.close_rounded),
-                                    ),
-                                  ],
+                                      Expanded(
+                                        child: Text(
+                                          r.media != null
+                                              ? "Photo"
+                                              : previewOf(r.body),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: type(
+                                            13,
+                                            FontWeight.w400,
+                                            muted(c),
+                                          ),
+                                        ),
+                                      ),
+                                      IconButton(
+                                        tooltip: editing != null
+                                            ? "Cancel edit"
+                                            : "Cancel reply",
+                                        visualDensity: VisualDensity.compact,
+                                        iconSize: 18,
+                                        onPressed: editing != null
+                                            ? cancelEdit
+                                            : () => setState(
+                                                () => replyTo = null,
+                                              ),
+                                        icon: const Icon(Symbols.close_rounded),
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                              ),
-                            TextField(
-                              controller: draft,
-                              focusNode: field,
-                              onTap: () => setState(() {
-                                panel = false;
-                                attaching = false;
-                              }),
-                              readOnly: sending,
-                              // About six lines, then it scrolls inside.
-                              maxLines: 6,
-                              minLines: 1,
-                              keyboardType: TextInputType.multiline,
-                              textCapitalization: TextCapitalization.sentences,
-                              style: type(
-                                15,
-                                FontWeight.w400,
-                                Theme.of(c).colorScheme.onSurface,
-                              ),
-                              decoration: InputDecoration(
-                                hintText: picks.isNotEmpty
-                                    ? "Add a caption"
-                                    : "Message",
-                                hintStyle: type(15, FontWeight.w400, muted(c)),
-                                filled: false,
-                                isDense: true,
-                                contentPadding: const EdgeInsets.fromLTRB(
-                                  16,
-                                  14,
-                                  4,
-                                  14,
+                              TextField(
+                                controller: draft,
+                                focusNode: field,
+                                onTap: () => setState(() {
+                                  panel = false;
+                                  attaching = false;
+                                }),
+                                readOnly: sending,
+                                // About six lines, then it scrolls inside.
+                                maxLines: 6,
+                                minLines: 1,
+                                textAlignVertical: TextAlignVertical.center,
+                                strutStyle: const StrutStyle(
+                                  fontSize: 15,
+                                  height: 1.2,
+                                  leadingDistribution:
+                                      TextLeadingDistribution.even,
                                 ),
-                                enabledBorder: InputBorder.none,
-                                focusedBorder: InputBorder.none,
-                                border: InputBorder.none,
-                                suffixIcon: IconButton(
-                                  tooltip: panel ? "Keyboard" : "Emoji",
-                                  color: muted(c),
-                                  onPressed: sending ? null : emoji,
-                                  icon: Icon(
-                                    panel
-                                        ? Symbols.keyboard_rounded
-                                        : Symbols.mood_rounded,
-                                    size: 22,
+                                keyboardType: TextInputType.multiline,
+                                textCapitalization:
+                                    TextCapitalization.sentences,
+                                style: type(
+                                  15,
+                                  FontWeight.w400,
+                                  Theme.of(c).colorScheme.onSurface,
+                                ),
+                                decoration: InputDecoration(
+                                  hintText: picks.isNotEmpty
+                                      ? "Add a caption"
+                                      : "Message",
+                                  hintStyle: type(
+                                    15,
+                                    FontWeight.w400,
+                                    muted(c),
+                                  ),
+                                  filled: false,
+                                  isDense: true,
+                                  contentPadding: const EdgeInsets.fromLTRB(
+                                    16,
+                                    14,
+                                    4,
+                                    14,
+                                  ),
+                                  enabledBorder: InputBorder.none,
+                                  focusedBorder: InputBorder.none,
+                                  border: InputBorder.none,
+                                  suffixIcon: MenuAnchor(
+                                    controller: emojiMenu,
+                                    alignmentOffset: Offset(
+                                      -emojiPopoverSize.width,
+                                      -emojiPopoverSize.height - 8,
+                                    ),
+                                    reservedPadding: const EdgeInsets.all(12),
+                                    clipBehavior: Clip.antiAlias,
+                                    style: const MenuStyle(
+                                      alignment: AlignmentDirectional.topEnd,
+                                      shape: WidgetStatePropertyAll(
+                                        RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.all(
+                                            Radius.circular(16),
+                                          ),
+                                        ),
+                                      ),
+                                      padding: WidgetStatePropertyAll(
+                                        EdgeInsets.zero,
+                                      ),
+                                    ),
+                                    menuChildren: [
+                                      SizedBox(
+                                        width: emojiPopoverSize.width,
+                                        child: EmojiPanel(
+                                          popover: true,
+                                          onPick: (e) =>
+                                              unawaited(pickEmoji(e)),
+                                        ),
+                                      ),
+                                    ],
+                                    child: IconButton(
+                                      tooltip: panel && !widePicker
+                                          ? "Keyboard"
+                                          : "Emoji",
+                                      color: muted(c),
+                                      onPressed: sending ? null : emoji,
+                                      icon: Icon(
+                                        panel && !widePicker
+                                            ? Symbols.keyboard_rounded
+                                            : Symbols.mood_rounded,
+                                        size: 22,
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  ValueListenableBuilder(
-                    valueListenable: draft,
-                    builder: (c, v, _) {
-                      final cs = Theme.of(c).colorScheme;
-                      final typed = v.text.trim().isNotEmpty;
-                      final (tip, icon, action) = recording
-                          ? (
-                              "Stop recording",
-                              Symbols.stop_rounded,
-                              capturing ? null : () => media(null),
-                            )
-                          : typed ||
-                                kIsWeb ||
-                                picks.isNotEmpty ||
-                                document != null ||
-                                voice != null
-                          ? (
-                              "Send message",
-                              Symbols.arrow_upward_rounded,
-                              sending
-                                  ? null
-                                  : picks.isNotEmpty ||
-                                        document != null ||
-                                        voice != null
-                                  ? sendDraft
-                                  : typed
-                                  ? send
-                                  : null,
-                            )
-                          : (
-                              "Record voice",
-                              Symbols.mic_rounded,
-                              capturing || sending ? null : () => media(null),
-                            );
-                      return SizedBox.square(
-                        dimension: 48,
-                        child: IconButton.filled(
-                          tooltip: tip,
-                          style: IconButton.styleFrom(
-                            backgroundColor: cs.primaryContainer,
-                            foregroundColor: cs.onPrimaryContainer,
-                            disabledBackgroundColor: cs.primaryContainer,
-                            disabledForegroundColor: cs.onPrimaryContainer
-                                .withValues(alpha: .5),
+                    const SizedBox(width: 8),
+                    ValueListenableBuilder(
+                      valueListenable: _inputState,
+                      builder: (c, state, _) {
+                        final cs = Theme.of(c).colorScheme;
+                        final typed = state.$1;
+                        final (tip, icon, action) = recording
+                            ? (
+                                "Stop recording",
+                                Symbols.stop_rounded,
+                                capturing ? null : () => media(null),
+                              )
+                            : typed ||
+                                  kIsWeb ||
+                                  picks.isNotEmpty ||
+                                  document != null ||
+                                  voice != null
+                            ? (
+                                "Send message",
+                                Symbols.arrow_upward_rounded,
+                                sending
+                                    ? null
+                                    : picks.isNotEmpty ||
+                                          document != null ||
+                                          voice != null
+                                    ? sendDraft
+                                    : typed
+                                    ? send
+                                    : null,
+                              )
+                            : (
+                                "Record voice",
+                                Symbols.mic_rounded,
+                                capturing || sending ? null : () => media(null),
+                              );
+                        return SizedBox.square(
+                          dimension: 48,
+                          child: Center(
+                            child: IconButton.filled(
+                              tooltip: tip,
+                              style: IconButton.styleFrom(
+                                fixedSize: const Size.square(40),
+                                backgroundColor: cs.primaryContainer,
+                                foregroundColor: cs.onPrimaryContainer,
+                                disabledBackgroundColor: cs.primaryContainer,
+                                disabledForegroundColor: cs.onPrimaryContainer
+                                    .withValues(alpha: .5),
+                              ),
+                              onPressed: action,
+                              icon: Icon(icon, size: 22),
+                            ),
                           ),
-                          onPressed: action,
-                          icon: Icon(icon, size: 22),
-                        ),
-                      );
-                    },
-                  ),
-                ],
+                        );
+                      },
+                    ),
+                  ],
+                ),
               ),
             ),
-            if (panel) EmojiPanel(onPick: (e) => unawaited(pickEmoji(e))),
+            if (panel && !widePicker)
+              EmojiPanel(onPick: (e) => unawaited(pickEmoji(e))),
             if (attaching)
               AttachPanel(
                 picks: picks,
@@ -2026,6 +2102,7 @@ class _ConversationState extends ConsumerState<Conversation> {
         DiagnosticsProperty<EventAnnotations?>("annotations", annotations),
       )
       ..add(DiagnosticsProperty<TextEditingController>("draft", draft))
+      ..add(DiagnosticsProperty<MenuController>("emojiMenu", emojiMenu))
       ..add(DiagnosticsProperty<ScrollController>("scroll", scroll))
       ..add(
         DiagnosticsProperty<(String, String)?>("expanded", expanded),
@@ -2101,8 +2178,7 @@ class _JumpPill extends StatelessWidget {
 /// shows, so it can be captured without sending a message.
 final bool _forceDot = Uri.base.queryParameters["debug"] == "j2dot";
 
-/// Bottom band of the timeline that J2 floats in: 40 dp circle + 12 + 8.
-const double _band = 60;
+const _messageWidth = 480.0;
 
 class _JumpDown extends StatelessWidget {
   const new({required this.fresh, required this.onTap});
@@ -2289,8 +2365,7 @@ class _NetworkChips extends StatelessWidget {
   }
 }
 
-/// D4 label above the composer: the logo and the network name in its brand
-/// colour. Press, hold and slide up picks from a list that grows out of the
+/// Inline network choice. Press, hold and slide up picks from a list that grows out of the
 /// label (hold3, locked 22:14, "YES THAT"), with the current network under
 /// the thumb; releasing off the list cancels. A tap opens the same list and
 /// leaves it open to click, which is the Send via sheet on desktop and web;
@@ -2348,132 +2423,128 @@ class _SendLabel extends HookWidget {
           Icon(Symbols.unfold_more_rounded, size: 16, color: muted(c)),
       ],
     );
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 2, 20, 0),
-        child: CompositedTransformTarget(
-          link: link,
-          child: OverlayPortal(
-            controller: portal,
-            overlayChildBuilder: (_) => Stack(
-              children: [
-                if (sticky.value)
-                  Positioned.fill(
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: close,
-                    ),
-                  ),
-                CompositedTransformFollower(
-                  link: link,
-                  targetAnchor: Alignment.bottomLeft,
-                  followerAnchor: Alignment.bottomLeft,
-                  offset: const Offset(-12, 4),
-                  child: Align(
-                    alignment: Alignment.bottomLeft,
-                    child: Material(
-                      color: s.surfaceContainerHigh,
-                      borderRadius: BorderRadius.circular(20),
-                      elevation: 3,
-                      shadowColor: Colors.black,
-                      child: Padding(
-                        padding: const EdgeInsets.all(4),
-                        child: SizedBox(
-                          width: _width,
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              for (final (i, r)
-                                  in stack.indexed.toList().reversed)
-                                _SendRow(
-                                  route: r,
-                                  last: last[r.roomId],
-                                  current: r == current,
-                                  lit: hover.value == i,
-                                  onTap: sticky.value
-                                      ? () {
-                                          close();
-                                          if (r != current) onPick(r);
-                                        }
-                                      : null,
-                                  onHover: sticky.value
-                                      ? (on) => hover.value = on ? i : null
-                                      : null,
-                                ),
-                              // The label stays visible under the list.
-                              SizedBox(
-                                height: 28,
-                                child: Padding(
-                                  padding: const EdgeInsets.only(left: 8),
-                                  child: Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: label,
-                                  ),
-                                ),
+    return CompositedTransformTarget(
+      link: link,
+      child: OverlayPortal(
+        controller: portal,
+        overlayChildBuilder: (_) => Stack(
+          children: [
+            if (sticky.value)
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: close,
+                ),
+              ),
+            CompositedTransformFollower(
+              link: link,
+              targetAnchor: Alignment.bottomLeft,
+              followerAnchor: Alignment.bottomLeft,
+              offset: const Offset(-12, 4),
+              child: Align(
+                alignment: Alignment.bottomLeft,
+                child: Material(
+                  color: s.surfaceContainerHigh,
+                  borderRadius: BorderRadius.circular(20),
+                  elevation: 3,
+                  shadowColor: Colors.black,
+                  child: Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: SizedBox(
+                      width: _width,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (final (i, r) in stack.indexed.toList().reversed)
+                            _SendRow(
+                              route: r,
+                              last: last[r.roomId],
+                              current: r == current,
+                              lit: hover.value == i,
+                              onTap: sticky.value
+                                  ? () {
+                                      close();
+                                      if (r != current) onPick(r);
+                                    }
+                                  : null,
+                              onHover: sticky.value
+                                  ? (on) => hover.value = on ? i : null
+                                  : null,
+                            ),
+                          // The label stays visible under the list.
+                          SizedBox(
+                            height: 28,
+                            child: Padding(
+                              padding: const EdgeInsets.only(left: 8),
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: label,
                               ),
-                            ],
+                            ),
                           ),
-                        ),
+                        ],
                       ),
                     ),
                   ),
                 ),
-              ],
+              ),
             ),
-            child: Tooltip(
-              message: "Send via ${current.network.label}",
-              child: MouseRegion(
-                cursor: routes.length < 2
-                    ? MouseCursor.defer
-                    : SystemMouseCursors.click,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: routes.length < 2
-                      ? null
-                      : () {
-                          sticky.value = true;
-                          hover.value = null;
-                          portal.show();
-                        },
-                  onHorizontalDragStart: (_) => drag.value = 0,
-                  onHorizontalDragUpdate: (d) => drag.value += d.delta.dx,
-                  onHorizontalDragEnd: (_) {
-                    if (drag.value.abs() > 24) step(drag.value < 0 ? 1 : -1);
-                  },
-                  onLongPressStart: (_) {
-                    if (routes.length < 2) return;
-                    sticky.value = false;
-                    hover.value = 0;
-                    portal.show();
+          ],
+        ),
+        child: Tooltip(
+          message: "Send via ${current.network.label}",
+          child: MouseRegion(
+            cursor: routes.length < 2
+                ? MouseCursor.defer
+                : SystemMouseCursors.click,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: routes.length < 2
+                  ? null
+                  : () {
+                      sticky.value = true;
+                      hover.value = null;
+                      portal.show();
+                    },
+              onHorizontalDragStart: (_) => drag.value = 0,
+              onHorizontalDragUpdate: (d) => drag.value += d.delta.dx,
+              onHorizontalDragEnd: (_) {
+                if (drag.value.abs() > 24) step(drag.value < 0 ? 1 : -1);
+              },
+              onLongPressStart: (_) {
+                if (routes.length < 2) return;
+                sticky.value = false;
+                hover.value = 0;
+                portal.show();
+                unawaited(HapticFeedback.selectionClick());
+              },
+              onLongPressMoveUpdate: (d) {
+                if (!portal.isShowing) return;
+                // The label row sits under the list, so rows start above it.
+                final up = -d.localOffsetFromOrigin.dy - 14;
+                final i = (up / _row).floor();
+                final next =
+                    d.localOffsetFromOrigin.dx.abs() > _width ||
+                        i < 0 ||
+                        i >= stack.length
+                    ? null
+                    : i;
+                if (next != hover.value) {
+                  hover.value = next;
+                  if (next != null) {
                     unawaited(HapticFeedback.selectionClick());
-                  },
-                  onLongPressMoveUpdate: (d) {
-                    if (!portal.isShowing) return;
-                    // The label row sits under the list, so rows start above it.
-                    final up = -d.localOffsetFromOrigin.dy - 14;
-                    final i = (up / _row).floor();
-                    final next =
-                        d.localOffsetFromOrigin.dx.abs() > _width ||
-                            i < 0 ||
-                            i >= stack.length
-                        ? null
-                        : i;
-                    if (next != hover.value) {
-                      hover.value = next;
-                      if (next != null) {
-                        unawaited(HapticFeedback.selectionClick());
-                      }
-                    }
-                  },
-                  onLongPressEnd: (_) {
-                    if (!portal.isShowing) return;
-                    portal.hide();
-                    if (hover.value case final i?) onPick(stack[i]);
-                    hover.value = null;
-                  },
-                  child: SizedBox(height: 28, child: label),
-                ),
+                  }
+                }
+              },
+              onLongPressEnd: (_) {
+                if (!portal.isShowing) return;
+                portal.hide();
+                if (hover.value case final i?) onPick(stack[i]);
+                hover.value = null;
+              },
+              child: SizedBox.square(
+                dimension: 48,
+                child: Center(child: Mark(current.network, size: 22)),
               ),
             ),
           ),

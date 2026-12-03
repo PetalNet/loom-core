@@ -241,7 +241,11 @@ class _MessageMenuState extends State<_MessageMenu> {
                     onTap: () => pick(ReactWith(r)),
                     child: Text(
                       r,
-                      style: const TextStyle(fontSize: 24, height: 1),
+                      style: const TextStyle(
+                        fontFamily: emojiFamily,
+                        fontSize: 24,
+                        height: 1,
+                      ),
                     ),
                   ),
                 // Opens the emoji panel (stock1, 3) to react with any emoji.
