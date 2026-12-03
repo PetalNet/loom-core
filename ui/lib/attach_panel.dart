@@ -203,6 +203,24 @@ class _AttachPanelState extends State<AttachPanel> {
               padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
               child: Column(
                 children: [
+                  if (widget.picks.isNotEmpty)
+                    SizedBox(
+                      height: 44,
+                      child: ListView(
+                        scrollDirection: Axis.horizontal,
+                        children: [
+                          for (final file in widget.picks)
+                            InputChip(
+                              label: Text(file.name),
+                              avatar:
+                                  file.mimeType?.startsWith("image/") == true
+                                  ? ClipOval(child: pickThumb(file, size: 24))
+                                  : null,
+                              onDeleted: () => widget.onToggle(file),
+                            ),
+                        ],
+                      ),
+                    ),
                   Container(
                     height: 44,
                     decoration: BoxDecoration(
