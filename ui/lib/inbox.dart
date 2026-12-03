@@ -540,7 +540,8 @@ class _Toolbar extends StatelessWidget {
               boxShadow: shadow,
             ),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 7),
+              // 7 dp all round: a 52 dp pill like the FAB, per desktop9.
+              padding: const EdgeInsets.all(7),
               child: Row(
                 children: [
                   SizedBox.square(
