@@ -1028,11 +1028,19 @@ class _ConversationState extends ConsumerState<Conversation> {
                               // Every chat, DMs too (Parker's Beeper comparison, 12-03).
                               final face = !own;
                               final firstInRun = !_sameRun(prev, e);
+                              final joinsNext = _sameRun(e, next);
                               final lastInRun =
-                                  !_sameRun(e, next) &&
+                                  !joinsNext &&
                                   !(next == null &&
                                       typers.any((t) => t.userId == e.sender));
                               final taps = tapbacksOf(e);
+                              // Tapbacks reserve space above their bubble. The
+                              // sender run continues, but these edges don't touch.
+                              final corners = _corners(
+                                own: own,
+                                first: firstInRun || taps.isNotEmpty,
+                                last: !joinsNext || next!.reactions.isNotEmpty,
+                              );
                               final read =
                                   annotations?.readTime(e.roomId, e.id) ??
                                   e.readAt;
@@ -1138,14 +1146,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                                                                   : 10,
                                                             ),
                                                       child: ClipRRect(
-                                                        borderRadius: _corners(
-                                                          own: own,
-                                                          first: firstInRun,
-                                                          last: !_sameRun(
-                                                            e,
-                                                            next,
-                                                          ),
-                                                        ),
+                                                        borderRadius: corners,
                                                         child: Container(
                                                           constraints: BoxConstraints(
                                                             maxWidth: math.min(
@@ -1186,17 +1187,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                                                                     width: 1.5,
                                                                   )
                                                                 : null,
-                                                            borderRadius:
-                                                                _corners(
-                                                                  own: own,
-                                                                  first:
-                                                                      firstInRun,
-                                                                  last:
-                                                                      !_sameRun(
-                                                                        e,
-                                                                        next,
-                                                                      ),
-                                                                ),
+                                                            borderRadius: corners,
                                                           ),
                                                           child: _content(
                                                             c,
@@ -2572,8 +2563,6 @@ class _TypingBubble extends HookWidget {
 /// 0 to 1 and back over the first half of the cycle, then rest.
 double _pulse(double x) => x < .5 ? 1 - (x * 4 - 1).abs() : 0;
 
-/// Same run: consecutive received messages from one sender in one room
-/// within the 5 min cluster window.
 /// Radius 20 with tucked corners on the sender's side inside a run.
 BorderRadius _corners({
   required bool own,
@@ -2602,10 +2591,13 @@ bool _sameRun(Event? a, Event? b) =>
     b != null &&
     a.delivery != Delivery.system &&
     b.delivery != Delivery.system &&
+    a.delivery != Delivery.failed &&
+    b.delivery != Delivery.failed &&
     (a.delivery == Delivery.received) == (b.delivery == Delivery.received) &&
     a.sender != null &&
     a.sender == b.sender &&
     a.roomId == b.roomId &&
+    DateUtils.isSameDay(a.time, b.time) &&
     b.time.difference(a.time).abs() < const Duration(minutes: 5);
 
 /// A received group bubble with its 28 dp face slot; only the last bubble

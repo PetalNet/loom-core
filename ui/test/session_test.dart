@@ -94,6 +94,20 @@ class _Device extends Fake implements LiveSession {
   String userId() => "@user:loom.test";
 }
 
+class _RunTimeline extends MockLoom {
+  @override
+  Stream<List<TimelineEntry>> timeline({required String roomId}) => Stream.value([
+    for (var i = 0; i < 5; i++)
+      TimelineEntry(
+        id: "run$i", sender: userId(), body: "fixture $i", isOwn: true, kind: "text",
+        ts: BigInt.from(DateTime(2026, 12, 3, 23, 59 + i).millisecondsSinceEpoch),
+        delivery: i == 4 ? "failed" : "sent", edited: false,
+        reactions: i == 2 ? {"love": 1} : {}, myReactions: const [], reactionStates: const {},
+        reactionBridge: const {}, tapbacks: const {}, readBy: const [], readReceipts: const [],
+      ),
+  ]);
+}
+
 void main() {
   ageTests();
   testWidgets("verification belongs to this device, not the account", (tester) async {
@@ -174,6 +188,28 @@ void main() {
       final header = find.descendant(of: find.byType(AppBar), matching: find.byType(Avatar));
       final badge = find.descendant(of: header, matching: find.byType(Mark));
       check(badge.evaluate().length).equals(id == "weekenders" ? 1 : 0);
+    }
+  });
+  testWidgets("bubbles tuck only across adjacent edges in a run", (tester) async {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel("com.llfbandit.record/messages"), (_) async => null,
+    );
+    final s = _RunTimeline();
+    final dm = s.book.contacts.firstWhere((p) => p.id == "theo");
+    await tester.pumpWidget(ProviderScope(
+      overrides: [accountProvider.overrideWithBuild((_, _) => s)],
+      child: MaterialApp(home: Conversation(session: s, person: dm, tick: () {})),
+    ));
+    await tester.pumpAndSettle();
+    // Midnight between 0 and 1, tapback above 2, retry under 4. Only
+    // the bottom of 2 and the top of 3 should meet at a tucked corner.
+    for (var i = 0; i < 5; i++) {
+      final clip = tester.widget<ClipRRect>(find.ancestor(
+        of: find.text("fixture $i"), matching: find.byType(ClipRRect),
+      ).first);
+      final radius = clip.borderRadius.resolve(TextDirection.ltr);
+      check(radius.topRight.x).equals(i == 3 ? 6 : 20);
+      check(radius.bottomRight.x).equals(i == 2 ? 6 : 20);
     }
   });
   testWidgets(
