@@ -424,7 +424,6 @@ class DeliveryLine extends StatelessWidget {
     required this.event,
     required this.readers,
     required this.group,
-    required this.showRead,
     required this.names,
     super.key,
   });
@@ -435,8 +434,6 @@ class DeliveryLine extends StatelessWidget {
   final List<ReadReceipt> readers;
   final bool group;
 
-  /// True on your latest message someone has read.
-  final bool showRead;
   final String Function(String userId) names;
 
   @override
@@ -446,7 +443,6 @@ class DeliveryLine extends StatelessWidget {
       ..add(DiagnosticsProperty<Event>("event", event))
       ..add(IterableProperty<ReadReceipt>("readers", readers))
       ..add(FlagProperty("group", value: group, ifTrue: "group"))
-      ..add(FlagProperty("showRead", value: showRead, ifTrue: "showRead"))
       ..add(ObjectFlagProperty<String Function(String)>.has("names", names));
   }
 
@@ -481,9 +477,7 @@ class DeliveryLine extends StatelessWidget {
           Delivery.read ||
           Delivery.system:
     }
-    if (readers.isEmpty) return const SizedBox.shrink();
     if (!group) {
-      if (!showRead) return const SizedBox.shrink();
       final ts = readers
           .map((r) => r.ts)
           .nonNulls

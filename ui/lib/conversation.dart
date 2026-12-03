@@ -789,6 +789,18 @@ class _ConversationState extends ConsumerState<Conversation> {
     final lastRead = list
         .where((e) => facesAt.containsKey((e.roomId, e.id)))
         .lastOrNull;
+    ({bool expanded, bool delivery, TapbackEntry? retry}) footer(Event e, List<TapbackEntry> taps) {
+      final key = (e.roomId, e.id);
+      final open = expanded == key;
+      final readers = facesAt[key]?.isNotEmpty ?? false;
+      final delivery = e.delivery != Delivery.received && !open &&
+          (!_isTile(e) || (group && readers)) &&
+          (e.delivery == Delivery.queued || e.delivery == Delivery.failed ||
+              (readers && (group || e == lastRead)));
+      final retry = taps.where((t) => t.mine &&
+          (t.step?.step == "failed" || (t.step?.retry ?? false))).firstOrNull;
+      return (expanded: open, delivery: delivery, retry: retry);
+    }
     _rows = {
       for (final e in list)
         if (e.delivery != Delivery.system)
@@ -1034,17 +1046,21 @@ class _ConversationState extends ConsumerState<Conversation> {
                                   !(next == null &&
                                       typers.any((t) => t.userId == e.sender));
                               final taps = tapbacksOf(e);
-                              // Tapbacks reserve space above their bubble. The
-                              // sender run continues, but these edges don't touch.
+                              final below = footer(e, taps);
+                              // Identity still groups names and faces across a footer;
+                              // only the two edges on either side of it untuck.
+                              final above = firstInRun ? null : footer(prev!, tapbacksOf(prev));
                               final corners = _corners(
                                 own: own,
-                                first: firstInRun || taps.isNotEmpty,
-                                last: !joinsNext || next!.reactions.isNotEmpty,
+                                first: above == null || above.expanded || above.delivery ||
+                                    above.retry != null || taps.isNotEmpty,
+                                last: !joinsNext || below.expanded || below.delivery ||
+                                    below.retry != null || next!.reactions.isNotEmpty,
                               );
                               final read =
                                   annotations?.readTime(e.roomId, e.id) ??
                                   e.readAt;
-                              final tapped = expanded == key;
+                              final tapped = below.expanded;
                               final status = read != null
                                   ? "Read"
                                   : switch (e.delivery) {
@@ -1225,19 +1241,16 @@ class _ConversationState extends ConsumerState<Conversation> {
                                           ),
                                         ),
                                       ),
-                                      TapbackRetry(
-                                        entries: taps,
-                                        onRetry: (k) =>
-                                            unawaited(retryTapback(e, k)),
-                                      ),
-                                      // A tile stamp doesn't replace group reader faces.
-                                      if (own && !tapped && (!_isTile(e) ||
-                                          (group && (facesAt[key]?.isNotEmpty ?? false))))
+                                      if (below.retry case final bad?)
+                                        TapbackRetry(
+                                          bad: bad,
+                                          onRetry: (k) => unawaited(retryTapback(e, k)),
+                                        ),
+                                      if (below.delivery)
                                         DeliveryLine(
                                           event: e,
                                           readers: facesAt[key] ?? const [],
                                           group: group,
-                                          showRead: e == lastRead,
                                           names: (id) => _name(list, id),
                                         ),
                                       if (tapped)
