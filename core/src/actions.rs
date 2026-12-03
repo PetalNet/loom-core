@@ -135,12 +135,10 @@ impl LoomClient {
                 if tl.retry_send(&id, SendTarget::Redaction).await.sdk()? {
                     return Ok(true);
                 }
-                let target = remote()?;
-                let b = self.bridged(room_id).await?;
-                let redaction = b.redaction_event(target.as_str()).context("no redaction of ours")?.to_owned();
-                self.bridge_retry(room_id, &redaction, |b| b.redaction(target.as_str())).await?;
-                self.room(room_id)?.redact(&target, None, None).await.sdk()?;
-                Ok(true)
+                // Beeper accepts a second redaction of an already redacted
+                // event without creating one (verified 2026-12-03), so the
+                // bridge never sees it: a bridge failure here is final.
+                anyhow::bail!("the network still has this message; the bridge did not delete it")
             }
             ItemAction::Cancel => Ok(tl.abort_send(&id, SendTarget::Event).await.sdk()?),
             ItemAction::Redact { reason } => {

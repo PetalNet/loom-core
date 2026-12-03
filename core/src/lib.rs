@@ -187,7 +187,9 @@ pub struct TimelineEntry {
     pub bridge_status: Option<BridgeStatus>,
     /// The bridge's MSS for this account's newest edit of this event.
     pub edit_status: Option<BridgeStatus>,
-    /// The bridge's MSS for this account's redaction of this event.
+    /// The bridge's MSS for this account's redaction of this event. A
+    /// failure is final: Beeper ignores a second redaction, so show that the
+    /// message may still exist on the network.
     pub redaction_status: Option<BridgeStatus>,
     pub read_by: Vec<String>,
     /// Who has read up to this event (the SDK puts each reader's receipt on
