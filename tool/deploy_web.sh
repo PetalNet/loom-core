@@ -12,8 +12,13 @@ revision=$(git rev-parse HEAD)
 
 # Pin the repository as well as the branch. Build from a fresh checkout so
 # ignored Flutter output or Rust glue from another branch cannot be shipped.
-stage=$(mktemp -d)
-trap 'rm -rf "$stage"' EXIT
+# Rust embeds source paths in wasm, so keep the absolute build path stable.
+stage="$HOME/.cache/loom-web-deploy"
+mkdir -p "$stage"
+exec 9>"$stage/lock"
+flock -n 9 || refuse 'another deploy is running'
+mkdir "$stage/source" || refuse "inspect the leftover build at $stage/source"
+trap 'rm -rf "$stage/source"' EXIT
 git clone --quiet --single-branch --branch main https://github.com/PetalNet/loom-core.git "$stage/source"
 cd "$stage/source"
 git merge-base --is-ancestor "$revision" origin/main || refuse "$revision is not on published main"
@@ -25,6 +30,6 @@ cd ui/build/web
 site=dot14:/home/docker/loom-web/site/
 # Keep the assets prior bootstrap versions still reference. Publish the
 # bootstrap only after both renderer entrypoints and the Rust pair arrive.
-rsync -a --exclude=/flutter_bootstrap.js ./ "$site"
-rsync -a flutter_bootstrap.js "$site"
+rsync -a --exclude=/flutter_bootstrap.js --exclude=/index.html ./ "$site"
+rsync -a flutter_bootstrap.js index.html "$site"
 printf 'Deployed loom-web from main at %s\n' "$revision"
