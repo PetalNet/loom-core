@@ -1,6 +1,7 @@
 // Inbox ListTile adapted from OpenBubbles / BlueBubbles CupertinoConversationTile
 // (Apache-2.0). Loom supplies merged rows, badge fan and unread tint; see third_party/openbubbles/NOTICE.
 import "dart:async";
+import "dart:math" as math;
 
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter_hooks/flutter_hooks.dart";
@@ -8,6 +9,7 @@ import "package:hooks_riverpod/hooks_riverpod.dart";
 
 import "account.dart";
 import "ago.dart";
+import "chat_menu.dart";
 import "conversation.dart";
 import "mock.dart";
 import "providers.dart";
@@ -129,6 +131,59 @@ class Inbox extends HookConsumerWidget {
       open(r.contact, room: r.latest.roomId);
     }
 
+    // Chat-row long-press (stock1, 4); right-click on desktop and web.
+    Future<void> rowMenu(
+      BuildContext at,
+      ThreadRow r,
+      Widget lifted, {
+      bool row = true,
+    }) async {
+      final box = at.findRenderObject()! as RenderBox;
+      final origin = box.localToGlobal(Offset.zero);
+      final picked = await showChatMenu(
+        c,
+        row: r,
+        lifted: lifted,
+        // A grid tile lifts as a full-width row at the tile's top.
+        from: row
+            ? origin & box.size
+            : Rect.fromLTWH(
+                0,
+                origin.dy,
+                math.min(384, MediaQuery.sizeOf(c).width),
+                72,
+              ),
+        canArchive: false,
+      );
+      if (picked == null) return;
+      final rooms = r.contact.routes.map((e) => e.roomId).toList();
+      try {
+        for (final id in rooms) {
+          await switch (picked) {
+            ChatAction.pin => session.setFavourite(roomId: id, on: !r.pinned),
+            ChatAction.mute => session.setMuted(roomId: id, on: !r.muted),
+            ChatAction.low => session.setLowPriority(
+              roomId: id,
+              on: r.folder != Folder.low,
+            ),
+            ChatAction.read =>
+              r.unread > 0
+                  ? session.markRead(roomId: id)
+                  : session.markUnread(roomId: id),
+            ChatAction.archive => Future<void>.value(),
+          };
+          // Mark unread flags the newest room only.
+          if (picked == ChatAction.read && r.unread == 0) break;
+        }
+      } on Object {
+        if (c.mounted) {
+          ScaffoldMessenger.maybeOf(c)?.showSnackBar(
+            const SnackBar(content: Text("Not saved. Check the connection.")),
+          );
+        }
+      }
+    }
+
     return Scaffold(
       // Search (stock1, 3 search pill): one 48 dp pill holding back, the
       // field and the account button, in place of a stock AppBar.
@@ -235,57 +290,88 @@ class Inbox extends HookConsumerWidget {
                         final unread = read.value.contains(r.contact.id)
                             ? 0
                             : r.unread;
-                        return InkWell(
-                          borderRadius: BorderRadius.circular(16),
-                          onTap: () => pick(r),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 4,
-                              vertical: 4,
-                            ),
-                            child: Column(
-                              children: [
-                                Stack(
-                                  clipBehavior: Clip.none,
+                        // The tile lifts as a list row, so the menu reads
+                        // the same from the grid and the list.
+                        final lifted = Padding(
+                          padding: const EdgeInsets.only(left: 16, right: 24),
+                          child: Row(
+                            spacing: 16,
+                            children: [
+                              Avatar(r.contact, size: 40),
+                              Expanded(
+                                child: _RowText(
+                                  name: r.contact.name,
+                                  time: r.latest.time,
+                                  preview: r.latest.body,
+                                  unread: unread,
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                        return Builder(
+                          builder: (tile) {
+                            void menu() =>
+                                unawaited(rowMenu(tile, r, lifted, row: false));
+                            return InkWell(
+                              borderRadius: BorderRadius.circular(16),
+                              onTap: () => pick(r),
+                              onLongPress: menu,
+                              onSecondaryTap: menu,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                  vertical: 4,
+                                ),
+                                child: Column(
                                   children: [
-                                    Hero(
-                                      tag: r.contact.id,
-                                      child: Avatar(
-                                        r.contact,
-                                        size: 64,
-                                        active: r.latest.roomId,
+                                    Stack(
+                                      clipBehavior: Clip.none,
+                                      children: [
+                                        Hero(
+                                          tag: r.contact.id,
+                                          child: Avatar(
+                                            r.contact,
+                                            size: 64,
+                                            active: r.latest.roomId,
+                                          ),
+                                        ),
+                                        if (unread > 0)
+                                          Positioned(
+                                            top: -2,
+                                            right: -2,
+                                            child: _Count(unread),
+                                          ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      r.contact.name.split(" ").first,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: type(
+                                        13,
+                                        FontWeight.w500,
+                                        Theme.of(c).colorScheme.onSurface,
                                       ),
                                     ),
-                                    if (unread > 0)
-                                      Positioned(
-                                        top: -2,
-                                        right: -2,
-                                        child: _Count(unread),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      r.latest.body,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      textAlign: TextAlign.center,
+                                      style: type(
+                                        12,
+                                        FontWeight.w400,
+                                        muted(c),
                                       ),
+                                    ),
                                   ],
                                 ),
-                                const SizedBox(height: 8),
-                                Text(
-                                  r.contact.name.split(" ").first,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: type(
-                                    13,
-                                    FontWeight.w500,
-                                    Theme.of(c).colorScheme.onSurface,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  r.latest.body,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  textAlign: TextAlign.center,
-                                  style: type(12, FontWeight.w400, muted(c)),
-                                ),
-                              ],
-                            ),
-                          ),
+                              ),
+                            );
+                          },
                         );
                       },
                     ),
@@ -353,6 +439,36 @@ class Inbox extends HookConsumerWidget {
                     final server = showServers && session is MockLoom
                         ? MockLoom.servers[r.latest.roomId]
                         : null;
+                    Widget content({required bool hero}) => Padding(
+                      padding: const EdgeInsets.only(left: 16, right: 24),
+                      child: Row(
+                        children: [
+                          HeroMode(
+                            enabled: hero,
+                            child: Hero(
+                              tag: r.contact.id,
+                              child: Avatar(
+                                r.contact,
+                                size: 40,
+                                active: r.latest.roomId,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 16),
+                          Expanded(
+                            child: _RowText(
+                              name: r.contact.name,
+                              time: r.latest.time,
+                              preview: server == null
+                                  ? r.latest.body
+                                  : "$server · ${r.latest.body}",
+                              unread: unread,
+                              query: query.value,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
                     return Listener(
                       key: ValueKey(r.contact.id),
                       onPointerDown: (_) => pressed.value = r.contact.id,
@@ -369,41 +485,21 @@ class Inbox extends HookConsumerWidget {
                         // M3 two-line list item, per the mocks: 72 dp, 40 dp
                         // avatar, 16/24 insets; unread is a bold name, a
                         // primary time and a primary count badge.
-                        child: InkWell(
-                          onTap: () => pick(r),
-                          child: SizedBox(
-                            height: 72,
-                            child: Padding(
-                              padding: const EdgeInsets.only(
-                                left: 16,
-                                right: 24,
+                        child: Builder(
+                          builder: (row) {
+                            void menu() => unawaited(
+                              rowMenu(row, r, content(hero: false)),
+                            );
+                            return InkWell(
+                              onTap: () => pick(r),
+                              onLongPress: menu,
+                              onSecondaryTap: menu,
+                              child: SizedBox(
+                                height: 72,
+                                child: content(hero: true),
                               ),
-                              child: Row(
-                                children: [
-                                  Hero(
-                                    tag: r.contact.id,
-                                    child: Avatar(
-                                      r.contact,
-                                      size: 40,
-                                      active: r.latest.roomId,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 16),
-                                  Expanded(
-                                    child: _RowText(
-                                      name: r.contact.name,
-                                      time: r.latest.time,
-                                      preview: server == null
-                                          ? r.latest.body
-                                          : "$server · ${r.latest.body}",
-                                      unread: unread,
-                                      query: query.value,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
+                            );
+                          },
                         ),
                       ),
                     );

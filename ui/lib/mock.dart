@@ -401,8 +401,45 @@ class MockLoom implements LoomSession, EventAnnotations {
       ..onCancel = sub.cancel
       ..add(snapshot());
   });
-  PeopleBook get book =>
-      PeopleBook(_people, _pins, {"alex": Folder.archive, "rowan": Folder.low});
+  final _folders = <String, Folder>{
+    "alex": Folder.archive,
+    "rowan": Folder.low,
+  };
+  final _muted = <String>{};
+  PeopleBook get book => PeopleBook(_people, _pins, _folders);
+  String _person(String roomId) =>
+      _people.firstWhere((p) => p.routes.any((r) => r.roomId == roomId)).id;
+  @override
+  Future<void> setFavourite({required String roomId, required bool on}) async {
+    final id = _person(roomId);
+    on ? _pins.add(id) : _pins.remove(id);
+    _updates.add(null);
+  }
+
+  @override
+  Future<void> setLowPriority({
+    required String roomId,
+    required bool on,
+  }) async {
+    final id = _person(roomId);
+    on ? _folders[id] = Folder.low : _folders.remove(id);
+    _updates.add(null);
+  }
+
+  @override
+  Future<void> setMuted({required String roomId, required bool on}) async {
+    final id = _person(roomId);
+    on ? _muted.add(id) : _muted.remove(id);
+    _updates.add(null);
+  }
+
+  @override
+  Future<void> markUnread({required String roomId}) async {
+    final id = _person(roomId);
+    _unread[id] = (_unread[id] ?? 0) == 0 ? 1 : _unread[id]!;
+    _updates.add(null);
+  }
+
   @override
   String userId() => "@avery:example.org";
   @override
@@ -437,6 +474,9 @@ class MockLoom implements LoomSession, EventAnnotations {
             markedUnread: false,
             invite: false,
             isSpace: false,
+            favourite: false,
+            lowPriority: false,
+            muted: _muted.contains(p.id),
           ),
         );
       }

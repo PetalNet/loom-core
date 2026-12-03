@@ -10,16 +10,25 @@ import "style.dart";
 /// An image or video poster from the timeline, downloaded (and decrypted) by
 /// the core. Files and audio get a plain row with the file name.
 class MediaView extends HookWidget {
-  const new({required this.session, required this.media, super.key});
+  const new({
+    required this.session,
+    required this.media,
+    this.onOpen,
+    super.key,
+  });
   final LoomSession session;
   final MediaInfo media;
+
+  /// Opens the lightbox; without it a tap opens a plain full-size view.
+  final VoidCallback? onOpen;
 
   @override
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
     super.debugFillProperties(properties);
     properties
       ..add(DiagnosticsProperty<LoomSession>("session", session))
-      ..add(DiagnosticsProperty<MediaInfo>("media", media));
+      ..add(DiagnosticsProperty<MediaInfo>("media", media))
+      ..add(ObjectFlagProperty<VoidCallback?>.has("onOpen", onOpen));
   }
 
   bool get _visual =>
@@ -62,7 +71,7 @@ class MediaView extends HookWidget {
       height: width / aspect,
       child: switch (data) {
         AsyncSnapshot(:final Uint8List data) => GestureDetector(
-          onTap: () => _open(c),
+          onTap: onOpen ?? () => _open(c),
           child: Image.memory(data, fit: BoxFit.cover, gaplessPlayback: true),
         ),
         AsyncSnapshot(hasError: true) => const Center(

@@ -165,33 +165,33 @@ class _MessageMenuState extends State<_MessageMenu> {
     void pick(MessageChoice v) => Navigator.pop(c, v);
 
     final rows = <Widget>[
-      _Row(Symbols.reply_rounded, "Reply", () => pick(MessageAction.reply)),
+      MenuRow(Symbols.reply_rounded, "Reply", () => pick(MessageAction.reply)),
       if (own)
-        _Row(Symbols.edit_rounded, "Edit", () => pick(MessageAction.edit)),
+        MenuRow(Symbols.edit_rounded, "Edit", () => pick(MessageAction.edit)),
       if (copied)
-        _Row(Symbols.check_rounded, "Copied", () {}, done: true)
+        MenuRow(Symbols.check_rounded, "Copied", () {}, done: true)
       else
-        _Row(
+        MenuRow(
           Symbols.content_copy_rounded,
           "Copy",
           () => unawaited(copyAll()),
           onHold: hold,
         ),
       if (own)
-        _Row(
+        MenuRow(
           Symbols.delete_rounded,
           "Delete",
           () => pick(MessageAction.delete),
           danger: true,
         )
       else
-        _Row(
+        MenuRow(
           Symbols.delete_rounded,
           "Delete for me",
           () => pick(MessageAction.hide),
           danger: true,
         ),
-      _Row(
+      MenuRow(
         Symbols.more_horiz_rounded,
         "More",
         () => setState(() => more = !more),
@@ -205,10 +205,10 @@ class _MessageMenuState extends State<_MessageMenu> {
           margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
           color: s.outlineVariant,
         ),
-        const _Row(Symbols.forward_rounded, "Forward", null),
-        const _Row(Symbols.push_pin_rounded, "Pin", null),
-        const _Row(Symbols.check_circle_rounded, "Select", null),
-        const _Row(Symbols.info_rounded, "Info", null),
+        const MenuRow(Symbols.forward_rounded, "Forward", null),
+        const MenuRow(Symbols.push_pin_rounded, "Pin", null),
+        const MenuRow(Symbols.check_circle_rounded, "Select", null),
+        const MenuRow(Symbols.info_rounded, "Info", null),
       ],
     ];
     const pill = [
@@ -348,7 +348,7 @@ class _Cell extends StatelessWidget {
   }
 }
 
-class _Row extends StatelessWidget {
+class MenuRow extends StatelessWidget {
   const new(
     this.icon,
     this.label,
@@ -357,6 +357,7 @@ class _Row extends StatelessWidget {
     this.danger = false,
     this.done = false,
     this.onHold,
+    super.key,
   });
   final IconData icon;
   final String label;

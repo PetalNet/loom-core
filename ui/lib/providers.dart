@@ -227,6 +227,9 @@ Map<String, Object?> _room(RoomSummary r) => {
   "mu": r.markedUnread,
   "inv": r.invite,
   "space": r.isSpace,
+  "fav": r.favourite,
+  "low": r.lowPriority,
+  "mute": r.muted,
 };
 
 RoomSummary _roomFrom(Map<String, Object?> m) => RoomSummary(
@@ -246,6 +249,9 @@ RoomSummary _roomFrom(Map<String, Object?> m) => RoomSummary(
   markedUnread: m["mu"] as bool? ?? false,
   invite: m["inv"] as bool? ?? false,
   isSpace: m["space"] as bool? ?? false,
+  favourite: m["fav"] as bool? ?? false,
+  lowPriority: m["low"] as bool? ?? false,
+  muted: m["mute"] as bool? ?? false,
 );
 
 PeopleBook _book(LoomSession session) => session is MockLoom

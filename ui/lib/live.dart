@@ -113,6 +113,18 @@ class LiveSession implements LoomSession {
   Future<void> markRead({required String roomId}) =>
       handle.markRead(roomId: roomId);
   @override
+  Future<void> setFavourite({required String roomId, required bool on}) =>
+      handle.setFavourite(roomId: roomId, on_: on);
+  @override
+  Future<void> setLowPriority({required String roomId, required bool on}) =>
+      handle.setLowPriority(roomId: roomId, on_: on);
+  @override
+  Future<void> setMuted({required String roomId, required bool on}) =>
+      handle.setMuted(roomId: roomId, on_: on);
+  @override
+  Future<void> markUnread({required String roomId}) =>
+      handle.markUnread(roomId: roomId);
+  @override
   Future<void> reply({
     required String roomId,
     required String itemId,

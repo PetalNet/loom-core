@@ -65,6 +65,9 @@ class _SameNames extends MockLoom {
         markedUnread: false,
         invite: false,
         isSpace: false,
+        favourite: false,
+        lowPriority: false,
+        muted: false,
       ),
   ]);
 }
@@ -222,6 +225,9 @@ void main() {
       markedUnread: false,
       invite: false,
       isSpace: false,
+      favourite: false,
+      lowPriority: false,
+      muted: false,
     );
     final book = PeopleBook([], {}, {}, fromRooms: true);
     final rows = book.inbox("@me:x", [

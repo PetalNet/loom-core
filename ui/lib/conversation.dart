@@ -18,6 +18,7 @@ import "ago.dart";
 import "attach_panel.dart";
 import "confirm.dart";
 import "emoji_panel.dart";
+import "lightbox.dart";
 import "message_menu.dart";
 import "message_parts.dart";
 import "openbubbles/reaction_clipper.dart";
@@ -536,6 +537,49 @@ class _ConversationState extends ConsumerState<Conversation> {
           if (mounted) setState(() => error = "Reaction not confirmed.");
         }
     }
+  }
+
+  /// Lightbox A over the chat's photos, oldest first (stock2, 8).
+  Future<void> openLightbox(Event at) {
+    final p = widget.person;
+    final photos = [
+      for (final Event e
+          in ref
+                  .read(mergedConversationProvider(widget.session, p.id))
+                  .value
+                  ?.unlock ??
+              const <Event>[])
+        if ((e.media?.mimetype ?? "").startsWith("image/") &&
+            !_hidden.contains((e.roomId, e.id)))
+          e,
+    ];
+    return Lightbox.open(
+      context,
+      session: widget.session,
+      items: photos.isEmpty ? [at] : photos,
+      at: at,
+      sender: (e) => e.delivery == Delivery.received ? p.name : "You",
+      network: (e) => networkOf(e.roomId),
+      onReply: (e) {
+        if (!mounted) return;
+        setState(() {
+          replyTo = e;
+          if (route.roomId != e.roomId) {
+            route = p.routes.firstWhere((r) => r.roomId == e.roomId);
+          }
+        });
+        field.requestFocus();
+      },
+      onReact: (e) {
+        if (!mounted) return;
+        field.unfocus();
+        setState(() {
+          panel = true;
+          attaching = false;
+          reactTo = e;
+        });
+      },
+    );
   }
 
   /// Edit happens in the composer: the bar above the field says what is
@@ -1367,7 +1411,13 @@ class _ConversationState extends ConsumerState<Conversation> {
         if (media != null) ...[
           ClipRRect(
             borderRadius: BorderRadius.circular(12),
-            child: MediaView(session: widget.session, media: media),
+            child: MediaView(
+              session: widget.session,
+              media: media,
+              onOpen: (media.mimetype ?? "").startsWith("image/")
+                  ? () => unawaited(openLightbox(e))
+                  : null,
+            ),
           ),
           if (media.caption case final cap? when cap.trim().isNotEmpty) ...[
             const SizedBox(height: 6),
