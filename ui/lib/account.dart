@@ -8,6 +8,7 @@ import "live.dart";
 import "mock.dart" show beeperLogin, beeperRequestCode;
 import "photo.dart";
 import "providers.dart";
+import "splash.dart" show Knot;
 import "style.dart";
 import "verify_sheet.dart";
 
@@ -592,14 +593,14 @@ class LoginPage extends HookWidget {
                 children: [
                   Align(
                     alignment: Alignment.centerLeft,
-                    child: Icon(
-                      verify
-                          ? Symbols.mark_email_read_rounded
-                          : beeper.value
-                          ? Symbols.mail_rounded
-                          : Symbols.key_rounded,
-                      size: 40,
-                    ),
+                    child: verify || beeper.value
+                        ? Icon(
+                            verify
+                                ? Symbols.mark_email_read_rounded
+                                : Symbols.mail_rounded,
+                            size: 40,
+                          )
+                        : const Knot(size: 48),
                   ),
                   const SizedBox(height: 32),
                   Text(
