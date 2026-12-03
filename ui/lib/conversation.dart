@@ -840,6 +840,8 @@ class _ConversationState extends ConsumerState<Conversation> {
                 p,
                 size: 40,
                 active: route.roomId,
+                // Rooms often lack an avatar while the partner has one.
+                photoSource: heard?.senderAvatar,
                 badges:
                     !(p.routes.length == 1 &&
                         p.routes.single.network == Network.matrix),
