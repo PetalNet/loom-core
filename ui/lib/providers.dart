@@ -213,6 +213,11 @@ Map<String, Object?> _room(RoomSummary r) => {
   "ts": r.lastTs?.toInt(),
   "unread": r.unread.toInt(),
   "e2ee": r.encrypted,
+  "net": r.network,
+  "ids": r.dmIdentifiers,
+  "dm": r.isDirect,
+  "mu": r.markedUnread,
+  "inv": r.invite,
 };
 
 RoomSummary _roomFrom(Map<String, Object?> m) => RoomSummary(
@@ -226,6 +231,11 @@ RoomSummary _roomFrom(Map<String, Object?> m) => RoomSummary(
   },
   unread: BigInt.from(m["unread"]! as int),
   encrypted: m["e2ee"]! as bool,
+  network: m["net"] as String? ?? "matrix",
+  dmIdentifiers: [...?(m["ids"] as List?)?.cast<String>()],
+  isDirect: m["dm"] as bool? ?? false,
+  markedUnread: m["mu"] as bool? ?? false,
+  invite: m["inv"] as bool? ?? false,
 );
 
 PeopleBook _book(LoomSession session) => session is MockLoom

@@ -15,6 +15,7 @@ reqwest = { version = "0.13", default-features = false, features = ["json"] }
 tracing = "0.1"
 eyeball-im = "0.9"
 web-time = "1"
+mime = "0.3"
 matrix-sdk-common = "0.20.0"
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]

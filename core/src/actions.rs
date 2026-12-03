@@ -9,24 +9,23 @@ use matrix_sdk::{
         EventId, RoomId,
         api::client::receipt::create_receipt::v3::ReceiptType,
         events::{
-            AnySyncMessageLikeEvent, AnySyncTimelineEvent, key::verification::VerificationMethod,
+            key::verification::VerificationMethod,
             room::message::RoomMessageEventContentWithoutRelation as Message,
         },
     },
 };
-use matrix_sdk_ui::{
-    notification_client::{
-        NotificationClient, NotificationEvent, NotificationProcessSetup, NotificationStatus,
-    },
-    timeline::{SendTarget, TimelineEventItemId},
-};
+use matrix_sdk_ui::timeline::{AttachmentConfig, AttachmentSource, SendTarget, TimelineEventItemId};
 
 pub enum ItemAction {
     Edit(String),
     Reply(String),
     React(String),
     Read { private: bool },
+    /// Re-sends a failed local echo with its original transaction ID.
     Retry,
+    /// Drops a local echo that has not gone out.
+    Cancel,
+    Redact { reason: Option<String> },
 }
 
 pub enum PushResult {
@@ -34,6 +33,7 @@ pub enum PushResult {
         room: String,
         sender: String,
         body: Option<String>,
+        is_direct: bool,
     },
     Filtered,
     Redacted,
@@ -86,48 +86,163 @@ impl LoomClient {
                 )
                 .await.sdk()?),
             ItemAction::Retry => Ok(tl.retry_send(&id, SendTarget::Event).await.sdk()?),
+            ItemAction::Cancel => Ok(tl.abort_send(&id, SendTarget::Event).await.sdk()?),
+            ItemAction::Redact { reason } => {
+                tl.redact(&id, reason.as_deref()).await.sdk()?;
+                Ok(true)
+            }
         }
     }
 
-    pub async fn notification(&self, room_id: &str, event_id: &str) -> Result<PushResult> {
-        let room = RoomId::parse(room_id)?;
-        let event = EventId::parse(event_id)?;
-        let nc = self
-            .notifications
-            .get_or_try_init(|| async {
-                Ok::<_, anyhow::Error>(
-                    NotificationClient::new(
-                        self.client.clone(),
-                        NotificationProcessSetup::SingleProcess {
-                            sync_service: self.sync_service()?,
-                        },
-                    )
-                    .await.sdk()?,
-                )
+    /// Sends a read receipt for the room's newest event and clears the
+    /// "marked unread" flag, which zeroes the room's unread count.
+    pub async fn mark_read(&self, room_id: &str) -> Result<bool> {
+        let room = self.room(room_id)?;
+        if room.is_marked_unread() {
+            room.set_unread_flag(false).await.sdk()?;
+        }
+        Ok(self.timeline(room_id).await?.mark_as_read(ReceiptType::Read).await.sdk()?)
+    }
+
+    /// Sends a photo, video or file through the SDK's send queue (local echo,
+    /// upload, encryption, retry). `width`/`height` describe an image.
+    pub async fn send_media(
+        &self,
+        room_id: &str,
+        bytes: Vec<u8>,
+        filename: &str,
+        mimetype: &str,
+        caption: Option<String>,
+        width: Option<u32>,
+        height: Option<u32>,
+    ) -> Result<()> {
+        use matrix_sdk::attachment::{AttachmentInfo, BaseFileInfo, BaseImageInfo};
+        let mime: mime::Mime = mimetype.parse().context("mimetype")?;
+        let size = Some(matrix_sdk::ruma::UInt::try_from(bytes.len() as u64)?);
+        let info = if mime.type_() == "image" {
+            AttachmentInfo::Image(BaseImageInfo {
+                width: width.map(Into::into),
+                height: height.map(Into::into),
+                size,
+                ..Default::default()
             })
-            .await?;
-        Ok(match nc.get_notification(&room, &event).await.sdk()? {
-            NotificationStatus::Event(n) => {
-                let body = match &n.event {
-                    NotificationEvent::Timeline(e) => match e.as_ref() {
-                        AnySyncTimelineEvent::MessageLike(
-                            AnySyncMessageLikeEvent::RoomMessage(m),
-                        ) => m.as_original().map(|m| m.content.body().to_owned()),
-                        _ => None,
-                    },
-                    _ => None,
-                };
-                PushResult::Message {
-                    room: n.room_computed_display_name,
-                    sender: n
-                        .sender_display_name
-                        .unwrap_or_else(|| n.event.sender().to_string()),
-                    body,
-                }
+        } else {
+            AttachmentInfo::File(BaseFileInfo { size })
+        };
+        let config = AttachmentConfig {
+            info: Some(info),
+            caption: caption
+                .filter(|c| !c.trim().is_empty())
+                .map(matrix_sdk::ruma::events::room::message::TextMessageEventContent::markdown),
+            ..Default::default()
+        };
+        self.timeline(room_id)
+            .await?
+            .send_attachment(AttachmentSource::Data { bytes, filename: filename.to_owned() }, mime, config)
+            .use_send_queue()
+            .await
+            .sdk()?;
+        Ok(())
+    }
+
+    /// Registers (or with `pushkey` None, removes) this device's HTTP pusher.
+    /// With UnifiedPush the pushkey is the distributor's endpoint URL and the
+    /// gateway is the distributor's Matrix gateway (`…/_matrix/push/v1/notify`).
+    pub async fn set_pusher(
+        &self,
+        app_id: &str,
+        pushkey: &str,
+        gateway: Option<&str>,
+        device_name: &str,
+    ) -> Result<()> {
+        use matrix_sdk::ruma::{
+            api::client::push::{PusherIds, PusherInit, PusherKind},
+            push::{HttpPusherData, PushFormat},
+        };
+        let ids = PusherIds::new(pushkey.to_owned(), app_id.to_owned());
+        let Some(gateway) = gateway else {
+            return Ok(self.client().pusher().delete(ids).await.sdk()?);
+        };
+        let mut data = HttpPusherData::new(gateway.to_owned());
+        data.format = Some(PushFormat::EventIdOnly);
+        let pusher = PusherInit {
+            ids,
+            kind: PusherKind::Http(data),
+            app_display_name: "Loom".to_owned(),
+            device_display_name: device_name.to_owned(),
+            profile_tag: None,
+            lang: "en".to_owned(),
+        };
+        Ok(self.client().pusher().set(pusher.into(), false).await.sdk()?)
+    }
+
+    /// Downloads (and decrypts) media from a `MediaInfo.source`. With a size
+    /// and an unencrypted source, asks the server for a thumbnail instead.
+    pub async fn media_bytes(&self, source: &str, thumbnail: Option<(u32, u32)>) -> Result<Vec<u8>> {
+        use matrix_sdk::media::{MediaFormat, MediaRequestParameters, MediaThumbnailSettings};
+        use matrix_sdk::ruma::events::room::MediaSource;
+        let source: MediaSource = serde_json::from_str(source).context("media source")?;
+        let format = match (&source, thumbnail) {
+            (MediaSource::Plain(_), Some((w, h))) => {
+                MediaFormat::Thumbnail(MediaThumbnailSettings::new(w.into(), h.into()))
             }
-            NotificationStatus::EventFilteredOut => PushResult::Filtered,
-            NotificationStatus::EventNotFound => PushResult::NotFound,
-            NotificationStatus::EventRedacted => PushResult::Redacted,
+            _ => MediaFormat::File,
+        };
+        Ok(self
+            .client()
+            .media()
+            .get_media_content(&MediaRequestParameters { source, format }, true)
+            .await
+            .sdk()?)
+    }
+
+    /// Fetches and decrypts a pushed event for a notification. With no sync
+    /// loop running (app closed), first syncs once so room keys arrive.
+    pub async fn notification(&self, room_id: &str, event_id: &str) -> Result<PushResult> {
+        use matrix_sdk::ruma::events::{AnySyncMessageLikeEvent as M, AnySyncTimelineEvent as T};
+        self.catch_up().await?;
+        let event = EventId::parse(event_id)?;
+        let room = self.room(RoomId::parse(room_id)?.as_str())?;
+        let ev = match room.event(&event, None).await {
+            Ok(ev) => ev,
+            Err(e) => {
+                tracing::warn!("push event {event_id}: {e}");
+                return Ok(PushResult::NotFound);
+            }
+        };
+        let Ok(parsed) = ev.raw().deserialize() else { return Ok(PushResult::NotFound) };
+        if Some(parsed.sender()) == self.client().user_id() {
+            return Ok(PushResult::Filtered);
+        }
+        let body = match &parsed {
+            T::MessageLike(M::RoomMessage(m)) => match m.as_original() {
+                None => return Ok(PushResult::Redacted),
+                Some(m) => Some(match &m.content.msgtype {
+                    matrix_sdk::ruma::events::room::message::MessageType::Image(_) => "📷 Photo".to_owned(),
+                    matrix_sdk::ruma::events::room::message::MessageType::Video(_) => "🎥 Video".to_owned(),
+                    other => other.body().to_owned(),
+                }),
+            },
+            T::MessageLike(M::RoomEncrypted(_)) => None,
+            T::MessageLike(M::Sticker(_)) => Some("Sticker".to_owned()),
+            T::MessageLike(M::Reaction(r)) => r
+                .as_original()
+                .map(|r| format!("Reacted {}", r.content.relates_to.key)),
+            _ => return Ok(PushResult::Filtered),
+        };
+        let sender = match room.get_member_no_sync(parsed.sender()).await {
+            Ok(Some(m)) => m.name().to_owned(),
+            _ => parsed.sender().to_string(),
+        };
+        let name = match room.cached_display_name() {
+            Some(n) => n.to_string(),
+            None => room.display_name().await.map(|n| n.to_string()).unwrap_or_default(),
+        };
+        Ok(PushResult::Message {
+            room: name,
+            sender,
+            body,
+            is_direct: room.is_direct().await.unwrap_or(false),
         })
     }
 

@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'loom.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `on_rt`, `session`
+// These functions are ignored because they are not marked as `pub`: `current`, `on_rt`, `session`
 
 Future<String> beeperRequestCode({required String email}) =>
     RustLib.instance.api.crateApiLoomBeeperRequestCode(email: email);
@@ -46,6 +46,17 @@ Future<LoomSession?> restoreSession({required String dataDir}) =>
 abstract class LoomSession implements RustOpaqueInterface {
   Future<E2eeStatus> e2EeStatus();
 
+  /// Read receipt on the newest event plus clearing "marked unread".
+  Future<bool> markRead({required String roomId});
+
+  /// Downloads and decrypts `MediaInfo.source` (or `.thumbnail`). A size asks
+  /// the server for a thumbnail when the source is unencrypted.
+  Future<Uint8List> mediaBytes({
+    required String source,
+    int? width,
+    int? height,
+  });
+
   Future<bool> paginateBack({required String roomId, required int count});
 
   Future<void> recover({required String recoveryKey});
@@ -59,7 +70,26 @@ abstract class LoomSession implements RustOpaqueInterface {
 
   Stream<List<RoomSummary>> rooms();
 
+  /// Sends a photo or file through the SDK send queue; `width`/`height` for images.
+  Future<void> sendMedia({
+    required String roomId,
+    required List<int> bytes,
+    required String filename,
+    required String mimetype,
+    String? caption,
+    int? width,
+    int? height,
+  });
+
   Future<void> sendText({required String roomId, required String body});
+
+  /// Registers this device's pusher; `gateway` None removes it.
+  Future<void> setPusher({
+    required String appId,
+    required String pushkey,
+    String? gateway,
+    required String deviceName,
+  });
 
   Stream<String> startSync();
 
@@ -119,6 +149,54 @@ class E2eeStatus {
           deviceVerified == other.deviceVerified;
 }
 
+/// `source` is opaque JSON: hand it back to `LoomSession.mediaBytes`.
+class MediaInfo {
+  final String source;
+  final String? thumbnail;
+  final String filename;
+  final String? mimetype;
+  final int? width;
+  final int? height;
+  final BigInt? size;
+  final String? caption;
+
+  const MediaInfo({
+    required this.source,
+    this.thumbnail,
+    required this.filename,
+    this.mimetype,
+    this.width,
+    this.height,
+    this.size,
+    this.caption,
+  });
+
+  @override
+  int get hashCode =>
+      source.hashCode ^
+      thumbnail.hashCode ^
+      filename.hashCode ^
+      mimetype.hashCode ^
+      width.hashCode ^
+      height.hashCode ^
+      size.hashCode ^
+      caption.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MediaInfo &&
+          runtimeType == other.runtimeType &&
+          source == other.source &&
+          thumbnail == other.thumbnail &&
+          filename == other.filename &&
+          mimetype == other.mimetype &&
+          width == other.width &&
+          height == other.height &&
+          size == other.size &&
+          caption == other.caption;
+}
+
 @freezed
 sealed class PushPreview with _$PushPreview {
   const PushPreview._();
@@ -127,10 +205,58 @@ sealed class PushPreview with _$PushPreview {
     required String room,
     required String sender,
     String? body,
+    required bool isDirect,
   }) = PushPreview_Message;
   const factory PushPreview.filtered() = PushPreview_Filtered;
   const factory PushPreview.redacted() = PushPreview_Redacted;
   const factory PushPreview.notFound() = PushPreview_NotFound;
+}
+
+class ReadReceipt {
+  final String userId;
+  final BigInt? ts;
+
+  const ReadReceipt({required this.userId, this.ts});
+
+  @override
+  int get hashCode => userId.hashCode ^ ts.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ReadReceipt &&
+          runtimeType == other.runtimeType &&
+          userId == other.userId &&
+          ts == other.ts;
+}
+
+/// `body` and `sender` are None until the SDK has fetched the replied-to event.
+class ReplyQuote {
+  final String eventId;
+  final String? sender;
+  final String? senderName;
+  final String? body;
+
+  const ReplyQuote({
+    required this.eventId,
+    this.sender,
+    this.senderName,
+    this.body,
+  });
+
+  @override
+  int get hashCode =>
+      eventId.hashCode ^ sender.hashCode ^ senderName.hashCode ^ body.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ReplyQuote &&
+          runtimeType == other.runtimeType &&
+          eventId == other.eventId &&
+          sender == other.sender &&
+          senderName == other.senderName &&
+          body == other.body;
 }
 
 class RoomSummary {
@@ -142,6 +268,15 @@ class RoomSummary {
   final BigInt unread;
   final bool encrypted;
 
+  /// `m.bridge` protocol ID (gvoice, instagramgo, googlechat, …) or "matrix".
+  final String network;
+
+  /// The bridged DM person's handles: `tel:+1…`, `mailto:…`, `instagram:…`.
+  final List<String> dmIdentifiers;
+  final bool isDirect;
+  final bool markedUnread;
+  final bool invite;
+
   const RoomSummary({
     required this.id,
     required this.name,
@@ -150,6 +285,11 @@ class RoomSummary {
     this.lastTs,
     required this.unread,
     required this.encrypted,
+    required this.network,
+    required this.dmIdentifiers,
+    required this.isDirect,
+    required this.markedUnread,
+    required this.invite,
   });
 
   @override
@@ -160,7 +300,12 @@ class RoomSummary {
       lastMessage.hashCode ^
       lastTs.hashCode ^
       unread.hashCode ^
-      encrypted.hashCode;
+      encrypted.hashCode ^
+      network.hashCode ^
+      dmIdentifiers.hashCode ^
+      isDirect.hashCode ^
+      markedUnread.hashCode ^
+      invite.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -173,7 +318,12 @@ class RoomSummary {
           lastMessage == other.lastMessage &&
           lastTs == other.lastTs &&
           unread == other.unread &&
-          encrypted == other.encrypted;
+          encrypted == other.encrypted &&
+          network == other.network &&
+          dmIdentifiers == other.dmIdentifiers &&
+          isDirect == other.isDirect &&
+          markedUnread == other.markedUnread &&
+          invite == other.invite;
 }
 
 @freezed
@@ -188,7 +338,13 @@ sealed class TimelineAction with _$TimelineAction {
       TimelineAction_Reaction;
   const factory TimelineAction.read({required bool private}) =
       TimelineAction_Read;
+
+  /// Re-sends a failed message with its original transaction ID.
   const factory TimelineAction.retry() = TimelineAction_Retry;
+
+  /// Drops a message that has not been sent.
+  const factory TimelineAction.cancel() = TimelineAction_Cancel;
+  const factory TimelineAction.redact({String? reason}) = TimelineAction_Redact;
 }
 
 class TimelineEntry {
@@ -204,7 +360,14 @@ class TimelineEntry {
   final String? replyTo;
   final bool edited;
   final Map<String, int> reactions;
+  final List<String> myReactions;
   final List<String> readBy;
+
+  /// Each reader whose receipt sits on this event, with the receipt time.
+  final List<ReadReceipt> readReceipts;
+  final MediaInfo? media;
+  final ReplyQuote? reply;
+  final String? threadRoot;
 
   const TimelineEntry({
     required this.id,
@@ -219,7 +382,12 @@ class TimelineEntry {
     this.replyTo,
     required this.edited,
     required this.reactions,
+    required this.myReactions,
     required this.readBy,
+    required this.readReceipts,
+    this.media,
+    this.reply,
+    this.threadRoot,
   });
 
   @override
@@ -236,7 +404,12 @@ class TimelineEntry {
       replyTo.hashCode ^
       edited.hashCode ^
       reactions.hashCode ^
-      readBy.hashCode;
+      myReactions.hashCode ^
+      readBy.hashCode ^
+      readReceipts.hashCode ^
+      media.hashCode ^
+      reply.hashCode ^
+      threadRoot.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -255,7 +428,12 @@ class TimelineEntry {
           replyTo == other.replyTo &&
           edited == other.edited &&
           reactions == other.reactions &&
-          readBy == other.readBy;
+          myReactions == other.myReactions &&
+          readBy == other.readBy &&
+          readReceipts == other.readReceipts &&
+          media == other.media &&
+          reply == other.reply &&
+          threadRoot == other.threadRoot;
 }
 
 enum VerificationAction {

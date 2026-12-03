@@ -54,7 +54,17 @@ class _SameNames extends MockLoom {
   @override
   Stream<List<RoomSummary>> rooms() => Stream.value([
     for (final id in ["!one:x", "!two:x"])
-      RoomSummary(id: id, name: "Alex", unread: BigInt.one, encrypted: true),
+      RoomSummary(
+        id: id,
+        name: "Alex",
+        unread: BigInt.one,
+        encrypted: true,
+        network: "matrix",
+        dmIdentifiers: const [],
+        isDirect: true,
+        markedUnread: false,
+        invite: false,
+      ),
   ]);
 }
 
