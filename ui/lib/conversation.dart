@@ -19,6 +19,7 @@ import "attach_panel.dart";
 import "confirm.dart";
 import "emoji_panel.dart";
 import "lightbox.dart";
+import "location.dart";
 import "message_menu.dart";
 import "message_parts.dart";
 import "openbubbles/reaction_clipper.dart";
@@ -308,6 +309,8 @@ class _ConversationState extends ConsumerState<Conversation> {
         } on Object {
           if (mounted) setState(() => error = "Could not open this file.");
         }
+      case "Location":
+        await shareLocation();
       case "Contact":
         final people = ref
             .read(contactsProvider(widget.session))
@@ -332,6 +335,49 @@ class _ConversationState extends ConsumerState<Conversation> {
           ),
         );
         if (mounted && handle != null) insert(handle);
+    }
+  }
+
+  /// Location from the attach panel: the browser or Android asks for
+  /// permission on this tap, then Loom shows exactly what it will send.
+  Future<void> shareLocation() async {
+    if (capturing) return;
+    setState(() {
+      capturing = true;
+      error = null;
+    });
+    try {
+      final point = await currentLocation();
+      if (!mounted) return;
+      final net = route.network;
+      final ok = await confirm(
+        context,
+        title: "Send your location?",
+        action: "Send",
+        icon: Symbols.location_on_rounded,
+        subject: Text(
+          [
+            coords(point),
+            if (point.accuracy case final a?) "±${a.round()} m",
+          ].join(" · "),
+          textAlign: TextAlign.center,
+        ),
+        network: net,
+        note: "Sent once to ${widget.person.name} via ${net.label}",
+      );
+      if (!ok || !mounted) return;
+      await widget.session.sendLocation(
+        roomId: route.roomId,
+        body: "Location: ${coords(point)}",
+        geoUri: geoUri(point),
+      );
+      if (mounted) setState(() => attaching = false);
+    } on LocationUnavailable catch (e) {
+      if (mounted) setState(() => error = e.reason);
+    } on Object {
+      if (mounted) setState(() => error = "Could not get your location.");
+    } finally {
+      if (mounted) setState(() => capturing = false);
     }
   }
 
@@ -1423,7 +1469,9 @@ class _ConversationState extends ConsumerState<Conversation> {
             const SizedBox(height: 6),
             Text(cap, style: text.style),
           ],
-        ] else
+        ] else if (parseGeo(e.geo) case final point?)
+          LocationCard(point, ink: ink)
+        else
           text,
       ],
     );

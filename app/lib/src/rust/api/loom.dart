@@ -455,6 +455,9 @@ class TimelineEntry {
   final ReplyQuote? reply;
   final String? threadRoot;
 
+  /// m.location only: the `geo:` URI.
+  final String? geoUri;
+
   const TimelineEntry({
     required this.id,
     required this.sender,
@@ -480,6 +483,7 @@ class TimelineEntry {
     this.media,
     this.reply,
     this.threadRoot,
+    this.geoUri,
   });
 
   @override
@@ -507,7 +511,8 @@ class TimelineEntry {
       readReceipts.hashCode ^
       media.hashCode ^
       reply.hashCode ^
-      threadRoot.hashCode;
+      threadRoot.hashCode ^
+      geoUri.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -537,7 +542,8 @@ class TimelineEntry {
           readReceipts == other.readReceipts &&
           media == other.media &&
           reply == other.reply &&
-          threadRoot == other.threadRoot;
+          threadRoot == other.threadRoot &&
+          geoUri == other.geoUri;
 }
 
 enum VerificationAction {

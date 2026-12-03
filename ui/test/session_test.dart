@@ -8,6 +8,7 @@ import "package:hooks_riverpod/experimental/mutation.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:loom_ui_shell/ago.dart";
 import "package:loom_ui_shell/conversation.dart";
+import "package:loom_ui_shell/location.dart";
 import "package:loom_ui_shell/main.dart" show LoomApp;
 import "package:loom_ui_shell/mock.dart";
 import "package:loom_ui_shell/providers.dart";
@@ -559,5 +560,24 @@ void ageTests() {
       find.byKey(const Key("app")),
       matchesGoldenFile("goldens/selection_handles.png"),
     );
+  });
+
+  test("geo: URIs parse with accuracy and reject out-of-range points", () {
+    check(parseGeo("geo:38.627,-90.199;u=35")).equals((
+      lat: 38.627,
+      lon: -90.199,
+      accuracy: 35.0,
+    ));
+    check(parseGeo("GEO:-33.9,151.2,12")).equals((
+      lat: -33.9,
+      lon: 151.2,
+      accuracy: null,
+    ));
+    check(parseGeo("geo:91,0")).isNull();
+    check(parseGeo("geo:0,181")).isNull();
+    check(parseGeo("https://example.org")).isNull();
+    check(
+      geoUri((lat: 38.6270004, lon: -90.199, accuracy: 34.6)),
+    ).equals("geo:38.627000,-90.199000;u=35");
   });
 }

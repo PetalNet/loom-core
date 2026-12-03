@@ -37,7 +37,7 @@ class AttachPanel extends StatefulWidget {
   final ValueChanged<XFile> onToggle;
   final VoidCallback onBrowse;
 
-  /// Camera, File or Contact.
+  /// Camera, File, Location or Contact.
   final ValueChanged<String> onAction;
 
   @override
@@ -218,32 +218,23 @@ class _AttachPanelState extends State<AttachPanel> {
                         ])
                           Expanded(
                             child: Tooltip(
-                              // Sharing a location needs a location source
-                              // Loom doesn't have yet.
-                              message: name == "Location"
-                                  ? "Location sharing isn't available yet"
-                                  : name,
+                              message: name,
                               child: InkWell(
-                                onTap: name == "Location"
-                                    ? null
-                                    : () => widget.onAction(name),
-                                child: Opacity(
-                                  opacity: name == "Location" ? .38 : 1,
-                                  child: Row(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    spacing: 6,
-                                    children: [
-                                      Icon(icon, size: 18, color: s.onSurface),
-                                      Text(
-                                        name,
-                                        style: type(
-                                          13,
-                                          FontWeight.w500,
-                                          s.onSurface,
-                                        ),
+                                onTap: () => widget.onAction(name),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  spacing: 6,
+                                  children: [
+                                    Icon(icon, size: 18, color: s.onSurface),
+                                    Text(
+                                      name,
+                                      style: type(
+                                        13,
+                                        FontWeight.w500,
+                                        s.onSurface,
                                       ),
-                                    ],
-                                  ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ),

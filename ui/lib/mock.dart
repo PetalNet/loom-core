@@ -1,5 +1,7 @@
 import "dart:async";
 
+import "package:flutter/services.dart" show rootBundle;
+
 import "loom.dart";
 
 String? _request;
@@ -64,6 +66,7 @@ class MockLoom implements LoomSession, EventAnnotations {
           readers: const <ReadReceipt>[],
           rejected: null,
           myReactions: const <String, String>{},
+          geo: null,
         ),
       ];
     }
@@ -293,6 +296,36 @@ class MockLoom implements LoomSession, EventAnnotations {
       -702,
       0,
     );
+    // Two photos in June's chat, so the offline preview shows the
+    // lightbox's count, strip and page dots.
+    _events["june"]!.insertAll(0, [
+      for (final (i, (photo, mins)) in [
+        ("camera", 540),
+        ("brick", 545),
+      ].indexed)
+        (
+          id: "june-photo$i",
+          roomId: _people.firstWhere((p) => p.id == "june").routes.first.roomId,
+          time: day.add(Duration(minutes: mins)),
+          body: photos[photo]!,
+          delivery: Delivery.received,
+          readAt: null,
+          reactions: const <String, int>{},
+          media: MediaInfo(
+            source: photo,
+            filename: "$photo.jpg",
+            mimetype: "image/jpeg",
+            width: 512,
+            height: 512,
+            size: BigInt.from(photo == "camera" ? 45416 : 31605),
+          ),
+          reply: null,
+          readers: const <ReadReceipt>[],
+          rejected: null,
+          myReactions: const <String, String>{},
+          geo: null,
+        ),
+    ]);
     final prior = [
       (0, 535, false, "Did you see the listening room is open again?"),
       (0, 536, false, "They kept the old speakers."),
@@ -320,9 +353,26 @@ class MockLoom implements LoomSession, EventAnnotations {
           readers: const <ReadReceipt>[],
           rejected: null,
           myReactions: const <String, String>{},
+          geo: null,
         ),
       ),
     );
+    // A received location, so the preview shows the incoming card too.
+    _events["ines"]!.insert(7, (
+      id: "ines-geo",
+      roomId: routes[1].roomId,
+      time: day.add(const Duration(minutes: 568)),
+      body: "Location: 38.64880, -90.31080",
+      delivery: Delivery.received,
+      readAt: null,
+      reactions: const <String, int>{},
+      media: null,
+      reply: null,
+      readers: const <ReadReceipt>[],
+      rejected: null,
+      myReactions: const <String, String>{},
+      geo: "geo:38.6488,-90.3108;u=20",
+    ));
   }
 
   static const servers = {"!studio-discord:example.org": "Field Notes"};
@@ -513,7 +563,13 @@ class MockLoom implements LoomSession, EventAnnotations {
             body: e.body,
             ts: BigInt.from(e.time.millisecondsSinceEpoch),
             isOwn: e.delivery != Delivery.received,
-            kind: "text",
+            kind: e.geo != null
+                ? "location"
+                : e.media != null
+                ? "image"
+                : "text",
+            media: e.media,
+            geoUri: e.geo,
             sendState: e.delivery != Delivery.received ? "sent" : null,
           ),
         )
@@ -585,7 +641,8 @@ class MockLoom implements LoomSession, EventAnnotations {
     required String source,
     int? width,
     int? height,
-  }) async => throw UnsupportedError("No media in preview.");
+  }) async =>
+      (await rootBundle.load("assets/media/$source.jpg")).buffer.asUint8List();
 
   @override
   Future<void> edit({
@@ -610,13 +667,24 @@ class MockLoom implements LoomSession, EventAnnotations {
         readers: e.readers,
         rejected: e.rejected,
         myReactions: e.myReactions,
+        geo: e.geo,
       );
     }
     _updates.add(null);
   }
 
   @override
-  Future<void> sendText({required String roomId, required String body}) async {
+  Future<void> sendText({required String roomId, required String body}) async =>
+      _append(roomId, body);
+
+  @override
+  Future<void> sendLocation({
+    required String roomId,
+    required String body,
+    required String geoUri,
+  }) async => _append(roomId, body, geoUri);
+
+  void _append(String roomId, String body, [String? geo]) {
     final p = _people.singleWhere(
       (p) => p.routes.any((e) => e.roomId == roomId),
     );
@@ -639,6 +707,7 @@ class MockLoom implements LoomSession, EventAnnotations {
       readers: const <ReadReceipt>[],
       rejected: null,
       myReactions: const <String, String>{},
+      geo: geo,
     ));
     _updates.add(null);
   }

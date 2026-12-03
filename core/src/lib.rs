@@ -212,6 +212,8 @@ pub struct TimelineEntry {
     pub media: Option<MediaInfo>,
     pub reply: Option<ReplyQuote>,
     pub thread_root: Option<String>,
+    /// m.location only: the RFC 5870 `geo:` URI.
+    pub geo_uri: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -788,6 +790,7 @@ fn content_text(c: &TimelineItemContent) -> (String, String) {
                     MessageType::Video(_) => "video",
                     MessageType::Audio(_) => "audio",
                     MessageType::File(_) => "file",
+                    MessageType::Location(_) => "location",
                     _ => "text",
                 };
                 (kind.into(), msg.body().to_owned())
@@ -1019,6 +1022,10 @@ fn entry(item: &Arc<TimelineItem>, me: Option<&matrix_sdk::ruma::UserId>, bridge
         media: media_info(ev.content()),
         reply,
         thread_root: ev.content().thread_root().map(|e| e.to_string()),
+        geo_uri: ev.content().as_message().and_then(|m| match m.msgtype() {
+            MessageType::Location(l) => Some(l.geo_uri.clone()),
+            _ => None,
+        }),
     })
 }
 

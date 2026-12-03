@@ -1842,8 +1842,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TimelineEntry dco_decode_timeline_entry(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 24)
-      throw Exception('unexpected arr length: expect 24 but see ${arr.length}');
+    if (arr.length != 25)
+      throw Exception('unexpected arr length: expect 25 but see ${arr.length}');
     return TimelineEntry(
       id: dco_decode_String(arr[0]),
       sender: dco_decode_String(arr[1]),
@@ -1869,6 +1869,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       media: dco_decode_opt_box_autoadd_media_info(arr[21]),
       reply: dco_decode_opt_box_autoadd_reply_quote(arr[22]),
       threadRoot: dco_decode_opt_String(arr[23]),
+      geoUri: dco_decode_opt_String(arr[24]),
     );
   }
 
@@ -2544,6 +2545,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_media = sse_decode_opt_box_autoadd_media_info(deserializer);
     var var_reply = sse_decode_opt_box_autoadd_reply_quote(deserializer);
     var var_threadRoot = sse_decode_opt_String(deserializer);
+    var var_geoUri = sse_decode_opt_String(deserializer);
     return TimelineEntry(
       id: var_id,
       sender: var_sender,
@@ -2569,6 +2571,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       media: var_media,
       reply: var_reply,
       threadRoot: var_threadRoot,
+      geoUri: var_geoUri,
     );
   }
 
@@ -3237,6 +3240,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_media_info(self.media, serializer);
     sse_encode_opt_box_autoadd_reply_quote(self.reply, serializer);
     sse_encode_opt_String(self.threadRoot, serializer);
+    sse_encode_opt_String(self.geoUri, serializer);
   }
 
   @protected

@@ -99,6 +99,8 @@ pub struct TimelineEntry {
     pub media: Option<MediaInfo>,
     pub reply: Option<ReplyQuote>,
     pub thread_root: Option<String>,
+    /// m.location only: the `geo:` URI.
+    pub geo_uri: Option<String>,
 }
 
 pub struct E2eeStatus {
@@ -316,6 +318,7 @@ impl LoomSession {
                                 body: r.body,
                             }),
                             thread_root: i.thread_root,
+                            geo_uri: i.geo_uri,
                         })
                         .collect(),
                 );

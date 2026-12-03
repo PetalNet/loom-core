@@ -14,6 +14,14 @@ abstract interface class LoomSession {
   /// for yet, so its row fills in without being opened.
   Future<void> fillPreview({required String roomId});
   Future<void> sendText({required String roomId, required String body});
+
+  /// Shares a location as m.location; [geoUri] is an RFC 5870 `geo:` URI
+  /// and [body] the plain-text fallback other clients show.
+  Future<void> sendLocation({
+    required String roomId,
+    required String body,
+    required String geoUri,
+  });
   Future<void> react({
     required String roomId,
     required String itemId,
@@ -149,6 +157,9 @@ typedef Event = ({
   /// This account's reactions by key: sending, sent, delivered, failed or
   /// failed_permanent.
   Map<String, String> myReactions,
+
+  /// A shared location: its RFC 5870 `geo:` URI.
+  String? geo,
 });
 typedef ThreadRow = ({
   Contact contact,
@@ -268,6 +279,7 @@ class PeopleBook {
           readers: const <ReadReceipt>[],
           rejected: null,
           myReactions: const <String, String>{},
+          geo: null,
         ),
       ));
     }
@@ -284,6 +296,7 @@ const _messageKinds = {
   "audio",
   "file",
   "sticker",
+  "location",
 };
 
 /// Some bridges put HTML-escaped text in the plain `body` (Google Chat sends
@@ -337,6 +350,7 @@ List<Event> roomEvents(String me, String roomId, List<TimelineEntry> entries) =>
                       "Not delivered")
                 : null,
             myReactions: e.reactionStates,
+            geo: e.geoUri,
           ),
         )
         .toList();

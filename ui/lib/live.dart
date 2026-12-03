@@ -75,6 +75,12 @@ class LiveSession implements LoomSession {
   Future<void> sendText({required String roomId, required String body}) =>
       handle.sendText(roomId: roomId, body: body);
   @override
+  Future<void> sendLocation({
+    required String roomId,
+    required String body,
+    required String geoUri,
+  }) => handle.sendLocation(roomId: roomId, body: body, geoUri: geoUri);
+  @override
   Future<void> react({
     required String roomId,
     required String itemId,

@@ -260,7 +260,36 @@ class Lightbox extends HookWidget {
                                 curve: Curves.ease,
                               ),
                             ),
-                          const SizedBox(height: 16),
+                          const SizedBox(height: 12),
+                          // Page dots (stock2, 8): the current photo is a
+                          // wide pill, the rest small dots.
+                          if (items.length > 1) ...[
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              spacing: 6,
+                              children: [
+                                for (
+                                  var i = 0;
+                                  i < math.min(items.length, 9);
+                                  i++
+                                )
+                                  AnimatedContainer(
+                                    duration: motion(c),
+                                    width: i == math.min(page.value, 8)
+                                        ? 16
+                                        : 6,
+                                    height: 6,
+                                    decoration: BoxDecoration(
+                                      color: i == math.min(page.value, 8)
+                                          ? white
+                                          : white.withValues(alpha: .4),
+                                      borderRadius: BorderRadius.circular(3),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                          ],
                           _Pill(
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
