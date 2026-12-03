@@ -58,9 +58,10 @@ jobs:
           echo "JAVA_TOOL_OPTIONS=$JAVA_TOOL_OPTIONS" >> "$GITHUB_ENV"
           yes | "$manager" --licenses >/dev/null || test "${PIPESTATUS[1]}" = 0
           "$manager" --verbose 'platform-tools' 'platforms;android-37.0' 'build-tools;36.1.0' 'ndk;28.2.13676358'
-          rustup set profile minimal
-          rustup default stable
-          rustup target add aarch64-linux-android x86_64-linux-android
+          (cd rust && rustup show active-toolchain)
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          # Reuse host build dependencies between ABI hooks within this job.
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/loom-rust-target" >> "$GITHUB_ENV"
           test -x "$HOST_CC_BIN/cc"
           printf '%s\n' "$tools/flutter/bin" "$HOST_CC_BIN" /run/current-system/sw/bin >> "$GITHUB_PATH"
           printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\nFLUTTER_ROOT=%s\n' "$ANDROID_HOME" "$ANDROID_HOME" "$tools/flutter" >> "$GITHUB_ENV"
@@ -68,8 +69,8 @@ jobs:
       - name: Build spike for emulator and phone
         run: |
           flutter config --no-analytics
-          flutter pub get
-          flutter analyze lib
+          flutter pub get --enforce-lockfile
+          flutter analyze lib hook
           flutter build apk --release --split-per-abi --target-platform android-x64,android-arm64 --build-number "$((10000 + GITHUB_RUN_NUMBER))"
 
       - name: Sign and verify both APKs
