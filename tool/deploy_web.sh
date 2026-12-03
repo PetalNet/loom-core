@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Run on the build host inside the Flutter/Rust build environment.
+set -euo pipefail
+
+refuse() { printf 'Refusing loom-web deploy: %s\n' "$*" >&2; exit 1; }
+cd "$(git rev-parse --show-toplevel)"
+branch=$(git symbolic-ref -q --short HEAD) || refuse 'detached HEAD; check out main'
+[[ $branch == main ]] || refuse "branch is $branch, not main"
+changes=$(git status --porcelain --untracked-files=all)
+[[ -z $changes ]] || refuse 'main checkout is dirty'
+revision=$(git rev-parse HEAD)
+
+# Pin the repository as well as the branch. Build from a fresh checkout so
+# ignored Flutter output or Rust glue from another branch cannot be shipped.
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+git clone --quiet --single-branch --branch main https://github.com/PetalNet/loom-core.git "$stage/source"
+cd "$stage/source"
+git merge-base --is-ancestor "$revision" origin/main || refuse "$revision is not on published main"
+git reset --quiet --hard "$revision"
+[[ -x ui/tool/build_web.sh ]] || refuse "no web release builder on main at $revision"
+ui/tool/build_web.sh
+cd ui/build/web
+[[ -s flutter_bootstrap.js && -s index.html ]] || refuse 'incomplete web build'
+site=dot14:/home/docker/loom-web/site/
+# Keep the assets prior bootstrap versions still reference. Publish the
+# bootstrap only after both renderer entrypoints and the Rust pair arrive.
+rsync -a --exclude=/flutter_bootstrap.js ./ "$site"
+rsync -a flutter_bootstrap.js "$site"
+printf 'Deployed loom-web from main at %s\n' "$revision"

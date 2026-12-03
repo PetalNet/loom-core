@@ -47,6 +47,8 @@ The [Phase 1 CI job](https://github.com/PetalNet/loom-core/actions/runs/46983524
 
 ## Build
 
+Deploy loom-web with `tool/deploy_web.sh` from a clean checkout of `main` in the build environment. It builds the selected published main revision in a fresh directory; it never accepts an existing build directory. Do not rsync branch builds into the live site.
+
 - CI and the `.137` FHS shell use Flutter 3.50.1 (Dart 3.14.0), NDK 28.2.13676358 and rustup. `app/rust/rust-toolchain.toml` selects Rust 1.100.1 and the cross targets. No native-assets experiment flag is necessary.
 - `cargo install flutter_rust_bridge_codegen@2.13.0`. Then `cd app && flutter_rust_bridge_codegen generate` after editing `rust/src/api/`.
 - `cd app && flutter build apk --release --target-platform android-x64` builds for the emulator. Use `android-arm64` for phones.
