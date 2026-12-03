@@ -1,0 +1,11 @@
+OpenBubbles / BlueBubbles Flutter UI
+Source: https://github.com/OpenBubbles/openbubbles-app
+Revision: eed1b6332efbb17adbf5ebfa2263ad770169f75e
+Licensed under the Apache License, Version 2.0 (see LICENSE alongside this file).
+
+This distribution contains portions of the OpenBubbles Flutter app, descended
+from BlueBubbles, by their respective contributors. Loom adapted its iOS skin
+to Flutter Material widgets backed by Loom's room and event projections rather
+than the upstream database and controllers. The upstream tree at this revision
+contains a LICENSE and no project NOTICE; this attribution notice is supplied
+by Loom and applies only to the port and the included reaction artwork.
