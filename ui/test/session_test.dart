@@ -64,6 +64,7 @@ class _SameNames extends MockLoom {
         isDirect: true,
         markedUnread: false,
         invite: false,
+        isSpace: false,
       ),
   ]);
 }

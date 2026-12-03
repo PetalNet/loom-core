@@ -24,6 +24,8 @@ pub struct RoomSummary {
     pub is_direct: bool,
     pub marked_unread: bool,
     pub invite: bool,
+    /// A space, not a chat; the inbox hides these.
+    pub is_space: bool,
 }
 
 /// `source` is opaque JSON: hand it back to `LoomSession.mediaBytes`.
@@ -221,6 +223,7 @@ impl LoomSession {
                             is_direct: r.is_direct,
                             marked_unread: r.marked_unread,
                             invite: r.invite,
+                            is_space: r.is_space,
                         })
                         .collect(),
                 );

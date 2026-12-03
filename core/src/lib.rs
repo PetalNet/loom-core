@@ -114,6 +114,9 @@ pub struct RoomSummary {
     /// The user flagged the room unread (`m.marked_unread`).
     pub marked_unread: bool,
     pub invite: bool,
+    /// A space (`m.room.create` type `m.space`), such as Beeper's
+    /// per-account bridge spaces; not a chat.
+    pub is_space: bool,
 }
 
 /// An image, video, audio clip or file. `source` is the SDK's `MediaSource`
@@ -895,5 +898,6 @@ async fn summarize(room: &matrix_sdk::Room) -> RoomSummary {
         is_direct,
         marked_unread: room.is_marked_unread(),
         invite: room.state() == matrix_sdk::RoomState::Invited,
+        is_space: room.is_space(),
     }
 }

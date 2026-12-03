@@ -1666,6 +1666,7 @@ impl SseDecode for crate::api::loom::RoomSummary {
         let mut var_isDirect = <bool>::sse_decode(deserializer);
         let mut var_markedUnread = <bool>::sse_decode(deserializer);
         let mut var_invite = <bool>::sse_decode(deserializer);
+        let mut var_isSpace = <bool>::sse_decode(deserializer);
         return crate::api::loom::RoomSummary {
             id: var_id,
             name: var_name,
@@ -1679,6 +1680,7 @@ impl SseDecode for crate::api::loom::RoomSummary {
             is_direct: var_isDirect,
             marked_unread: var_markedUnread,
             invite: var_invite,
+            is_space: var_isSpace,
         };
     }
 }
@@ -2069,6 +2071,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::loom::RoomSummary {
             self.is_direct.into_into_dart().into_dart(),
             self.marked_unread.into_into_dart().into_dart(),
             self.invite.into_into_dart().into_dart(),
+            self.is_space.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -2521,6 +2524,7 @@ impl SseEncode for crate::api::loom::RoomSummary {
         <bool>::sse_encode(self.is_direct, serializer);
         <bool>::sse_encode(self.marked_unread, serializer);
         <bool>::sse_encode(self.invite, serializer);
+        <bool>::sse_encode(self.is_space, serializer);
     }
 }
 

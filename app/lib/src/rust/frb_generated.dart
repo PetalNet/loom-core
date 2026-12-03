@@ -1387,8 +1387,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   RoomSummary dco_decode_room_summary(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 12)
-      throw Exception('unexpected arr length: expect 12 but see ${arr.length}');
+    if (arr.length != 13)
+      throw Exception('unexpected arr length: expect 13 but see ${arr.length}');
     return RoomSummary(
       id: dco_decode_String(arr[0]),
       name: dco_decode_String(arr[1]),
@@ -1402,6 +1402,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       isDirect: dco_decode_bool(arr[9]),
       markedUnread: dco_decode_bool(arr[10]),
       invite: dco_decode_bool(arr[11]),
+      isSpace: dco_decode_bool(arr[12]),
     );
   }
 
@@ -1934,6 +1935,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_isDirect = sse_decode_bool(deserializer);
     var var_markedUnread = sse_decode_bool(deserializer);
     var var_invite = sse_decode_bool(deserializer);
+    var var_isSpace = sse_decode_bool(deserializer);
     return RoomSummary(
       id: var_id,
       name: var_name,
@@ -1947,6 +1949,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       isDirect: var_isDirect,
       markedUnread: var_markedUnread,
       invite: var_invite,
+      isSpace: var_isSpace,
     );
   }
 
@@ -2521,6 +2524,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self.isDirect, serializer);
     sse_encode_bool(self.markedUnread, serializer);
     sse_encode_bool(self.invite, serializer);
+    sse_encode_bool(self.isSpace, serializer);
   }
 
   @protected
