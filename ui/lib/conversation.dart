@@ -1083,124 +1083,125 @@ class _ConversationState extends ConsumerState<Conversation> {
                                       face: face,
                                       shown: lastInRun,
                                       e: e,
-                                      child: Builder(
-                                        builder: (bubble) => _HoverActions(
-                                          own: own,
-                                          onReact: () => startReact(e),
-                                          onReply: () => startReply(e),
-                                          onMore: () => react(e, bubble),
-                                          child: GestureDetector(
-                                            onTap:
-                                                e.delivery == Delivery.failed &&
-                                                    e.rejected == null
-                                                ? () => unawaited(retry(e))
-                                                : () => setState(
-                                                    () => expanded = tapped
-                                                        ? null
-                                                        : key,
-                                                  ),
-                                            onLongPress: () => react(e, bubble),
-                                            onSecondaryTap: () =>
-                                                react(e, bubble),
-                                            child: Stack(
-                                              clipBehavior: Clip.none,
-                                              children: [
-                                                // Room above the corner for
-                                                // the tapbacks (#5): the tail's
-                                                // small dot meets the bubble.
-                                                Padding(
-                                                  padding: taps.isEmpty
-                                                      ? EdgeInsets.zero
-                                                      : EdgeInsets.only(
-                                                          top: 29,
-                                                          left: own ? 10 : 0,
-                                                          right: own ? 0 : 10,
-                                                        ),
-                                                  child: ClipRRect(
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          20,
-                                                        ),
-                                                    child: Container(
-                                                      constraints:
-                                                          BoxConstraints(
-                                                            maxWidth: math.min(
-                                                              480,
-                                                              MediaQuery.sizeOf(
-                                                                    c,
-                                                                  ).width *
-                                                                  .78,
-                                                            ),
+                                      child: SwipeToReply(
+                                        own: own,
+                                        onReply: () => startReply(e),
+                                        child: Builder(
+                                          builder: (bubble) => _HoverActions(
+                                            own: own,
+                                            onReact: () => startReact(e),
+                                            onReply: () => startReply(e),
+                                            onMore: () => react(e, bubble),
+                                            child: GestureDetector(
+                                              onTap:
+                                                  e.delivery ==
+                                                          Delivery.failed &&
+                                                      e.rejected == null
+                                                  ? () => unawaited(retry(e))
+                                                  : () => setState(
+                                                      () => expanded = tapped
+                                                          ? null
+                                                          : key,
+                                                    ),
+                                              onLongPress: () =>
+                                                  react(e, bubble),
+                                              onSecondaryTap: () =>
+                                                  react(e, bubble),
+                                              child: Stack(
+                                                clipBehavior: Clip.none,
+                                                children: [
+                                                  // Room above the corner for
+                                                  // the tapbacks (#5): the tail's
+                                                  // small dot meets the bubble.
+                                                  Padding(
+                                                    padding: taps.isEmpty
+                                                        ? EdgeInsets.zero
+                                                        : EdgeInsets.only(
+                                                            top: 29,
+                                                            left: own ? 10 : 0,
+                                                            right: own ? 0 : 10,
                                                           ),
-                                                      padding: _isTile(e)
-                                                          ? EdgeInsets.zero
-                                                          : const EdgeInsets.symmetric(
-                                                              horizontal: 13,
-                                                              vertical: 9,
-                                                            ),
-                                                      decoration: BoxDecoration(
-                                                        color:
-                                                            e.delivery ==
-                                                                    Delivery
-                                                                        .failed ||
-                                                                _isTile(e)
-                                                            ? null
-                                                            : own
-                                                            ? _sent(c)
-                                                            : _received(c),
-                                                        border:
-                                                            e.delivery ==
-                                                                Delivery.failed
-                                                            ? Border.all(
-                                                                color: Theme.of(
-                                                                  c,
-                                                                ).colorScheme.error,
-                                                                width: 1.5,
-                                                              )
-                                                            : null,
-                                                        borderRadius:
-                                                            BorderRadius.circular(
-                                                              20,
-                                                            ),
-                                                      ),
-                                                      child: _content(
-                                                        c,
-                                                        e,
-                                                        own,
-                                                        original == null
-                                                            ? null
-                                                            : () => unawaited(
-                                                                jumpToEvent(
-                                                                  list[original],
-                                                                  older:
-                                                                      original <
-                                                                      i,
-                                                                ),
+                                                    child: ClipRRect(
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                            20,
+                                                          ),
+                                                      child: Container(
+                                                        constraints:
+                                                            BoxConstraints(
+                                                              maxWidth: math.min(
+                                                                480,
+                                                                MediaQuery.sizeOf(
+                                                                      c,
+                                                                    ).width *
+                                                                    .78,
                                                               ),
+                                                            ),
+                                                        padding: _isTile(e)
+                                                            ? EdgeInsets.zero
+                                                            : const EdgeInsets.symmetric(
+                                                                horizontal: 13,
+                                                                vertical: 9,
+                                                              ),
+                                                        decoration: BoxDecoration(
+                                                          color:
+                                                              e.delivery ==
+                                                                      Delivery
+                                                                          .failed ||
+                                                                  _isTile(e)
+                                                              ? null
+                                                              : own
+                                                              ? _sent(c)
+                                                              : _received(c),
+                                                          border:
+                                                              e.delivery ==
+                                                                  Delivery
+                                                                      .failed
+                                                              ? Border.all(
+                                                                  color:
+                                                                      Theme.of(
+                                                                            c,
+                                                                          )
+                                                                          .colorScheme
+                                                                          .error,
+                                                                  width: 1.5,
+                                                                )
+                                                              : null,
+                                                          borderRadius:
+                                                              BorderRadius.circular(
+                                                                20,
+                                                              ),
+                                                        ),
+                                                        child: _content(
+                                                          c,
+                                                          e,
+                                                          own,
+                                                          original == null ? null : () => unawaited(jumpToEvent(list[original], older: original < i)),
+                                                        ),
                                                       ),
                                                     ),
                                                   ),
-                                                ),
-                                                if (taps.isNotEmpty)
-                                                  Positioned(
-                                                    top: 0,
-                                                    left: own ? 0 : null,
-                                                    right: own ? null : 0,
-                                                    child: Tapbacks(
-                                                      entries: taps,
-                                                      own: own,
-                                                      label: (k) =>
-                                                          _reactions[k] ?? k,
-                                                      onToggle: (k) =>
-                                                          unawaited(
-                                                            toggleTapback(
-                                                              e,
-                                                              k,
+                                                  if (taps.isNotEmpty)
+                                                    Positioned(
+                                                      top: 0,
+                                                      left: own ? 0 : null,
+                                                      right: own ? null : 0,
+                                                      child: Tapbacks(
+                                                        entries: taps,
+                                                        own: own,
+                                                        label: (k) =>
+                                                            _reactions[k] ?? k,
+                                                        onToggle: (k) =>
+                                                            unawaited(
+                                                              toggleTapback(
+                                                                e,
+                                                                k,
+                                                              ),
                                                             ),
-                                                          ),
+                                                      ),
                                                     ),
-                                                  ),
-                                              ],
+                                                ],
+                                              ),
                                             ),
                                           ),
                                         ),

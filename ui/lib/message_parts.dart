@@ -1,8 +1,9 @@
 // Pieces inside and under a conversation bubble: media, the quoted reply and
 // the delivery line from the locked message-states mock (msgstates2).
+import "dart:async";
 import "dart:math" as math;
-import "dart:typed_data";
 
+import "package:flutter/services.dart";
 import "package:flutter_hooks/flutter_hooks.dart";
 
 import "body_text.dart";
@@ -287,6 +288,97 @@ class ReplyQuoteView extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// Swipe to reply (swipe.png, selfreply.png): theirs slide right, yours
+/// left; a 44 dp outlined circle with the reply arrow fades in beside the
+/// bubble and fills with a haptic tick at the 56 dp threshold, where the
+/// swipe stops. Release past it replies; the bubble springs back.
+class SwipeToReply extends HookWidget {
+  const new({
+    required this.own,
+    required this.onReply,
+    required this.child,
+    super.key,
+  });
+  final bool own;
+  final VoidCallback onReply;
+  final Widget child;
+
+  static const threshold = 56.0;
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(DiagnosticsProperty<bool>("own", own))
+      ..add(ObjectFlagProperty<VoidCallback>.has("onReply", onReply));
+  }
+
+  @override
+  Widget build(BuildContext c) {
+    final back = useAnimationController(
+      duration: const Duration(milliseconds: 220),
+    );
+    final dx = useState<double>(0);
+    final from = useRef<double>(0);
+    useEffect(() {
+      void tick() => dx.value =
+          from.value *
+          (1 - Curves.easeOutBack.transform(back.value).clamp(0.0, 1.0));
+      back.addListener(tick);
+      return () => back.removeListener(tick);
+    }, [back]);
+    final sign = own ? -1.0 : 1.0;
+    final pulled = (dx.value * sign).clamp(0.0, threshold);
+    final armed = pulled >= threshold;
+    final s = Theme.of(c).colorScheme;
+    return GestureDetector(
+      onHorizontalDragStart: (_) => back.stop(),
+      onHorizontalDragUpdate: (d) {
+        final was = (dx.value * sign) >= threshold;
+        dx.value =
+            ((dx.value + d.delta.dx) * sign).clamp(0.0, threshold) * sign;
+        if (!was && (dx.value * sign) >= threshold) {
+          unawaited(HapticFeedback.selectionClick());
+        }
+      },
+      onHorizontalDragEnd: (_) {
+        if ((dx.value * sign) >= threshold) onReply();
+        from.value = dx.value;
+        back.forward(from: 0);
+      },
+      child: Stack(
+        clipBehavior: Clip.none,
+        alignment: own ? Alignment.centerRight : Alignment.centerLeft,
+        children: [
+          if (pulled > 4)
+            Positioned(
+              left: own ? null : pulled - threshold - 4,
+              right: own ? pulled - threshold - 4 : null,
+              child: Opacity(
+                opacity: (pulled / threshold).clamp(0.0, 1.0),
+                child: Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: armed ? s.secondaryContainer : null,
+                    border: Border.all(color: s.outlineVariant, width: 1.5),
+                  ),
+                  child: Icon(
+                    Icons.reply_rounded,
+                    size: 24,
+                    color: armed ? s.onSecondaryContainer : s.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ),
+          Transform.translate(offset: Offset(dx.value, 0), child: child),
+        ],
+      ),
+    );
+  }
 }
 
 /// The line under your message, per msgstates2: "Sending…" with a clock while
