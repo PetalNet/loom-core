@@ -6,6 +6,10 @@
 
 pub mod beeper;
 pub mod actions;
+pub mod bridged;
+
+pub use bridged::BridgeStatus;
+use bridged::{Bridged, delivery};
 
 use std::{
     collections::HashMap,
@@ -169,9 +173,22 @@ pub struct TimelineEntry {
     pub reactions: HashMap<String, u32>,
     /// Reaction keys this account sent, so the UI can show and toggle them.
     pub my_reactions: Vec<String>,
-    /// Send state of each of this account's reactions, by key: "sending",
-    /// "failed" (retry with `RetryReaction`, same transaction ID) or "sent".
+    /// Delivery of each of this account's reactions, by key; same values as
+    /// `delivery`.
     pub reaction_states: HashMap<String, String>,
+    /// The bridge's latest MSS for each of this account's reactions, by key.
+    pub reaction_bridge: HashMap<String, BridgeStatus>,
+    /// This account's events only: "sending", "sent" (homeserver has it),
+    /// "delivered" (bridge SUCCESS), "failed" (local failure or bridge
+    /// FAIL_RETRIABLE: `Retry` it) or "failed_permanent" (bridge
+    /// FAIL_PERMANENT: show `bridge_status`, no retry).
+    pub delivery: Option<String>,
+    /// The bridge's latest MSS for this event.
+    pub bridge_status: Option<BridgeStatus>,
+    /// The bridge's MSS for this account's newest edit of this event.
+    pub edit_status: Option<BridgeStatus>,
+    /// The bridge's MSS for this account's redaction of this event.
+    pub redaction_status: Option<BridgeStatus>,
     pub read_by: Vec<String>,
     /// Who has read up to this event (the SDK puts each reader's receipt on
     /// the newest visible event they read), with the receipt time.
@@ -199,6 +216,9 @@ pub struct LoomClient {
     timelines: Mutex<HashMap<OwnedRoomId, Arc<Timeline>>>,
     /// "Delete for me": event IDs hidden on this account's devices only.
     pub(crate) hidden: Arc<Mutex<std::collections::HashSet<String>>>,
+    /// Events whose bridge failure this process already re-sent, so a second
+    /// tap never sends a second copy.
+    pub(crate) resent: Mutex<std::collections::HashSet<String>>,
     tasks: Mutex<Vec<JoinHandle<()>>>,
 }
 
@@ -293,6 +313,7 @@ impl LoomClient {
             syncing: Default::default(),
             timelines: Mutex::new(HashMap::new()),
             hidden: Default::default(),
+            resent: Default::default(),
             tasks: Mutex::new(Vec::new()),
         }
     }
@@ -515,6 +536,7 @@ impl LoomClient {
         on_items: impl Fn(Vec<TimelineEntry>) + SendOutsideWasm + SyncOutsideWasm + 'static,
     ) -> Result<()> {
         let tl = self.timeline(room_id).await?;
+        let room = self.room(room_id)?;
         let (mut items, stream) = tl.subscribe().await;
         let mut fetched = std::collections::HashSet::new();
         let me = self.client.user_id().map(ToOwned::to_owned);
@@ -524,15 +546,37 @@ impl LoomClient {
         let visible = move |e: &TimelineEntry| {
             e.event_id.as_ref().is_none_or(|id| !hidden.lock().unwrap().contains(id))
         };
-        on_items(items.iter().filter_map(|i| entry(i, me.as_deref())).filter(&visible).collect());
+        // MSS events are not timeline items; the room's event cache has them
+        // and wakes this task when one arrives.
+        let bots = bridge_bots(&room).await;
+        let cache = self.client.event_cache().context("event cache")?.room(room.room_id()).await.sdk()?;
+        let (events, mut updates) = cache.0.subscribe().await.sdk()?;
+        let me_str = me.as_ref().map(|m| m.to_string()).unwrap_or_default();
+        let bridged = Bridged::new(&me_str, &bots, &events);
+        on_items(items.iter().filter_map(|i| entry(i, me.as_deref(), &bridged)).filter(&visible).collect());
         self.spawn(async move {
+            let _keep = cache.1;
             futures_util::pin_mut!(stream);
-            while let Some(diffs) = stream.next().await {
-                for d in diffs {
-                    d.apply(&mut items);
+            let mut cache_open = true;
+            loop {
+                tokio::select! {
+                    diffs = stream.next() => {
+                        let Some(diffs) = diffs else { break };
+                        for d in diffs {
+                            d.apply(&mut items);
+                        }
+                    }
+                    update = updates.recv(), if cache_open => {
+                        use tokio::sync::broadcast::error::RecvError;
+                        if matches!(update, Err(RecvError::Closed)) {
+                            cache_open = false;
+                        }
+                    }
                 }
                 fetch_replies(&tl, &items, &mut fetched);
-                on_items(items.iter().filter_map(|i| entry(i, me.as_deref())).filter(&visible).collect());
+                let events = cache.0.events().await.unwrap_or_default();
+                let bridged = Bridged::new(&me_str, &bots, &events);
+                on_items(items.iter().filter_map(|i| entry(i, me.as_deref(), &bridged)).filter(&visible).collect());
             }
         });
         Ok(())
@@ -767,18 +811,23 @@ fn send_label(s: &matrix_sdk_ui::timeline::EventSendState) -> String {
     .to_owned()
 }
 
-fn entry(item: &Arc<TimelineItem>, me: Option<&matrix_sdk::ruma::UserId>) -> Option<TimelineEntry> {
+fn entry(item: &Arc<TimelineItem>, me: Option<&matrix_sdk::ruma::UserId>, bridged: &Bridged) -> Option<TimelineEntry> {
     let ev = item.as_event()?;
     let (kind, body) = content_text(ev.content());
     let send_state = ev.send_state().map(send_label);
-    let reaction_states = ev
-        .reactions()
-        .iter()
-        .filter_map(|(k, by)| {
-            let info = by.get(me?)?;
-            Some((k.clone(), info.send_state.as_ref().map_or_else(|| "sent".to_owned(), send_label)))
-        })
-        .collect();
+    let event_id = ev.event_id().map(ToString::to_string).unwrap_or_default();
+    let mut reaction_states = HashMap::new();
+    let mut reaction_bridge = HashMap::new();
+    for (k, by) in ev.reactions().iter() {
+        let Some(info) = me.and_then(|me| by.get(me)) else { continue };
+        let bridge = bridged.reaction(&event_id, k);
+        let local = info.send_state.as_ref().map(send_label);
+        reaction_states.insert(k.clone(), delivery(local.as_deref(), bridge));
+        if let Some(b) = bridge {
+            reaction_bridge.insert(k.clone(), b.clone());
+        }
+    }
+    let bridge_status = bridged.event(&event_id).cloned();
     let reply = ev.content().in_reply_to().map(|r| {
         let (sender, sender_name, body) = match &r.event {
             TimelineDetails::Ready(e) => (
@@ -804,13 +853,18 @@ fn entry(item: &Arc<TimelineItem>, me: Option<&matrix_sdk::ruma::UserId>) -> Opt
         ts: ev.timestamp().0.into(),
         is_own: ev.is_own(),
         kind,
-        send_state,
         event_id: ev.event_id().map(ToString::to_string),
         reply_to: reply.as_ref().map(|r| r.event_id.clone()),
         edited: ev.content().as_message().is_some_and(|m| m.is_edited()),
         reactions: ev.reactions().iter().map(|(k, senders)| (k.clone(), senders.len() as u32)).collect(),
         my_reactions,
         reaction_states,
+        reaction_bridge,
+        delivery: ev.is_own().then(|| delivery(send_state.as_deref(), bridge_status.as_ref())),
+        send_state,
+        edit_status: bridged.edit(&event_id).cloned(),
+        redaction_status: bridged.redaction(&event_id).cloned(),
+        bridge_status,
         read_by: ev.read_receipts().keys().map(ToString::to_string).collect(),
         read_receipts: ev
             .read_receipts()
@@ -836,6 +890,19 @@ async fn raw_state(room: &matrix_sdk::Room, kind: &str) -> Vec<serde_json::Value
             R::Stripped(raw) => raw.deserialize_as::<serde_json::Value>().ok(),
         })
         .collect()
+}
+
+/// The bridge bots allowed to report delivery status in this room.
+pub(crate) async fn bridge_bots(room: &matrix_sdk::Room) -> std::collections::HashSet<String> {
+    let mut bots = std::collections::HashSet::new();
+    for kind in ["m.bridge", "uk.half-shot.bridge"] {
+        for e in raw_state(room, kind).await {
+            if let Some(b) = e["content"]["bridgebot"].as_str() {
+                bots.insert(b.to_owned());
+            }
+        }
+    }
+    bots
 }
 
 /// Bridge metadata from room state: the network (`m.bridge` protocol ID),

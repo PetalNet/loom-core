@@ -1154,6 +1154,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Map<String, BridgeStatus> dco_decode_Map_String_bridge_status_None(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return Map.fromEntries(
+      dco_decode_list_record_string_bridge_status(raw)
+          .map((e) => MapEntry(e.$1, e.$2)),
+    );
+  }
+
+  @protected
   Map<String, int> dco_decode_Map_String_u_32_None(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return Map.fromEntries(
@@ -1215,6 +1226,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  BridgeStatus dco_decode_box_autoadd_bridge_status(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_bridge_status(raw);
+  }
+
+  @protected
   MediaInfo dco_decode_box_autoadd_media_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_media_info(raw);
@@ -1242,6 +1259,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BigInt dco_decode_box_autoadd_u_64(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_u_64(raw);
+  }
+
+  @protected
+  BridgeStatus dco_decode_bridge_status(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return BridgeStatus(
+      status: dco_decode_String(arr[0]),
+      reason: dco_decode_opt_String(arr[1]),
+      message: dco_decode_opt_String(arr[2]),
+    );
   }
 
   @protected
@@ -1293,6 +1323,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   List<ReadReceipt> dco_decode_list_read_receipt(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_read_receipt).toList();
+  }
+
+  @protected
+  List<(String, BridgeStatus)> dco_decode_list_record_string_bridge_status(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>)
+        .map(dco_decode_record_string_bridge_status)
+        .toList();
   }
 
   @protected
@@ -1357,6 +1397,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  BridgeStatus? dco_decode_opt_box_autoadd_bridge_status(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_bridge_status(raw);
+  }
+
+  @protected
   MediaInfo? dco_decode_opt_box_autoadd_media_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_media_info(raw);
@@ -1418,6 +1464,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       userId: dco_decode_String(arr[0]),
       ts: dco_decode_opt_box_autoadd_u_64(arr[1]),
     );
+  }
+
+  @protected
+  (String, BridgeStatus) dco_decode_record_string_bridge_status(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2) {
+      throw Exception('Expected 2 elements, got ${arr.length}');
+    }
+    return (dco_decode_String(arr[0]), dco_decode_bridge_status(arr[1]));
   }
 
   @protected
@@ -1510,8 +1566,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TimelineEntry dco_decode_timeline_entry(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 19)
-      throw Exception('unexpected arr length: expect 19 but see ${arr.length}');
+    if (arr.length != 24)
+      throw Exception('unexpected arr length: expect 24 but see ${arr.length}');
     return TimelineEntry(
       id: dco_decode_String(arr[0]),
       sender: dco_decode_String(arr[1]),
@@ -1527,11 +1583,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       reactions: dco_decode_Map_String_u_32_None(arr[11]),
       myReactions: dco_decode_list_String(arr[12]),
       reactionStates: dco_decode_Map_String_String_None(arr[13]),
-      readBy: dco_decode_list_String(arr[14]),
-      readReceipts: dco_decode_list_read_receipt(arr[15]),
-      media: dco_decode_opt_box_autoadd_media_info(arr[16]),
-      reply: dco_decode_opt_box_autoadd_reply_quote(arr[17]),
-      threadRoot: dco_decode_opt_String(arr[18]),
+      reactionBridge: dco_decode_Map_String_bridge_status_None(arr[14]),
+      delivery: dco_decode_opt_String(arr[15]),
+      bridgeStatus: dco_decode_opt_box_autoadd_bridge_status(arr[16]),
+      editStatus: dco_decode_opt_box_autoadd_bridge_status(arr[17]),
+      redactionStatus: dco_decode_opt_box_autoadd_bridge_status(arr[18]),
+      readBy: dco_decode_list_String(arr[19]),
+      readReceipts: dco_decode_list_read_receipt(arr[20]),
+      media: dco_decode_opt_box_autoadd_media_info(arr[21]),
+      reply: dco_decode_opt_box_autoadd_reply_quote(arr[22]),
+      threadRoot: dco_decode_opt_String(arr[23]),
     );
   }
 
@@ -1630,6 +1691,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Map<String, BridgeStatus> sse_decode_Map_String_bridge_status_None(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_list_record_string_bridge_status(deserializer);
+    return Map.fromEntries(inner.map((e) => MapEntry(e.$1, e.$2)));
+  }
+
+  @protected
   Map<String, int> sse_decode_Map_String_u_32_None(
     SseDeserializer deserializer,
   ) {
@@ -1698,6 +1768,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  BridgeStatus sse_decode_box_autoadd_bridge_status(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_bridge_status(deserializer));
+  }
+
+  @protected
   MediaInfo sse_decode_box_autoadd_media_info(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_media_info(deserializer));
@@ -1727,6 +1805,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BigInt sse_decode_box_autoadd_u_64(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_u_64(deserializer));
+  }
+
+  @protected
+  BridgeStatus sse_decode_bridge_status(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_status = sse_decode_String(deserializer);
+    var var_reason = sse_decode_opt_String(deserializer);
+    var var_message = sse_decode_opt_String(deserializer);
+    return BridgeStatus(
+      status: var_status,
+      reason: var_reason,
+      message: var_message,
+    );
   }
 
   @protected
@@ -1793,6 +1884,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <ReadReceipt>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_read_receipt(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<(String, BridgeStatus)> sse_decode_list_record_string_bridge_status(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <(String, BridgeStatus)>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_record_string_bridge_status(deserializer));
     }
     return ans_;
   }
@@ -1902,6 +2007,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  BridgeStatus? sse_decode_opt_box_autoadd_bridge_status(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_bridge_status(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   MediaInfo? sse_decode_opt_box_autoadd_media_info(
     SseDeserializer deserializer,
   ) {
@@ -1996,6 +2114,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_userId = sse_decode_String(deserializer);
     var var_ts = sse_decode_opt_box_autoadd_u_64(deserializer);
     return ReadReceipt(userId: var_userId, ts: var_ts);
+  }
+
+  @protected
+  (String, BridgeStatus) sse_decode_record_string_bridge_status(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_field0 = sse_decode_String(deserializer);
+    var var_field1 = sse_decode_bridge_status(deserializer);
+    return (var_field0, var_field1);
   }
 
   @protected
@@ -2118,6 +2246,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_reactions = sse_decode_Map_String_u_32_None(deserializer);
     var var_myReactions = sse_decode_list_String(deserializer);
     var var_reactionStates = sse_decode_Map_String_String_None(deserializer);
+    var var_reactionBridge = sse_decode_Map_String_bridge_status_None(
+      deserializer,
+    );
+    var var_delivery = sse_decode_opt_String(deserializer);
+    var var_bridgeStatus = sse_decode_opt_box_autoadd_bridge_status(
+      deserializer,
+    );
+    var var_editStatus = sse_decode_opt_box_autoadd_bridge_status(deserializer);
+    var var_redactionStatus = sse_decode_opt_box_autoadd_bridge_status(
+      deserializer,
+    );
     var var_readBy = sse_decode_list_String(deserializer);
     var var_readReceipts = sse_decode_list_read_receipt(deserializer);
     var var_media = sse_decode_opt_box_autoadd_media_info(deserializer);
@@ -2138,6 +2277,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       reactions: var_reactions,
       myReactions: var_myReactions,
       reactionStates: var_reactionStates,
+      reactionBridge: var_reactionBridge,
+      delivery: var_delivery,
+      bridgeStatus: var_bridgeStatus,
+      editStatus: var_editStatus,
+      redactionStatus: var_redactionStatus,
       readBy: var_readBy,
       readReceipts: var_readReceipts,
       media: var_media,
@@ -2248,6 +2392,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_Map_String_bridge_status_None(
+    Map<String, BridgeStatus> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_record_string_bridge_status(
+      self.entries.map((e) => (e.key, e.value)).toList(),
+      serializer,
+    );
+  }
+
+  @protected
   void sse_encode_Map_String_u_32_None(
     Map<String, int> self,
     SseSerializer serializer,
@@ -2349,6 +2505,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_bridge_status(
+    BridgeStatus self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bridge_status(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_media_info(
     MediaInfo self,
     SseSerializer serializer,
@@ -2385,6 +2550,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_box_autoadd_u_64(BigInt self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_u_64(self, serializer);
+  }
+
+  @protected
+  void sse_encode_bridge_status(BridgeStatus self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.status, serializer);
+    sse_encode_opt_String(self.reason, serializer);
+    sse_encode_opt_String(self.message, serializer);
   }
 
   @protected
@@ -2453,6 +2626,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_read_receipt(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_record_string_bridge_status(
+    List<(String, BridgeStatus)> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_record_string_bridge_status(item, serializer);
     }
   }
 
@@ -2545,6 +2730,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_bridge_status(
+    BridgeStatus? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_bridge_status(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_media_info(
     MediaInfo? self,
     SseSerializer serializer,
@@ -2632,6 +2830,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.userId, serializer);
     sse_encode_opt_box_autoadd_u_64(self.ts, serializer);
+  }
+
+  @protected
+  void sse_encode_record_string_bridge_status(
+    (String, BridgeStatus) self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.$1, serializer);
+    sse_encode_bridge_status(self.$2, serializer);
   }
 
   @protected
@@ -2734,6 +2942,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_Map_String_u_32_None(self.reactions, serializer);
     sse_encode_list_String(self.myReactions, serializer);
     sse_encode_Map_String_String_None(self.reactionStates, serializer);
+    sse_encode_Map_String_bridge_status_None(self.reactionBridge, serializer);
+    sse_encode_opt_String(self.delivery, serializer);
+    sse_encode_opt_box_autoadd_bridge_status(self.bridgeStatus, serializer);
+    sse_encode_opt_box_autoadd_bridge_status(self.editStatus, serializer);
+    sse_encode_opt_box_autoadd_bridge_status(self.redactionStatus, serializer);
     sse_encode_list_String(self.readBy, serializer);
     sse_encode_list_read_receipt(self.readReceipts, serializer);
     sse_encode_opt_box_autoadd_media_info(self.media, serializer);

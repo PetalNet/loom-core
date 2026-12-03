@@ -89,6 +89,12 @@ async fn run() -> Result<()> {
                             i.reply.as_ref().map(|r| (&r.sender_name, &r.body)),
                             i.media.as_ref().map(|m| (&m.filename, &m.mimetype, m.width, m.height)),
                         );
+                        if i.delivery.is_some() || i.bridge_status.is_some() || i.redaction_status.is_some() {
+                            println!(
+                                "      delivery={:?} bridge={:?} reactions={:?} reaction_bridge={:?} edit={:?} redaction={:?}",
+                                i.delivery, i.bridge_status, i.reaction_states, i.reaction_bridge, i.edit_status, i.redaction_status
+                            );
+                        }
                     }
                 })
                 .await?;
@@ -108,6 +114,38 @@ async fn run() -> Result<()> {
                         loom_core::actions::PushResult::Redacted => "redacted".into(),
                         loom_core::actions::PushResult::NotFound => "not found".into(),
                     }));
+                }
+                // Acts on this account's newest message containing --target.
+                if let Some(target) = flag("--target") {
+                    use loom_core::actions::ItemAction as A;
+                    tokio::time::sleep(Duration::from_secs(3)).await;
+                    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+                    c.subscribe_timeline(&room, move |items| { let _ = tx.send(items); }).await?;
+                    let items = rx.recv().await.unwrap_or_default();
+                    let item = items.iter().rev().find(|i| i.is_own && i.body.contains(&target)).ok_or_else(|| anyhow::anyhow!("no own message with {target}"))?;
+                    println!("[target] {} {:?}", item.id, item.event_id);
+                    let id = item.id.clone();
+                    for (name, action) in [
+                        ("react", flag("--react").map(A::React)),
+                        ("edit", flag("--edit").map(A::Edit)),
+                    ] {
+                        if let Some(a) = action {
+                            println!("[{name}] {:?}", c.item_action(&room, &id, a).await);
+                            tokio::time::sleep(Duration::from_secs(4)).await;
+                        }
+                    }
+                    if let Some(key) = flag("--retry-reaction") {
+                        println!("[retry-reaction] {:?}", c.item_action(&room, &id, A::RetryReaction(key.clone())).await);
+                        println!("[retry-reaction again] {:?}", c.item_action(&room, &id, A::RetryReaction(key)).await.map_err(|e| e.to_string()));
+                        tokio::time::sleep(Duration::from_secs(6)).await;
+                    }
+                    if let Some(key) = flag("--unreact") {
+                        println!("[unreact] {:?}", c.item_action(&room, &id, A::React(key)).await);
+                        tokio::time::sleep(Duration::from_secs(4)).await;
+                    }
+                    if args.iter().any(|a| a == "--redact") {
+                        println!("[redact] {:?}", c.item_action(&room, &id, A::Redact { reason: None }).await);
+                    }
                 }
                 if args.iter().any(|a| a == "--actions") {
                     use loom_core::actions::ItemAction as A;

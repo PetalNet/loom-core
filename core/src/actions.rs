@@ -89,16 +89,91 @@ impl LoomClient {
                     remote()?,
                 )
                 .await.sdk()?),
-            ItemAction::Retry => Ok(tl.retry_send(&id, SendTarget::Event).await.sdk()?),
-            ItemAction::RetryReaction(key) => Ok(tl.retry_send(&id, SendTarget::Reaction { key }).await.sdk()?),
-            ItemAction::RetryEdit => Ok(tl.retry_send(&id, SendTarget::Edit).await.sdk()?),
-            ItemAction::RetryRedaction => Ok(tl.retry_send(&id, SendTarget::Redaction).await.sdk()?),
+            // A local send failure re-sends the queued request with its
+            // transaction ID. Otherwise the homeserver has the event and the
+            // bridge reported FAIL_RETRIABLE, so it goes out again as a new
+            // event, once per failed event.
+            ItemAction::Retry => {
+                if tl.retry_send(&id, SendTarget::Event).await.sdk()? {
+                    return Ok(true);
+                }
+                let target = remote()?;
+                let msg = event.content().as_message().context("only messages can be re-sent")?.clone();
+                self.bridge_retry(room_id, target.as_str(), |b| b.event(target.as_str())).await?;
+                tl.send(matrix_sdk::ruma::events::room::message::RoomMessageEventContent::new(msg.msgtype().clone()).into())
+                    .await
+                    .sdk()?;
+                self.hide_event(target.to_string()).await?;
+                Ok(true)
+            }
+            ItemAction::RetryReaction(key) => {
+                if tl.retry_send(&id, SendTarget::Reaction { key: key.clone() }).await.sdk()? {
+                    return Ok(true);
+                }
+                let target = remote()?;
+                let b = self.bridged(room_id).await?;
+                let reaction = b.reaction_event(target.as_str(), &key).context("no reaction of ours")?.to_owned();
+                self.bridge_retry(room_id, &reaction, |b| b.reaction(target.as_str(), &key)).await?;
+                // Toggle off (redacts the failed reaction), then on again.
+                tl.toggle_reaction(&id, &key).await.sdk()?;
+                tl.toggle_reaction(&id, &key).await.sdk()?;
+                Ok(true)
+            }
+            ItemAction::RetryEdit => {
+                if tl.retry_send(&id, SendTarget::Edit).await.sdk()? {
+                    return Ok(true);
+                }
+                let target = remote()?;
+                let b = self.bridged(room_id).await?;
+                let edit = b.edit_event(target.as_str()).context("no edit of ours")?.to_owned();
+                self.bridge_retry(room_id, &edit, |b| b.edit(target.as_str())).await?;
+                let msg = event.content().as_message().context("not a message")?;
+                tl.edit(&id, EditedContent::RoomMessage(Message::new(msg.msgtype().clone()))).await.sdk()?;
+                Ok(true)
+            }
+            ItemAction::RetryRedaction => {
+                if tl.retry_send(&id, SendTarget::Redaction).await.sdk()? {
+                    return Ok(true);
+                }
+                let target = remote()?;
+                let b = self.bridged(room_id).await?;
+                let redaction = b.redaction_event(target.as_str()).context("no redaction of ours")?.to_owned();
+                self.bridge_retry(room_id, &redaction, |b| b.redaction(target.as_str())).await?;
+                self.room(room_id)?.redact(&target, None, None).await.sdk()?;
+                Ok(true)
+            }
             ItemAction::Cancel => Ok(tl.abort_send(&id, SendTarget::Event).await.sdk()?),
             ItemAction::Redact { reason } => {
                 tl.redact(&id, reason.as_deref()).await.sdk()?;
                 Ok(true)
             }
         }
+    }
+
+    /// What the room's bridge said about this account's events.
+    pub(crate) async fn bridged(&self, room_id: &str) -> Result<crate::bridged::Bridged> {
+        let room = self.room(room_id)?;
+        let bots = crate::bridge_bots(&room).await;
+        let (cache, _drop) = self.client().event_cache().context("event cache")?.room(room.room_id()).await.sdk()?;
+        let events = cache.events().await.sdk()?;
+        Ok(crate::bridged::Bridged::new(&self.user_id(), &bots, &events))
+    }
+
+    /// Allows one re-send per failed event, and only for FAIL_RETRIABLE.
+    async fn bridge_retry(
+        &self,
+        room_id: &str,
+        failed_event: &str,
+        status: impl Fn(&crate::bridged::Bridged) -> Option<&crate::BridgeStatus>,
+    ) -> Result<()> {
+        let b = self.bridged(room_id).await?;
+        match status(&b).map(|s| s.status.as_str()) {
+            Some("FAIL_RETRIABLE") => {}
+            Some("FAIL_PERMANENT") => anyhow::bail!("the bridge rejected this permanently"),
+            _ => anyhow::bail!("nothing to retry"),
+        }
+        anyhow::ensure!(self.resent.lock().unwrap().insert(failed_event.to_owned()), "already re-sent");
+        Ok(())
     }
 
     /// Sends a read receipt for the room's newest event and clears the
@@ -168,7 +243,6 @@ impl LoomClient {
 
     /// Hides another person's message on this account only (no redaction).
     pub async fn hide_for_me(&self, room_id: &str, item_id: &str) -> Result<()> {
-        use matrix_sdk::ruma::{events::GlobalAccountDataEventType as T, serde::Raw};
         let tl = self.timeline(room_id).await?;
         let items = tl.items().await;
         let id = items
@@ -177,6 +251,12 @@ impl LoomClient {
             .and_then(|i| i.as_event())
             .and_then(|e| e.event_id().map(ToString::to_string))
             .context("item has no remote event ID")?;
+        self.hide_event(id).await
+    }
+
+    /// Adds an event ID to the account's "Delete for me" list.
+    pub(crate) async fn hide_event(&self, id: String) -> Result<()> {
+        use matrix_sdk::ruma::{events::GlobalAccountDataEventType as T, serde::Raw};
         self.load_hidden().await;
         let all: Vec<String> = {
             let mut h = self.hidden.lock().unwrap();

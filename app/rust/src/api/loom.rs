@@ -40,6 +40,18 @@ pub struct MediaInfo {
     pub caption: Option<String>,
 }
 
+/// A bridge's latest com.beeper.message_send_status for one event.
+pub struct BridgeStatus {
+    /// SUCCESS, PENDING, FAIL_RETRIABLE or FAIL_PERMANENT.
+    pub status: String,
+    pub reason: Option<String>,
+    pub message: Option<String>,
+}
+
+fn bridge(b: loom_core::BridgeStatus) -> BridgeStatus {
+    BridgeStatus { status: b.status, reason: b.reason, message: b.message }
+}
+
 pub struct ReadReceipt {
     pub user_id: String,
     pub ts: Option<u64>,
@@ -67,8 +79,15 @@ pub struct TimelineEntry {
     pub edited: bool,
     pub reactions: std::collections::HashMap<String, u32>,
     pub my_reactions: Vec<String>,
-    /// This account's reactions by key: "sending", "failed" or "sent".
+    /// This account's reactions by key; same values as `delivery`.
     pub reaction_states: std::collections::HashMap<String, String>,
+    pub reaction_bridge: std::collections::HashMap<String, BridgeStatus>,
+    /// Own events: "sending", "sent", "delivered" (bridge SUCCESS), "failed"
+    /// (retry) or "failed_permanent" (show `bridge_status`, no retry).
+    pub delivery: Option<String>,
+    pub bridge_status: Option<BridgeStatus>,
+    pub edit_status: Option<BridgeStatus>,
+    pub redaction_status: Option<BridgeStatus>,
     pub read_by: Vec<String>,
     /// Each reader whose receipt sits on this event, with the receipt time.
     pub read_receipts: Vec<ReadReceipt>,
@@ -257,6 +276,11 @@ impl LoomSession {
                             reactions: i.reactions,
                             my_reactions: i.my_reactions,
                             reaction_states: i.reaction_states,
+                            reaction_bridge: i.reaction_bridge.into_iter().map(|(k, b)| (k, bridge(b))).collect(),
+                            delivery: i.delivery,
+                            bridge_status: i.bridge_status.map(bridge),
+                            edit_status: i.edit_status.map(bridge),
+                            redaction_status: i.redaction_status.map(bridge),
                             read_by: i.read_by,
                             read_receipts: i
                                 .read_receipts

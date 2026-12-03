@@ -203,7 +203,15 @@ class DeliveryLine extends StatelessWidget {
         return _row([
           Icon(Symbols.error_rounded, size: 14, color: scheme.error, fill: 1),
           const SizedBox(width: 4),
-          Text("Tap to retry", style: small.copyWith(color: scheme.error)),
+          Flexible(
+            child: Text(
+              // A permanent bridge rejection has nothing to retry.
+              event.rejected ?? "Tap to retry",
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: small.copyWith(color: scheme.error),
+            ),
+          ),
         ]);
       case Delivery.received ||
           Delivery.sent ||

@@ -346,6 +346,8 @@ Event _eventFrom(Map<String, Object?> m) => (
   media: null,
   reply: null,
   readers: const <ReadReceipt>[],
+  rejected: null,
+  myReactions: const <String, String>{},
 );
 
 @riverpod

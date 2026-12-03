@@ -650,7 +650,9 @@ class _ConversationState extends ConsumerState<Conversation> {
                                 top: reaction != null ? 12 : 0,
                               ),
                               child: GestureDetector(
-                                onTap: e.delivery == Delivery.failed
+                                onTap:
+                                    e.delivery == Delivery.failed &&
+                                        e.rejected == null
                                     ? () => unawaited(retry(e))
                                     : () => setState(
                                         () => expanded = tapped ? null : key,
