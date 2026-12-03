@@ -126,10 +126,10 @@ return notFound(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String room,  String sender,  String? body)?  message,TResult Function()?  filtered,TResult Function()?  redacted,TResult Function()?  notFound,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String room,  String sender,  String? body,  bool isDirect)?  message,TResult Function()?  filtered,TResult Function()?  redacted,TResult Function()?  notFound,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case PushPreview_Message() when message != null:
-return message(_that.room,_that.sender,_that.body);case PushPreview_Filtered() when filtered != null:
+return message(_that.room,_that.sender,_that.body,_that.isDirect);case PushPreview_Filtered() when filtered != null:
 return filtered();case PushPreview_Redacted() when redacted != null:
 return redacted();case PushPreview_NotFound() when notFound != null:
 return notFound();case _:
@@ -150,10 +150,10 @@ return notFound();case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String room,  String sender,  String? body)  message,required TResult Function()  filtered,required TResult Function()  redacted,required TResult Function()  notFound,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String room,  String sender,  String? body,  bool isDirect)  message,required TResult Function()  filtered,required TResult Function()  redacted,required TResult Function()  notFound,}) {final _that = this;
 switch (_that) {
 case PushPreview_Message():
-return message(_that.room,_that.sender,_that.body);case PushPreview_Filtered():
+return message(_that.room,_that.sender,_that.body,_that.isDirect);case PushPreview_Filtered():
 return filtered();case PushPreview_Redacted():
 return redacted();case PushPreview_NotFound():
 return notFound();}
@@ -170,10 +170,10 @@ return notFound();}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String room,  String sender,  String? body)?  message,TResult? Function()?  filtered,TResult? Function()?  redacted,TResult? Function()?  notFound,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String room,  String sender,  String? body,  bool isDirect)?  message,TResult? Function()?  filtered,TResult? Function()?  redacted,TResult? Function()?  notFound,}) {final _that = this;
 switch (_that) {
 case PushPreview_Message() when message != null:
-return message(_that.room,_that.sender,_that.body);case PushPreview_Filtered() when filtered != null:
+return message(_that.room,_that.sender,_that.body,_that.isDirect);case PushPreview_Filtered() when filtered != null:
 return filtered();case PushPreview_Redacted() when redacted != null:
 return redacted();case PushPreview_NotFound() when notFound != null:
 return notFound();case _:
@@ -188,12 +188,13 @@ return notFound();case _:
 
 
 class PushPreview_Message extends PushPreview {
-  const PushPreview_Message({required this.room, required this.sender, this.body}): super._();
+  const PushPreview_Message({required this.room, required this.sender, this.body, required this.isDirect}): super._();
   
 
  final  String room;
  final  String sender;
  final  String? body;
+ final  bool isDirect;
 
 /// Create a copy of PushPreview
 /// with the given fields replaced by the non-null parameter values.
@@ -205,18 +206,18 @@ $PushPreview_MessageCopyWith<PushPreview_Message> get copyWith => _$PushPreview_
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is PushPreview_Message&&(identical(other.room, room) || other.room == room)&&(identical(other.sender, sender) || other.sender == sender)&&(identical(other.body, body) || other.body == body));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is PushPreview_Message&&(identical(other.room, room) || other.room == room)&&(identical(other.sender, sender) || other.sender == sender)&&(identical(other.body, body) || other.body == body)&&(identical(other.isDirect, isDirect) || other.isDirect == isDirect));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,room,sender,body);
+    return Object.hash(runtimeType,room,sender,body,isDirect);
 }
 
 @override
 String toString() {
-    return 'PushPreview.message(room: $room, sender: $sender, body: $body)';
+    return 'PushPreview.message(room: $room, sender: $sender, body: $body, isDirect: $isDirect)';
 }
 
 
@@ -227,7 +228,7 @@ abstract mixin class $PushPreview_MessageCopyWith<$Res> implements $PushPreviewC
   factory $PushPreview_MessageCopyWith(PushPreview_Message value, $Res Function(PushPreview_Message) _then) = _$PushPreview_MessageCopyWithImpl;
 @useResult
 $Res call({
- String room, String sender, String? body
+ String room, String sender, String? body, bool isDirect
 });
 
 
@@ -244,12 +245,13 @@ class _$PushPreview_MessageCopyWithImpl<$Res>
 
 /// Create a copy of PushPreview
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') $Res call({Object? room = null,Object? sender = null,Object? body = freezed,}) {
+@pragma('vm:prefer-inline') $Res call({Object? room = null,Object? sender = null,Object? body = freezed,Object? isDirect = null,}) {
   return _then(PushPreview_Message(
 room: null == room ? _self.room : room // ignore: cast_nullable_to_non_nullable
 as String,sender: null == sender ? _self.sender : sender // ignore: cast_nullable_to_non_nullable
 as String,body: freezed == body ? _self.body : body // ignore: cast_nullable_to_non_nullable
-as String?,
+as String?,isDirect: null == isDirect ? _self.isDirect : isDirect // ignore: cast_nullable_to_non_nullable
+as bool,
   ));
 }
 
@@ -396,7 +398,7 @@ extension TimelineActionPatterns on TimelineAction {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( TimelineAction_Edit value)?  edit,TResult Function( TimelineAction_Reply value)?  reply,TResult Function( TimelineAction_Reaction value)?  reaction,TResult Function( TimelineAction_Read value)?  read,TResult Function( TimelineAction_Retry value)?  retry,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( TimelineAction_Edit value)?  edit,TResult Function( TimelineAction_Reply value)?  reply,TResult Function( TimelineAction_Reaction value)?  reaction,TResult Function( TimelineAction_Read value)?  read,TResult Function( TimelineAction_Retry value)?  retry,TResult Function( TimelineAction_Cancel value)?  cancel,TResult Function( TimelineAction_Redact value)?  redact,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case TimelineAction_Edit() when edit != null:
@@ -404,7 +406,9 @@ return edit(_that);case TimelineAction_Reply() when reply != null:
 return reply(_that);case TimelineAction_Reaction() when reaction != null:
 return reaction(_that);case TimelineAction_Read() when read != null:
 return read(_that);case TimelineAction_Retry() when retry != null:
-return retry(_that);case _:
+return retry(_that);case TimelineAction_Cancel() when cancel != null:
+return cancel(_that);case TimelineAction_Redact() when redact != null:
+return redact(_that);case _:
   return orElse();
 
 }
@@ -422,7 +426,7 @@ return retry(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( TimelineAction_Edit value)  edit,required TResult Function( TimelineAction_Reply value)  reply,required TResult Function( TimelineAction_Reaction value)  reaction,required TResult Function( TimelineAction_Read value)  read,required TResult Function( TimelineAction_Retry value)  retry,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( TimelineAction_Edit value)  edit,required TResult Function( TimelineAction_Reply value)  reply,required TResult Function( TimelineAction_Reaction value)  reaction,required TResult Function( TimelineAction_Read value)  read,required TResult Function( TimelineAction_Retry value)  retry,required TResult Function( TimelineAction_Cancel value)  cancel,required TResult Function( TimelineAction_Redact value)  redact,}){
 final _that = this;
 switch (_that) {
 case TimelineAction_Edit():
@@ -430,7 +434,9 @@ return edit(_that);case TimelineAction_Reply():
 return reply(_that);case TimelineAction_Reaction():
 return reaction(_that);case TimelineAction_Read():
 return read(_that);case TimelineAction_Retry():
-return retry(_that);}
+return retry(_that);case TimelineAction_Cancel():
+return cancel(_that);case TimelineAction_Redact():
+return redact(_that);}
 }
 /// A variant of `map` that fallback to returning `null`.
 ///
@@ -444,7 +450,7 @@ return retry(_that);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( TimelineAction_Edit value)?  edit,TResult? Function( TimelineAction_Reply value)?  reply,TResult? Function( TimelineAction_Reaction value)?  reaction,TResult? Function( TimelineAction_Read value)?  read,TResult? Function( TimelineAction_Retry value)?  retry,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( TimelineAction_Edit value)?  edit,TResult? Function( TimelineAction_Reply value)?  reply,TResult? Function( TimelineAction_Reaction value)?  reaction,TResult? Function( TimelineAction_Read value)?  read,TResult? Function( TimelineAction_Retry value)?  retry,TResult? Function( TimelineAction_Cancel value)?  cancel,TResult? Function( TimelineAction_Redact value)?  redact,}){
 final _that = this;
 switch (_that) {
 case TimelineAction_Edit() when edit != null:
@@ -452,7 +458,9 @@ return edit(_that);case TimelineAction_Reply() when reply != null:
 return reply(_that);case TimelineAction_Reaction() when reaction != null:
 return reaction(_that);case TimelineAction_Read() when read != null:
 return read(_that);case TimelineAction_Retry() when retry != null:
-return retry(_that);case _:
+return retry(_that);case TimelineAction_Cancel() when cancel != null:
+return cancel(_that);case TimelineAction_Redact() when redact != null:
+return redact(_that);case _:
   return null;
 
 }
@@ -469,14 +477,16 @@ return retry(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String body)?  edit,TResult Function( String body)?  reply,TResult Function( String key)?  reaction,TResult Function( bool private)?  read,TResult Function()?  retry,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String body)?  edit,TResult Function( String body)?  reply,TResult Function( String key)?  reaction,TResult Function( bool private)?  read,TResult Function()?  retry,TResult Function()?  cancel,TResult Function( String? reason)?  redact,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case TimelineAction_Edit() when edit != null:
 return edit(_that.body);case TimelineAction_Reply() when reply != null:
 return reply(_that.body);case TimelineAction_Reaction() when reaction != null:
 return reaction(_that.key);case TimelineAction_Read() when read != null:
 return read(_that.private);case TimelineAction_Retry() when retry != null:
-return retry();case _:
+return retry();case TimelineAction_Cancel() when cancel != null:
+return cancel();case TimelineAction_Redact() when redact != null:
+return redact(_that.reason);case _:
   return orElse();
 
 }
@@ -494,14 +504,16 @@ return retry();case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String body)  edit,required TResult Function( String body)  reply,required TResult Function( String key)  reaction,required TResult Function( bool private)  read,required TResult Function()  retry,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String body)  edit,required TResult Function( String body)  reply,required TResult Function( String key)  reaction,required TResult Function( bool private)  read,required TResult Function()  retry,required TResult Function()  cancel,required TResult Function( String? reason)  redact,}) {final _that = this;
 switch (_that) {
 case TimelineAction_Edit():
 return edit(_that.body);case TimelineAction_Reply():
 return reply(_that.body);case TimelineAction_Reaction():
 return reaction(_that.key);case TimelineAction_Read():
 return read(_that.private);case TimelineAction_Retry():
-return retry();}
+return retry();case TimelineAction_Cancel():
+return cancel();case TimelineAction_Redact():
+return redact(_that.reason);}
 }
 /// A variant of `when` that fallback to returning `null`
 ///
@@ -515,14 +527,16 @@ return retry();}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String body)?  edit,TResult? Function( String body)?  reply,TResult? Function( String key)?  reaction,TResult? Function( bool private)?  read,TResult? Function()?  retry,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String body)?  edit,TResult? Function( String body)?  reply,TResult? Function( String key)?  reaction,TResult? Function( bool private)?  read,TResult? Function()?  retry,TResult? Function()?  cancel,TResult? Function( String? reason)?  redact,}) {final _that = this;
 switch (_that) {
 case TimelineAction_Edit() when edit != null:
 return edit(_that.body);case TimelineAction_Reply() when reply != null:
 return reply(_that.body);case TimelineAction_Reaction() when reaction != null:
 return reaction(_that.key);case TimelineAction_Read() when read != null:
 return read(_that.private);case TimelineAction_Retry() when retry != null:
-return retry();case _:
+return retry();case TimelineAction_Cancel() when cancel != null:
+return cancel();case TimelineAction_Redact() when redact != null:
+return redact(_that.reason);case _:
   return null;
 
 }
@@ -833,5 +847,105 @@ String toString() {
 
 
 
+
+/// @nodoc
+
+
+class TimelineAction_Cancel extends TimelineAction {
+  const TimelineAction_Cancel(): super._();
+  
+
+
+
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is TimelineAction_Cancel);
+}
+
+
+@override
+int get hashCode => runtimeType.hashCode;
+
+@override
+String toString() {
+    return 'TimelineAction.cancel()';
+}
+
+
+}
+
+
+
+
+/// @nodoc
+
+
+class TimelineAction_Redact extends TimelineAction {
+  const TimelineAction_Redact({this.reason}): super._();
+  
+
+ final  String? reason;
+
+/// Create a copy of TimelineAction
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$TimelineAction_RedactCopyWith<TimelineAction_Redact> get copyWith => _$TimelineAction_RedactCopyWithImpl<TimelineAction_Redact>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is TimelineAction_Redact&&(identical(other.reason, reason) || other.reason == reason));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,reason);
+}
+
+@override
+String toString() {
+    return 'TimelineAction.redact(reason: $reason)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $TimelineAction_RedactCopyWith<$Res> implements $TimelineActionCopyWith<$Res> {
+  factory $TimelineAction_RedactCopyWith(TimelineAction_Redact value, $Res Function(TimelineAction_Redact) _then) = _$TimelineAction_RedactCopyWithImpl;
+@useResult
+$Res call({
+ String? reason
+});
+
+
+
+
+}
+/// @nodoc
+class _$TimelineAction_RedactCopyWithImpl<$Res>
+    implements $TimelineAction_RedactCopyWith<$Res> {
+  _$TimelineAction_RedactCopyWithImpl(this._self, this._then);
+
+  final TimelineAction_Redact _self;
+  final $Res Function(TimelineAction_Redact) _then;
+
+/// Create a copy of TimelineAction
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? reason = freezed,}) {
+  return _then(TimelineAction_Redact(
+reason: freezed == reason ? _self.reason : reason // ignore: cast_nullable_to_non_nullable
+as String?,
+  ));
+}
+
+
+}
 
 // dart format on

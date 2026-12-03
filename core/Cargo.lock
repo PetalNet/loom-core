@@ -1740,6 +1740,7 @@ dependencies = [
  "matrix-sdk",
  "matrix-sdk-common",
  "matrix-sdk-ui",
+ "mime",
  "reqwest",
  "serde",
  "serde_json",

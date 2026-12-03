@@ -420,6 +420,11 @@ class MockLoom implements LoomSession, EventAnnotations {
             lastTs: e == null
                 ? null
                 : BigInt.from(e.time.millisecondsSinceEpoch),
+            network: "matrix",
+            dmIdentifiers: const [],
+            isDirect: true,
+            markedUnread: false,
+            invite: false,
           ),
         );
       }
@@ -438,6 +443,14 @@ class MockLoom implements LoomSession, EventAnnotations {
             edited: false,
             readBy: e.readAt == null ? [] : ["@reader:example.org"],
             reactions: {?_reactions[(roomId, e.id)]: 1},
+            myReactions: [?_reactions[(roomId, e.id)]],
+            readReceipts: [
+              if (e.readAt case final t?)
+                ReadReceipt(
+                  userId: "@reader:example.org",
+                  ts: BigInt.from(t.millisecondsSinceEpoch),
+                ),
+            ],
             id: e.id,
             sender: e.delivery == Delivery.received
                 ? '@${e.id.split('-').first}:example.org'

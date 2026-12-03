@@ -21,18 +21,16 @@ use matrix_sdk::{
     authentication::matrix::MatrixSession,
     encryption::{BackupDownloadStrategy, EncryptionSettings},
     ruma::{OwnedRoomId, events::room::message::RoomMessageEventContent},
+    config::SyncSettings,
+    ruma::events::{StateEventType, room::message::MessageType},
     sliding_sync::VersionBuilder,
 };
-use matrix_sdk_ui::{
-    room_list_service::filters::new_filter_non_left,
-    sync_service::{State as SyncState, SyncService},
-    timeline::{
-        LatestEventValue, MsgLikeKind, Profile, RoomExt, Timeline, TimelineDetails, TimelineItem,
-        TimelineItemContent,
-    },
+use matrix_sdk_ui::timeline::{
+    LatestEventValue, MsgLikeKind, Profile, RoomExt, Timeline, TimelineDetails, TimelineItem,
+    TimelineItemContent,
 };
 use serde::{Deserialize, Serialize};
-use matrix_sdk_common::{SendOutsideWasm, SyncOutsideWasm, executor::JoinHandle};
+use matrix_sdk_common::{SendOutsideWasm, SyncOutsideWasm, executor::JoinHandle, sleep::sleep};
 use tracing::{info, warn};
 use web_time::Instant;
 
@@ -106,6 +104,46 @@ pub struct RoomSummary {
     pub last_ts: Option<u64>,
     pub unread: u64,
     pub encrypted: bool,
+    /// The bridge's protocol ID from `m.bridge` (gvoice, instagramgo,
+    /// googlechat, whatsapp, ...), or "matrix" for an unbridged room.
+    pub network: String,
+    /// The bridged person's handles (`tel:+1555…`, `mailto:…`) from the DM
+    /// ghost's `com.beeper.bridge.identifiers`; empty for groups and Matrix.
+    pub dm_identifiers: Vec<String>,
+    pub is_direct: bool,
+    /// The user flagged the room unread (`m.marked_unread`).
+    pub marked_unread: bool,
+    pub invite: bool,
+}
+
+/// An image, video, audio clip or file. `source` is the SDK's `MediaSource`
+/// as JSON (plain mxc or encrypted file); pass it back to `media_bytes`.
+#[derive(Clone, Debug)]
+pub struct MediaInfo {
+    pub source: String,
+    pub thumbnail: Option<String>,
+    pub filename: String,
+    pub mimetype: Option<String>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub size: Option<u64>,
+    pub caption: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct ReadReceipt {
+    pub user_id: String,
+    pub ts: Option<u64>,
+}
+
+/// The event a message replies to, as far as the timeline knows it.
+#[derive(Clone, Debug)]
+pub struct ReplyQuote {
+    pub event_id: String,
+    pub sender: Option<String>,
+    pub sender_name: Option<String>,
+    /// None while the SDK is still fetching it.
+    pub body: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -116,15 +154,25 @@ pub struct TimelineEntry {
     pub body: String,
     pub ts: u64,
     pub is_own: bool,
-    /// "text", "utd" (unable to decrypt), "state", "other", "virtual".
+    /// "text", "notice", "emote", "image", "video", "audio", "file",
+    /// "sticker", "utd" (unable to decrypt), "redacted", "state", "other".
     pub kind: String,
     /// None for remote events; "sending", "failed" or "sent" for local echoes.
+    /// "failed" is final until `Retry` (same transaction ID) or `Cancel`.
     pub send_state: Option<String>,
     pub event_id: Option<String>,
     pub reply_to: Option<String>,
     pub edited: bool,
     pub reactions: HashMap<String, u32>,
+    /// Reaction keys this account sent, so the UI can show and toggle them.
+    pub my_reactions: Vec<String>,
     pub read_by: Vec<String>,
+    /// Who has read up to this event (the SDK puts each reader's receipt on
+    /// the newest visible event they read), with the receipt time.
+    pub read_receipts: Vec<ReadReceipt>,
+    pub media: Option<MediaInfo>,
+    pub reply: Option<ReplyQuote>,
+    pub thread_root: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -139,8 +187,9 @@ pub struct E2eeStatus {
 pub struct LoomClient {
     client: Client,
     data_dir: PathBuf,
-    sync: tokio::sync::OnceCell<Arc<SyncService>>,
-    notifications: tokio::sync::OnceCell<matrix_sdk_ui::notification_client::NotificationClient>,
+    /// Bumped after every sync response; room list subscribers recompute.
+    changes: tokio::sync::watch::Sender<u64>,
+    syncing: std::sync::atomic::AtomicBool,
     timelines: Mutex<HashMap<OwnedRoomId, Arc<Timeline>>>,
     tasks: Mutex<Vec<JoinHandle<()>>>,
 }
@@ -232,8 +281,8 @@ impl LoomClient {
         Self {
             client,
             data_dir,
-            sync: Default::default(),
-            notifications: Default::default(),
+            changes: tokio::sync::watch::channel(0).0,
+            syncing: Default::default(),
             timelines: Mutex::new(HashMap::new()),
             tasks: Mutex::new(Vec::new()),
         }
@@ -330,33 +379,62 @@ impl LoomClient {
         &self.client
     }
 
-    /// Starts SyncService (MSC4186 room list + encryption sync).
+    /// Starts the classic `/v3/sync` loop. Beeper's sliding sync only returns
+    /// its Synapse rooms, not the bridged `beeper.local` ones, so Loom uses
+    /// v3 everywhere. Reports "running" at once (the store already holds the
+    /// rooms from the last run), then "error: …"/"running" as requests fail
+    /// and recover.
     pub async fn start_sync(&self, on_state: impl Fn(String) + SendOutsideWasm + SyncOutsideWasm + 'static) -> Result<()> {
-        let svc = self.sync.get_or_try_init(|| async {
-            SyncService::builder(self.client.clone()).build().await.map(Arc::new)
-        }).await.sdk()?;
-        let mut states = svc.state();
-        svc.start().await;
+        use std::sync::atomic::Ordering;
+        if self.syncing.swap(true, Ordering::SeqCst) {
+            on_state("running".to_owned());
+            return Ok(());
+        }
+        let client = self.client.clone();
+        let changes = self.changes.clone();
+        on_state("running".to_owned());
         self.spawn(async move {
-            let mut state = Some(states.next_now());
-            while let Some(s) = state {
-                let s = match s {
-                    SyncState::Idle => "idle".to_owned(),
-                    SyncState::Running => "running".to_owned(),
-                    SyncState::Terminated => "terminated".to_owned(),
-                    SyncState::Error(e) => format!("error: {e}"),
-                    SyncState::Offline => "offline".to_owned(),
-                };
-                info!(state = %s, "sync state");
-                on_state(s);
-                state = states.next().await;
+            let settings = SyncSettings::default().timeout(std::time::Duration::from_secs(30));
+            let mut failing = false;
+            let mut backoff = 1;
+            loop {
+                match client.sync_once(settings.clone()).await {
+                    Ok(_) => {
+                        if !client.send_queue().is_enabled() {
+                            client.send_queue().set_enabled(true).await;
+                        }
+                        if failing {
+                            failing = false;
+                            on_state("running".to_owned());
+                        }
+                        backoff = 1;
+                        changes.send_modify(|n| *n += 1);
+                    }
+                    Err(e) => {
+                        warn!("sync: {e}");
+                        if !failing {
+                            failing = true;
+                            on_state(format!("error: {e}"));
+                        }
+                        sleep(std::time::Duration::from_secs(backoff)).await;
+                        backoff = (backoff * 2).min(30);
+                    }
+                }
             }
         });
         Ok(())
     }
 
-    fn sync_service(&self) -> Result<Arc<SyncService>> {
-        self.sync.get().cloned().ok_or_else(|| anyhow!("sync not started"))
+    /// Runs one short sync when no sync loop is running, such as when a push
+    /// arrives while the app is closed, so room keys and the event are known.
+    pub async fn catch_up(&self) -> Result<()> {
+        if !self.syncing.load(std::sync::atomic::Ordering::SeqCst) {
+            self.client
+                .sync_once(SyncSettings::default().timeout(std::time::Duration::ZERO))
+                .await
+                .sdk()?;
+        }
+        Ok(())
     }
 
     fn spawn(&self, fut: impl Future<Output = ()> + SendOutsideWasm + 'static) {
@@ -367,39 +445,40 @@ impl LoomClient {
         self.tasks.lock().unwrap().push(task);
     }
 
-    /// Calls `on_rooms` with the full, sorted room list on every change.
+    /// Calls `on_rooms` with every joined and invited room, newest activity
+    /// first, now and after every sync response.
     pub async fn subscribe_rooms(
         &self,
         on_rooms: impl Fn(Vec<RoomSummary>) + SendOutsideWasm + SyncOutsideWasm + 'static,
     ) -> Result<()> {
-        let rls = self.sync_service()?.room_list_service();
-        let list = rls.all_rooms().await.sdk()?;
         let client = self.client.clone();
+        let mut changes = self.changes.subscribe();
         self.spawn(async move {
             let started = Instant::now();
             let mut first = true;
-            let (stream, controller) = list.entries_with_dynamic_adapters(200);
-            controller.set_filter(Box::new(new_filter_non_left()));
-            futures_util::pin_mut!(stream);
-            let mut items = Vector::new();
-            let latest = client.latest_events().await;
-            while let Some(diffs) = stream.next().await {
-                for d in diffs {
-                    d.apply(&mut items);
-                }
-                let mut out = Vec::with_capacity(items.len());
-                for item in items.iter() {
-                    let room: &matrix_sdk::Room = item;
-                    if let Some(latest) = latest {
-                        let _ = latest.listen_to_room(room.room_id()).await;
+            let mut listening = std::collections::HashSet::new();
+            loop {
+                changes.mark_unchanged();
+                let latest = client.latest_events().await;
+                let mut out = Vec::new();
+                for room in client.joined_rooms().into_iter().chain(client.invited_rooms()) {
+                    if let Some(latest) = latest
+                        && !listening.contains(room.room_id())
+                        && matches!(latest.listen_to_room(room.room_id()).await, Ok(true))
+                    {
+                        listening.insert(room.room_id().to_owned());
                     }
-                    out.push(summarize(room).await);
+                    out.push(summarize(&room).await);
                 }
+                out.sort_by(|a, b| b.last_ts.cmp(&a.last_ts));
                 if first && !out.is_empty() {
                     first = false;
                     info!(rooms = out.len(), ms = started.elapsed().as_millis() as u64, "first room list");
                 }
                 on_rooms(out);
+                if changes.changed().await.is_err() {
+                    break;
+                }
             }
         });
         Ok(())
@@ -427,18 +506,19 @@ impl LoomClient {
         on_items: impl Fn(Vec<TimelineEntry>) + SendOutsideWasm + SyncOutsideWasm + 'static,
     ) -> Result<()> {
         let tl = self.timeline(room_id).await?;
-        if let Ok(rls) = self.sync_service().map(|s| s.room_list_service()) {
-            rls.set_room_subscriptions(&[self.room(room_id)?.room_id()]).await;
-        }
         let (mut items, stream) = tl.subscribe().await;
-        on_items(items.iter().filter_map(|i| entry(i)).collect());
+        let mut fetched = std::collections::HashSet::new();
+        let me = self.client.user_id().map(ToOwned::to_owned);
+        fetch_replies(&tl, &items, &mut fetched);
+        on_items(items.iter().filter_map(|i| entry(i, me.as_deref())).collect());
         self.spawn(async move {
             futures_util::pin_mut!(stream);
             while let Some(diffs) = stream.next().await {
                 for d in diffs {
                     d.apply(&mut items);
                 }
-                on_items(items.iter().filter_map(|i| entry(i)).collect());
+                fetch_replies(&tl, &items, &mut fetched);
+                on_items(items.iter().filter_map(|i| entry(i, me.as_deref())).collect());
             }
         });
         Ok(())
@@ -495,9 +575,7 @@ impl LoomClient {
     }
 
     pub async fn stop(&self) {
-        if let Ok(s) = self.sync_service() {
-            s.stop().await;
-        }
+        self.syncing.store(false, std::sync::atomic::Ordering::SeqCst);
         for t in self.tasks.lock().unwrap().drain(..) {
             t.abort();
         }
@@ -514,10 +592,21 @@ fn profile_name(p: &TimelineDetails<Profile>) -> Option<String> {
 fn content_text(c: &TimelineItemContent) -> (String, String) {
     match c {
         TimelineItemContent::MsgLike(m) => match &m.kind {
-            MsgLikeKind::Message(msg) => ("text".into(), msg.body().to_owned()),
+            MsgLikeKind::Message(msg) => {
+                let kind = match msg.msgtype() {
+                    MessageType::Notice(_) => "notice",
+                    MessageType::Emote(_) => "emote",
+                    MessageType::Image(_) => "image",
+                    MessageType::Video(_) => "video",
+                    MessageType::Audio(_) => "audio",
+                    MessageType::File(_) => "file",
+                    _ => "text",
+                };
+                (kind.into(), msg.body().to_owned())
+            }
             MsgLikeKind::UnableToDecrypt(_) => ("utd".into(), "🔒 Unable to decrypt".into()),
-            MsgLikeKind::Redacted => ("other".into(), "(deleted)".into()),
-            MsgLikeKind::Sticker(_) => ("other".into(), "(sticker)".into()),
+            MsgLikeKind::Redacted => ("redacted".into(), "(deleted)".into()),
+            MsgLikeKind::Sticker(s) => ("sticker".into(), s.content().body.clone()),
             MsgLikeKind::Poll(_) => ("other".into(), "(poll)".into()),
             _ => ("other".into(), "(unsupported message)".into()),
         },
@@ -531,18 +620,158 @@ fn content_text(c: &TimelineItemContent) -> (String, String) {
     }
 }
 
-fn entry(item: &Arc<TimelineItem>) -> Option<TimelineEntry> {
+/// Room list previews read "📷 Photo" rather than a bridge's file name.
+fn preview_text(c: &TimelineItemContent) -> String {
+    let (kind, body) = content_text(c);
+    match kind.as_str() {
+        "image" => "📷 Photo".into(),
+        "video" => "🎥 Video".into(),
+        "audio" => "🎤 Audio".into(),
+        "file" => format!("📎 {body}"),
+        "sticker" => "Sticker".into(),
+        "redacted" => "Message deleted".into(),
+        _ => body,
+    }
+}
+
+fn media_info(c: &TimelineItemContent) -> Option<MediaInfo> {
+    use matrix_sdk::ruma::events::room::MediaSource;
+    let src = |s: &MediaSource| serde_json::to_string(s).ok();
+    let msg = c.as_message()?;
+    let n = |v: Option<matrix_sdk::ruma::UInt>| v.map(|v| u64::from(v));
+    let (source, thumbnail, filename, mimetype, w, h, size) = match msg.msgtype() {
+        MessageType::Image(i) => {
+            let info = i.info.as_deref();
+            (
+                src(&i.source)?,
+                info.and_then(|i| i.thumbnail_source.as_ref()).and_then(src),
+                i.filename().to_owned(),
+                info.and_then(|i| i.mimetype.clone()),
+                info.and_then(|i| n(i.width)),
+                info.and_then(|i| n(i.height)),
+                info.and_then(|i| n(i.size)),
+            )
+        }
+        MessageType::Video(v) => {
+            let info = v.info.as_deref();
+            (
+                src(&v.source)?,
+                info.and_then(|i| i.thumbnail_source.as_ref()).and_then(src),
+                v.filename().to_owned(),
+                info.and_then(|i| i.mimetype.clone()),
+                info.and_then(|i| n(i.width)),
+                info.and_then(|i| n(i.height)),
+                info.and_then(|i| n(i.size)),
+            )
+        }
+        MessageType::Audio(a) => {
+            let info = a.info.as_deref();
+            (
+                src(&a.source)?,
+                None,
+                a.filename().to_owned(),
+                info.and_then(|i| i.mimetype.clone()),
+                None,
+                None,
+                info.and_then(|i| n(i.size)),
+            )
+        }
+        MessageType::File(f) => {
+            let info = f.info.as_deref();
+            (
+                src(&f.source)?,
+                info.and_then(|i| i.thumbnail_source.as_ref()).and_then(src),
+                f.filename().to_owned(),
+                info.and_then(|i| i.mimetype.clone()),
+                None,
+                None,
+                info.and_then(|i| n(i.size)),
+            )
+        }
+        _ => return None,
+    };
+    let caption = match msg.msgtype() {
+        MessageType::Image(c) => c.caption(),
+        MessageType::Video(c) => c.caption(),
+        MessageType::Audio(c) => c.caption(),
+        MessageType::File(c) => c.caption(),
+        _ => None,
+    }
+    .map(ToOwned::to_owned);
+    Some(MediaInfo {
+        source,
+        thumbnail,
+        filename,
+        mimetype,
+        width: w.map(|v| v as u32),
+        height: h.map(|v| v as u32),
+        size,
+        caption,
+    })
+}
+
+/// Asks the SDK once for each replied-to event the timeline doesn't have.
+fn fetch_replies(
+    tl: &Arc<Timeline>,
+    items: &Vector<Arc<TimelineItem>>,
+    fetched: &mut std::collections::HashSet<String>,
+) {
+    for item in items.iter() {
+        let Some(ev) = item.as_event() else { continue };
+        let Some(reply) = ev.content().in_reply_to() else { continue };
+        if !matches!(reply.event, TimelineDetails::Unavailable) {
+            continue;
+        }
+        let Some(own) = ev.event_id() else { continue };
+        if !fetched.insert(own.to_string()) {
+            continue;
+        }
+        let tl = tl.clone();
+        let own = own.to_owned();
+        let fut = async move {
+            if let Err(e) = tl.fetch_details_for_event(&own).await {
+                warn!("reply details for {own}: {e}");
+            }
+        };
+        #[cfg(not(target_family = "wasm"))]
+        runtime().spawn(fut);
+        #[cfg(target_family = "wasm")]
+        matrix_sdk_common::executor::spawn(fut);
+    }
+}
+
+fn entry(item: &Arc<TimelineItem>, me: Option<&matrix_sdk::ruma::UserId>) -> Option<TimelineEntry> {
     let ev = item.as_event()?;
     let (kind, body) = content_text(ev.content());
     let send_state = ev.send_state().map(|s| {
         use matrix_sdk_ui::timeline::EventSendState::*;
         match s {
             NotSentYet { .. } => "sending",
+            // Recoverable failures go out again once the send queue is
+            // re-enabled after the next successful sync.
+            SendingFailed { is_recoverable: true, .. } => "sending",
             SendingFailed { .. } => "failed",
             Sent { .. } => "sent",
         }
         .to_owned()
     });
+    let reply = ev.content().in_reply_to().map(|r| {
+        let (sender, sender_name, body) = match &r.event {
+            TimelineDetails::Ready(e) => (
+                Some(e.sender.to_string()),
+                profile_name(&e.sender_profile),
+                Some(preview_text(&e.content)),
+            ),
+            _ => (None, None, None),
+        };
+        ReplyQuote { event_id: r.event_id.to_string(), sender, sender_name, body }
+    });
+    let my_reactions = ev
+        .reactions()
+        .iter()
+        .filter(|(_, by)| me.is_some_and(|me| by.contains_key(me)))
+        .map(|(k, _)| k.clone())
+        .collect();
     Some(TimelineEntry {
         id: item.unique_id().0.clone(),
         sender: ev.sender().to_string(),
@@ -553,11 +782,80 @@ fn entry(item: &Arc<TimelineItem>) -> Option<TimelineEntry> {
         kind,
         send_state,
         event_id: ev.event_id().map(ToString::to_string),
-        reply_to: ev.content().in_reply_to().map(|r| r.event_id.to_string()),
+        reply_to: reply.as_ref().map(|r| r.event_id.clone()),
         edited: ev.content().as_message().is_some_and(|m| m.is_edited()),
         reactions: ev.reactions().iter().map(|(k, senders)| (k.clone(), senders.len() as u32)).collect(),
+        my_reactions,
         read_by: ev.read_receipts().keys().map(ToString::to_string).collect(),
+        read_receipts: ev
+            .read_receipts()
+            .iter()
+            .map(|(u, r)| ReadReceipt { user_id: u.to_string(), ts: r.ts.map(|t| t.0.into()) })
+            .collect(),
+        media: media_info(ev.content()),
+        reply,
+        thread_root: ev.content().thread_root().map(|e| e.to_string()),
     })
+}
+
+/// Reads a state event's raw content without a typed schema, since bridge
+/// metadata uses unstable keys.
+async fn raw_state(room: &matrix_sdk::Room, kind: &str) -> Vec<serde_json::Value> {
+    use matrix_sdk::deserialized_responses::RawAnySyncOrStrippedState as R;
+    room.get_state_events(StateEventType::from(kind))
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|e| match e {
+            R::Sync(raw) => raw.deserialize_as::<serde_json::Value>().ok(),
+            R::Stripped(raw) => raw.deserialize_as::<serde_json::Value>().ok(),
+        })
+        .collect()
+}
+
+/// Bridge metadata from room state: the network (`m.bridge` protocol ID),
+/// whether the bridge calls the room a DM, and the DM ghost's handles.
+struct Bridge {
+    network: String,
+    dm: bool,
+    identifiers: Vec<String>,
+}
+
+async fn bridge_info(room: &matrix_sdk::Room, me: Option<&matrix_sdk::ruma::UserId>) -> Bridge {
+    let mut network = None;
+    let mut dm = false;
+    for kind in ["m.bridge", "uk.half-shot.bridge"] {
+        for e in raw_state(room, kind).await {
+            let c = &e["content"];
+            dm |= c["com.beeper.room_type"] == "dm";
+            // Beeper's per-account rooms carry a bridge UUID, not a protocol.
+            let id = c["protocol"]["id"].as_str().filter(|id| !id.is_empty() && !(id.len() == 36 && id.matches('-').count() == 4));
+            if network.is_none() {
+                network = id.map(ToOwned::to_owned);
+            }
+        }
+    }
+    let mut identifiers = Vec::new();
+    // Bridged DMs are small; skip the member scan for big groups.
+    if dm || room.joined_members_count() <= 4 {
+        for m in raw_state(room, "m.room.member").await {
+            let user = m["state_key"].as_str().unwrap_or_default();
+            let c = &m["content"];
+            if Some(user) == me.map(|u| u.as_str()) || c["membership"] != "join" {
+                continue;
+            }
+            if network.is_none() {
+                network = c["com.beeper.bridge.service"].as_str().map(ToOwned::to_owned);
+            }
+            if c["com.beeper.bridge.is_bridge_bot"] == true {
+                continue;
+            }
+            if let Some(ids) = c["com.beeper.bridge.identifiers"].as_array() {
+                identifiers.extend(ids.iter().filter_map(|v| v.as_str().map(ToOwned::to_owned)));
+            }
+        }
+    }
+    Bridge { network: network.unwrap_or_else(|| "matrix".to_owned()), dm, identifiers }
 }
 
 async fn summarize(room: &matrix_sdk::Room) -> RoomSummary {
@@ -572,7 +870,7 @@ async fn summarize(room: &matrix_sdk::Room) -> RoomSummary {
         LatestEventValue::Remote { timestamp, sender, profile, content, .. }
         | LatestEventValue::Local { timestamp, sender, profile, content, .. } => (
             Some(profile_name(&profile).unwrap_or_else(|| sender.to_string())),
-            Some(content_text(&content).1),
+            Some(preview_text(&content)),
             Some(timestamp.0.into()),
         ),
         LatestEventValue::RemoteInvite { timestamp, .. } => {
@@ -580,6 +878,10 @@ async fn summarize(room: &matrix_sdk::Room) -> RoomSummary {
         }
         LatestEventValue::None => (None, None, room.latest_event_timestamp().map(|t| t.0.into())),
     };
+    let bridge = bridge_info(room, room.own_user_id().into()).await;
+    let is_direct = bridge.dm || room.is_direct().await.unwrap_or(false);
+    let (network, dm_identifiers) =
+        (bridge.network, if is_direct { bridge.identifiers } else { Vec::new() });
     RoomSummary {
         id: room.room_id().to_string(),
         name,
@@ -588,5 +890,10 @@ async fn summarize(room: &matrix_sdk::Room) -> RoomSummary {
         last_ts,
         unread: room.num_unread_messages(),
         encrypted: room.encryption_state().is_encrypted(),
+        network,
+        dm_identifiers,
+        is_direct,
+        marked_unread: room.is_marked_unread(),
+        invite: room.state() == matrix_sdk::RoomState::Invited,
     }
 }

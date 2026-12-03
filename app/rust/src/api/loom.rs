@@ -17,6 +17,38 @@ pub struct RoomSummary {
     pub last_ts: Option<u64>,
     pub unread: u64,
     pub encrypted: bool,
+    /// `m.bridge` protocol ID (gvoice, instagramgo, googlechat, …) or "matrix".
+    pub network: String,
+    /// The bridged DM person's handles: `tel:+1…`, `mailto:…`, `instagram:…`.
+    pub dm_identifiers: Vec<String>,
+    pub is_direct: bool,
+    pub marked_unread: bool,
+    pub invite: bool,
+}
+
+/// `source` is opaque JSON: hand it back to `LoomSession.mediaBytes`.
+pub struct MediaInfo {
+    pub source: String,
+    pub thumbnail: Option<String>,
+    pub filename: String,
+    pub mimetype: Option<String>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub size: Option<u64>,
+    pub caption: Option<String>,
+}
+
+pub struct ReadReceipt {
+    pub user_id: String,
+    pub ts: Option<u64>,
+}
+
+/// `body` and `sender` are None until the SDK has fetched the replied-to event.
+pub struct ReplyQuote {
+    pub event_id: String,
+    pub sender: Option<String>,
+    pub sender_name: Option<String>,
+    pub body: Option<String>,
 }
 
 pub struct TimelineEntry {
@@ -32,7 +64,13 @@ pub struct TimelineEntry {
     pub reply_to: Option<String>,
     pub edited: bool,
     pub reactions: std::collections::HashMap<String, u32>,
+    pub my_reactions: Vec<String>,
     pub read_by: Vec<String>,
+    /// Each reader whose receipt sits on this event, with the receipt time.
+    pub read_receipts: Vec<ReadReceipt>,
+    pub media: Option<MediaInfo>,
+    pub reply: Option<ReplyQuote>,
+    pub thread_root: Option<String>,
 }
 
 pub struct E2eeStatus {
@@ -83,12 +121,26 @@ impl std::ops::Deref for Shared {
     }
 }
 
-fn session(c: LoomClient) -> LoomSession {
+/// One client per process. A push handler that starts while the app is open
+/// (or the app opening after one) reuses it instead of opening the SQLite
+/// store twice.
+static CURRENT: std::sync::Mutex<Option<(String, Arc<Shared>)>> = std::sync::Mutex::new(None);
+
+fn session(data_dir: &str, c: LoomClient) -> LoomSession {
     #[cfg(not(target_family = "wasm"))]
     let shared = c;
     #[cfg(target_family = "wasm")]
     let shared = Shared(c);
-    LoomSession { inner: Arc::new(shared) }
+    let inner = Arc::new(shared);
+    *CURRENT.lock().unwrap() = Some((data_dir.to_owned(), inner.clone()));
+    LoomSession { inner }
+}
+
+fn current(data_dir: &str) -> Option<LoomSession> {
+    match &*CURRENT.lock().unwrap() {
+        Some((dir, inner)) if dir == data_dir => Some(LoomSession { inner: inner.clone() }),
+        _ => None,
+    }
 }
 
 pub async fn beeper_request_code(email: String) -> Result<String> {
@@ -98,8 +150,8 @@ pub async fn beeper_request_code(email: String) -> Result<String> {
 pub async fn beeper_login(data_dir: String, request: String, code: String) -> Result<LoomSession> {
     on_rt(async move {
         let jwt = beeper::submit_code(&request, &code).await?;
-        let c = LoomClient::login_jwt(&data_dir, beeper::HOMESERVER, &jwt, "Loom spike (Android)").await?;
-        Ok(session(c))
+        let c = LoomClient::login_jwt(&data_dir, beeper::HOMESERVER, &jwt, "Loom (Android)").await?;
+        Ok(session(&data_dir, c))
     })
     .await
 }
@@ -114,16 +166,20 @@ pub async fn password_login(
 ) -> Result<LoomSession> {
     on_rt(async move {
         let c = LoomClient::login_password(&data_dir, &homeserver, &user, &password, &device_name).await?;
-        Ok(session(c))
+        Ok(session(&data_dir, c))
     })
     .await
 }
 
 pub async fn restore_session(data_dir: String) -> Result<Option<LoomSession>> {
+    if let Some(s) = current(&data_dir) {
+        return Ok(Some(s));
+    }
     on_rt(async move {
-        Ok(LoomClient::restore(&data_dir)
-            .await?
-            .map(session))
+        if let Some(s) = current(&data_dir) {
+            return Ok(Some(s));
+        }
+        Ok(LoomClient::restore(&data_dir).await?.map(|c| session(&data_dir, c)))
     })
     .await
 }
@@ -160,6 +216,11 @@ impl LoomSession {
                             last_ts: r.last_ts,
                             unread: r.unread,
                             encrypted: r.encrypted,
+                            network: r.network,
+                            dm_identifiers: r.dm_identifiers,
+                            is_direct: r.is_direct,
+                            marked_unread: r.marked_unread,
+                            invite: r.invite,
                         })
                         .collect(),
                 );
@@ -189,7 +250,30 @@ impl LoomSession {
                             reply_to: i.reply_to,
                             edited: i.edited,
                             reactions: i.reactions,
+                            my_reactions: i.my_reactions,
                             read_by: i.read_by,
+                            read_receipts: i
+                                .read_receipts
+                                .into_iter()
+                                .map(|r| ReadReceipt { user_id: r.user_id, ts: r.ts })
+                                .collect(),
+                            media: i.media.map(|m| MediaInfo {
+                                source: m.source,
+                                thumbnail: m.thumbnail,
+                                filename: m.filename,
+                                mimetype: m.mimetype,
+                                width: m.width,
+                                height: m.height,
+                                size: m.size,
+                                caption: m.caption,
+                            }),
+                            reply: i.reply.map(|r| ReplyQuote {
+                                event_id: r.event_id,
+                                sender: r.sender,
+                                sender_name: r.sender_name,
+                                body: r.body,
+                            }),
+                            thread_root: i.thread_root,
                         })
                         .collect(),
                 );
@@ -219,6 +303,8 @@ impl LoomSession {
             TimelineAction::Reaction { key } => A::React(key),
             TimelineAction::Read { private } => A::Read { private },
             TimelineAction::Retry => A::Retry,
+            TimelineAction::Cancel => A::Cancel,
+            TimelineAction::Redact { reason } => A::Redact { reason },
         };
         let c = self.inner.clone();
         on_rt(async move { c.item_action(&room_id, &item_id, action).await }).await
@@ -229,12 +315,58 @@ impl LoomSession {
         let c = self.inner.clone();
         Ok(
             match on_rt(async move { c.notification(&room_id, &event_id).await }).await? {
-                P::Message { room, sender, body } => PushPreview::Message { room, sender, body },
+                P::Message { room, sender, body, is_direct } => {
+                    PushPreview::Message { room, sender, body, is_direct }
+                }
                 P::Filtered => PushPreview::Filtered,
                 P::Redacted => PushPreview::Redacted,
                 P::NotFound => PushPreview::NotFound,
             },
         )
+    }
+
+    /// Read receipt on the newest event plus clearing "marked unread".
+    pub async fn mark_read(&self, room_id: String) -> Result<bool> {
+        let c = self.inner.clone();
+        on_rt(async move { c.mark_read(&room_id).await }).await
+    }
+
+    /// Sends a photo or file through the SDK send queue; `width`/`height` for images.
+    pub async fn send_media(
+        &self,
+        room_id: String,
+        bytes: Vec<u8>,
+        filename: String,
+        mimetype: String,
+        caption: Option<String>,
+        width: Option<u32>,
+        height: Option<u32>,
+    ) -> Result<()> {
+        let c = self.inner.clone();
+        on_rt(async move {
+            c.send_media(&room_id, bytes, &filename, &mimetype, caption, width, height).await
+        })
+        .await
+    }
+
+    /// Downloads and decrypts `MediaInfo.source` (or `.thumbnail`). A size asks
+    /// the server for a thumbnail when the source is unencrypted.
+    pub async fn media_bytes(&self, source: String, width: Option<u32>, height: Option<u32>) -> Result<Vec<u8>> {
+        let c = self.inner.clone();
+        let thumb = width.zip(height);
+        on_rt(async move { c.media_bytes(&source, thumb).await }).await
+    }
+
+    /// Registers this device's pusher; `gateway` None removes it.
+    pub async fn set_pusher(
+        &self,
+        app_id: String,
+        pushkey: String,
+        gateway: Option<String>,
+        device_name: String,
+    ) -> Result<()> {
+        let c = self.inner.clone();
+        on_rt(async move { c.set_pusher(&app_id, &pushkey, gateway.as_deref(), &device_name).await }).await
     }
 
     pub async fn request_device_verification(&self, device_id: String) -> Result<String> {
@@ -291,13 +423,18 @@ pub enum TimelineAction {
     Reply { body: String },
     Reaction { key: String },
     Read { private: bool },
+    /// Re-sends a failed message with its original transaction ID.
     Retry,
+    /// Drops a message that has not been sent.
+    Cancel,
+    Redact { reason: Option<String> },
 }
 pub enum PushPreview {
     Message {
         room: String,
         sender: String,
         body: Option<String>,
+        is_direct: bool,
     },
     Filtered,
     Redacted,
