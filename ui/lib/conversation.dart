@@ -1594,14 +1594,7 @@ class _ConversationState extends ConsumerState<Conversation> {
         : own
         ? scheme.onPrimaryContainer
         : scheme.onSurface;
-    final text = Text.rich(
-      bodySpan(
-        e.body,
-        type(15, FontWeight.w400, ink).copyWith(height: 20 / 15),
-        link: own ? ink : scheme.primary,
-        tappable: true,
-      ),
-    );
+    final bodyStyle = type(15, FontWeight.w400, ink).copyWith(height: 20 / 15);
     final media = e.media;
     return Column(
       crossAxisAlignment: own && _isTile(e)
@@ -1641,7 +1634,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                 color: own ? _sent(c) : _received(c),
                 borderRadius: BorderRadius.circular(20),
               ),
-              child: Text(cap, style: text.style),
+              child: Text(cap, style: bodyStyle),
             ),
           ],
         ] else if (media != null) ...[
@@ -1657,12 +1650,20 @@ class _ConversationState extends ConsumerState<Conversation> {
           ),
           if (media.caption case final cap? when cap.trim().isNotEmpty) ...[
             const SizedBox(height: 6),
-            Text(cap, style: text.style),
+            Text(cap, style: bodyStyle),
           ],
         ] else if (parseGeo(e.geo) case final point?)
           LocationCard(point, ink: ink)
         else
-          text,
+          HookBuilder(
+            builder: (_) => Text.rich(
+              useLinkedBodySpan(
+                e.body,
+                bodyStyle,
+                link: own ? ink : scheme.primary,
+              ),
+            ),
+          ),
       ],
     );
   }
