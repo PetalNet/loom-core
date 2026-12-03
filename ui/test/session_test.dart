@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:loom_ui_shell/conversation.dart';
 import 'package:loom_ui_shell/loom.dart';
+import 'package:loom_ui_shell/main.dart' show LoomApp;
 import 'package:loom_ui_shell/mock.dart';
 import 'package:loom_ui_shell/providers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -59,6 +60,34 @@ class _DelayedSend extends MockLoom {
 }
 
 void main() {
+  testWidgets(
+    'at S23+ width the final row clears New chat and Low scrolls into reach',
+    (tester) async {
+      tester.view.devicePixelRatio = 450 / 160;
+      tester.view.physicalSize = const Size(1080, 2340);
+      addTearDown(tester.view.reset);
+      final session = MockLoom();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [accountProvider.overrideWithBuild((_, _) => session)],
+          child: const LoomApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final scroll = find.byType(CustomScrollView);
+      await tester.fling(scroll, const Offset(0, -1300), 2400);
+      await tester.pumpAndSettle();
+      final last = tester.getRect(find.widgetWithText(ListTile, 'Ruth Finn'));
+      final fab = tester.getRect(find.byType(FloatingActionButton));
+      expect(last.bottom, lessThanOrEqualTo(fab.top));
+      await tester.drag(find.text('Agents'), const Offset(-240, 0));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(find.text('Low')).right, lessThan(384));
+      await tester.tap(find.text('Low'));
+      await tester.pumpAndSettle();
+      expect(find.text('Rowan Chen'), findsOneWidget);
+    },
+  );
   test(
     'All hides only the selected network; its setting survives reopening',
     () async {
