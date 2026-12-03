@@ -912,29 +912,7 @@ class _ConversationState extends ConsumerState<Conversation> {
         if (e.eventId != null && e.delivery != Delivery.system)
           (e.roomId, e.eventId): i,
     };
-    // Chats threads (locked 00:39, 00:41): a quoted reply joins its original
-    // with the gutter line; each item knows whether the line enters from
-    // above and leaves below it.
-    final at = <String, int>{
-      for (var i = 0; i < list.length; i++) ?list[i].eventId: i,
-    };
-    final lineIn = List.filled(list.length, false);
-    final lineOut = List.filled(list.length, false);
-    for (var b = 0; b < list.length; b++) {
-      final a = at[list[b].reply?.eventId];
-      // threads4 only draws near replies: past six messages apart, or across
-      // a system line, the quote's tap does the linking instead.
-      if (a == null ||
-          a >= b ||
-          b - a > 6 ||
-          list.sublist(a, b).any((e) => e.delivery == Delivery.system)) {
-        continue;
-      }
-      for (var k = a; k <= b; k++) {
-        if (k > a) lineIn[k] = true;
-        if (k < b) lineOut[k] = true;
-      }
-    }
+    final lines = nearbyReplyLines(list);
     // Header per the mocks: 64 dp, 40 dp avatar with its badge, name, and a
     // status line ("Active on X · 2m", from their latest message here).
     final heard = list.where((e) => e.delivery == Delivery.received).lastOrNull;
@@ -1182,9 +1160,9 @@ class _ConversationState extends ConsumerState<Conversation> {
                                       : 2,
                                 ),
                                 child: ThreadLine(
-                                  into: lineIn[i],
-                                  onward: lineOut[i],
-                                  // Under the 28 dp faces' centres.
+                                  into: lines[i].into,
+                                  onward: lines[i].onward,
+                                  hook: lines[i].hook,
                                   x: 14,
                                   reach: 18,
                                   gap: prev == null

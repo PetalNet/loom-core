@@ -12,6 +12,7 @@ void main() {
           body: ThreadLine(
             into: true,
             onward: onward,
+            hook: !onward,
             x: 14,
             reach: 18,
             gap: 2,
@@ -38,6 +39,7 @@ void main() {
               child: ThreadLine(
                 into: true,
                 onward: false,
+                hook: true,
                 x: 14,
                 reach: 18,
                 gap: 2,
