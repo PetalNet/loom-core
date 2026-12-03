@@ -2,16 +2,6 @@ import "dart:math" as math;
 
 import "style.dart";
 
-/// Tapbacks, locked as #5 "receipt dots" (tapback5@2x.png): OpenBubbles'
-/// ReactionClipper geometry (a 35 dp box: the main circle 0.8 of it, tail
-/// dots 0.3 and 0.175, each ringed by 1 px of background) on the bubble's
-/// top corner. Yours are primary and their two dots fill as your tapback
-/// is delivered (small dot) and seen (both); theirs are solid grey.
-///
-/// Which way the tail points. true: toward the bubble (tapback5); false:
-/// away from it (tapback5b, pending Parker's pick).
-const tapbackTailInward = true;
-
 /// One emoji's tapback on a bubble: everyone's count, and your step when
 /// one of them is yours.
 typedef TapbackEntry = ({String key, int count, bool mine, Tapback? step});
@@ -73,7 +63,7 @@ class Tapbacks extends StatelessWidget {
               right: own ? null : step * (n - 1 - i),
               child: _One(
                 entry: t,
-                tailLeft: own != tapbackTailInward,
+                tailLeft: own,
                 label: label(t.key),
                 onTap: () => onToggle(t.key),
               ),
@@ -127,9 +117,9 @@ class _One extends StatelessWidget {
           child: CustomPaint(
             size: const Size.square(Tapbacks.box),
             painter: _Dots(
-              fill: mine ? cs.primary : cs.surfaceContainerHigh,
-              line: failed ? cs.error : (mine ? null : cs.outline),
-              ring: Theme.of(c).scaffoldBackgroundColor,
+              fill: failed
+                  ? cs.error
+                  : (mine ? cs.primary : cs.surfaceContainerHigh),
               tailLeft: tailLeft,
               // Sending dims the tapback; dots fill as it is delivered/seen.
               dim: mine && s == "sending",
@@ -151,7 +141,11 @@ class _One extends StatelessWidget {
                           opacity: mine && s == "sending" ? .5 : 1,
                           child: Text(
                             label,
-                            style: const TextStyle(fontSize: 15, height: 1),
+                            style: const TextStyle(
+                              fontFamily: emojiFamily,
+                              fontSize: 15,
+                              height: 1,
+                            ),
                           ),
                         ),
                       ),
@@ -192,21 +186,17 @@ class _One extends StatelessWidget {
   }
 }
 
-/// ReactionClipper's three circles, each with a 1 px background ring; the
-/// tail dots are hollow until [small] / [mid] fill them.
+/// OpenBubbles' ReactionClipper proportions, mirrored away from the bubble.
+/// The tail dots are hollow until [small] / [mid] fill them.
 class _Dots extends CustomPainter {
   const new({
     required this.fill,
-    required this.line,
-    required this.ring,
     required this.tailLeft,
     required this.dim,
     required this.small,
     required this.mid,
   });
   final Color fill;
-  final Color? line;
-  final Color ring;
   final bool tailLeft;
   final bool dim;
   final bool small;
@@ -222,10 +212,7 @@ class _Dots extends CustomPainter {
       (at(w * .9125, w * .9125), w * .0875, small),
     ];
     final color = dim ? fill.withValues(alpha: fill.a * .5) : fill;
-    for (final (o, r, _) in circles) {
-      canvas.drawCircle(o, r + 1, Paint()..color = ring);
-    }
-    for (final (i, (o, r, solid)) in circles.indexed) {
+    for (final (o, r, solid) in circles) {
       if (solid) {
         canvas.drawCircle(o, r, Paint()..color = color);
       } else {
@@ -238,24 +225,12 @@ class _Dots extends CustomPainter {
             ..strokeWidth = 1.5,
         );
       }
-      if (i == 0 && line != null) {
-        canvas.drawCircle(
-          o,
-          r - .5,
-          Paint()
-            ..color = line!
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = line == fill ? 1 : 1.25,
-        );
-      }
     }
   }
 
   @override
   bool shouldRepaint(_Dots old) =>
       old.fill != fill ||
-      old.line != line ||
-      old.ring != ring ||
       old.tailLeft != tailLeft ||
       old.dim != dim ||
       old.small != small ||
