@@ -1,6 +1,8 @@
 // After sign-in: unlock encrypted history before the inbox. Verify with
 // another of the account's devices (one broadcast to all of them, emoji in
 // verify_sheet.dart), else the recovery key, else skip for now.
+import "dart:async";
+
 import "package:flutter_hooks/flutter_hooks.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
 
@@ -21,23 +23,43 @@ class VerifyGate extends HookConsumerWidget {
   Widget build(BuildContext c, WidgetRef ref) {
     final s = session;
     final store = ref.watch(deviceSettingsProvider);
-    final key = "onboarding.verify.${s.userId()}";
-    final done = useState(s is! LiveSession || (store?.getBool(key) ?? false));
+    final dismissed = useState<LiveSession?>(null);
     final checked = useMemoized(
-      () => s is LiveSession && !done.value
-          ? s.e2EeStatus().then((v) => v.deviceVerified, onError: (_) => false)
-          : Future.syncValue(true),
+      () => s is LiveSession ? s.e2EeStatus() : null,
       [s],
     );
-    final verified = useFuture(checked);
+    final status = useFuture(checked, preserveState: false);
+    final device = status.data?.deviceId;
+    final key = device == null || device.isEmpty
+        ? null
+        : "onboarding.verify.${s.userId()}.$device";
+    Future<void> remember() async {
+      if (key == null || store == null || store.getBool(key) == true) return;
+      try {
+        await store.setBool(key, true);
+      } on Object catch (e) {
+        debugPrint("Could not remember verification onboarding: $e");
+      }
+    }
+    useEffect(() {
+      if (status.data?.deviceVerified == true || dismissed.value == s) {
+        unawaited(remember());
+      }
+      return null;
+    }, [key, store, status.data, dismissed.value]);
+    if (s is! LiveSession) return child;
     Future<void> finish() async {
-      await store?.setBool(key, true);
-      done.value = true;
+      if (c.mounted) dismissed.value = s;
     }
 
-    if (done.value || verified.data == true) return child;
-    if (!verified.hasData) return const Splash();
-    return _VerifyStep(session: s as LiveSession, onDone: finish);
+    final skip = dismissed.value == s || status.hasError ||
+        status.data?.deviceVerified == true || (key != null && store?.getBool(key) == true);
+    return IncomingVerification(
+      key: ObjectKey(s),
+      session: s,
+      onVerified: finish,
+      child: skip ? child : !status.hasData ? const Splash() : _VerifyStep(session: s, onDone: finish),
+    );
   }
 
   @override
@@ -66,12 +88,13 @@ class _VerifyStep extends HookWidget {
       error.value = null;
       try {
         await session.recover(recoveryKey: keyField.text.trim());
-        await onDone();
       } on Object {
-        error.value = "That key didn't work. Check it and try again.";
+        if (c.mounted) error.value = "That key didn't work. Check it and try again.";
+        return;
       } finally {
         if (c.mounted) busy.value = false;
       }
+      if (c.mounted) await onDone();
     }
 
     Widget pad(List<Widget> children) => Padding(
@@ -118,7 +141,7 @@ class _VerifyStep extends HookWidget {
                       onPressed: busy.value
                           ? null
                           : () async {
-                              if (await showVerification(c, session)) {
+                              if (await showVerification(c, session) && c.mounted) {
                                 await onDone();
                               }
                             },
