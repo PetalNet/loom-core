@@ -69,7 +69,26 @@ class MockLoom implements LoomSession, EventAnnotations {
   final _events = <String, List<Event>>{};
   final _unread = <String, int>{};
   int _sequence = 0;
-  final _pins = {'ines', 'milo', 'theo', 'june', 'studio', 'sage'};
+  final _pins = {
+    'ines',
+    'milo',
+    'theo',
+    'june',
+    'iris',
+    'sage',
+    'studio',
+    'darkroom',
+    'weekenders',
+    'printroom',
+    'gear',
+    'screenings',
+    'dispatch',
+    'marquee',
+    'courier',
+    'weather',
+    'calendar',
+    'relay',
+  };
   late final DateTime day;
 
   MockLoom({DateTime? now}) {
@@ -123,6 +142,14 @@ class MockLoom implements LoomSession, EventAnnotations {
     add('milo', 'Milo Reyes', [Network.discord], 'Found it!', 573, 1);
     add('theo', 'Theo Ellis', [Network.matrix], 'Recorder’s ready.', 555, 0);
     add(
+      'iris',
+      'Iris Hall',
+      [Network.discord],
+      'The new sleeve looks beautiful.',
+      548,
+      1,
+    );
+    add(
       'studio',
       'Studio radio',
       [Network.discord],
@@ -156,6 +183,136 @@ class MockLoom implements LoomSession, EventAnnotations {
       0,
       Kind.agents,
     );
+    add(
+      'darkroom',
+      'Darkroom',
+      [Network.discord],
+      'Remy: The new test strips are on the drying rack.',
+      515,
+      2,
+      Kind.channels,
+    );
+    add(
+      'weekenders',
+      'Weekend walks',
+      [Network.matrix],
+      'Theo: Meet at the west gate at ten?',
+      478,
+      0,
+      Kind.channels,
+    );
+    add(
+      'printroom',
+      'Print room',
+      [Network.chat],
+      'Nora: I booked the risograph for Friday.',
+      -392,
+      0,
+      Kind.channels,
+    );
+    add(
+      'marquee',
+      'Marquee',
+      [Network.discord],
+      'Two seats opened up for the late screening.',
+      449,
+      1,
+      Kind.agents,
+    );
+    add(
+      'courier',
+      'Parcel tracker',
+      [Network.matrix],
+      'Your film mailer arrived at the lab.',
+      -482,
+      0,
+      Kind.agents,
+    );
+    for (final (id, name, net, body, minute) in const [
+      (
+        'gear',
+        'Gear swap',
+        Network.discord,
+        'Ash: Does anyone need a spare light meter?',
+        485,
+      ),
+      (
+        'screenings',
+        'Screenings',
+        Network.chat,
+        'Lev: The archive print is here.',
+        461,
+      ),
+      (
+        'listening',
+        'Listening room',
+        Network.matrix,
+        'Milo: Side B starts in five minutes.',
+        454,
+      ),
+      (
+        'edits',
+        'Edit suite',
+        Network.discord,
+        'June: Version three is up for review.',
+        420,
+      ),
+      (
+        'crew',
+        'Studio crew',
+        Network.chat,
+        'Nora: Sunday’s rota is on the board.',
+        -360,
+      ),
+    ]) {
+      add(id, name, [net], body, minute, 0, Kind.channels);
+    }
+    for (final (id, name, net, body, minute) in const [
+      (
+        'weather',
+        'Weather',
+        Network.matrix,
+        'Clear skies for the walk to the studio.',
+        512,
+      ),
+      (
+        'calendar',
+        'Daybook',
+        Network.chat,
+        'Listening session at ten today.',
+        503,
+      ),
+      (
+        'relay',
+        'Relay',
+        Network.discord,
+        'All three bridges are connected.',
+        421,
+      ),
+      (
+        'library',
+        'Library',
+        Network.matrix,
+        'Your reserved catalogue is ready.',
+        410,
+      ),
+      (
+        'metronome',
+        'Metronome',
+        Network.discord,
+        'Last rehearsal: 92 BPM.',
+        399,
+      ),
+      (
+        'proofs',
+        'Proof reader',
+        Network.chat,
+        'The contact sheets finished exporting.',
+        -240,
+      ),
+    ]) {
+      add(id, name, [net], body, minute, 0, Kind.agents);
+    }
     add(
       'rowan',
       'Rowan Chen',

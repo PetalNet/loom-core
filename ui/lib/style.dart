@@ -14,6 +14,11 @@ export 'package:material_ui/material_ui.dart';
 export 'loom.dart';
 
 const blue = Color(0xff2d6cf6);
+const _sheet = Color(0xff18181a);
+const _tile = Color(0xff26262a);
+const chipIdle = Color(0xff1d1d1f);
+const chipPaper = Color(0xfff2f2f2);
+const chipInk = Color(0xff111111);
 const textFamily = 'Schibsted Grotesk';
 const figures = TextStyle(
   fontFamily: textFamily,
@@ -21,30 +26,69 @@ const figures = TextStyle(
 );
 bool dark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
 Color muted(BuildContext c) =>
-    dark(c) ? const Color(0xffabb1b6) : const Color(0xff545c63);
-Color plate(BuildContext c) =>
-    dark(c) ? const Color(0xff202428) : const Color(0xffe9ecee);
+    dark(c) ? const Color(0xffa8a8a8) : const Color(0xff545c63);
+Color plate(BuildContext c) => dark(c) ? _tile : const Color(0xffe9ecee);
 ThemeData theme(bool night) {
   final bg = night ? const Color(0xff0a0a0a) : const Color(0xfffafaf8);
-  final scheme =
-      ColorScheme.fromSeed(
-        seedColor: blue,
-        brightness: night ? Brightness.dark : Brightness.light,
-      ).copyWith(
-        surface: bg,
-        primary: night ? const Color(0xffe5e7eb) : const Color(0xff27292b),
-      );
+  final scheme = night
+      ? ColorScheme.dark(
+          primary: chipPaper,
+          onPrimary: chipInk,
+          secondary: chipPaper,
+          onSecondary: chipInk,
+          secondaryContainer: const Color(0xff26324a),
+          onSecondaryContainer: chipPaper,
+          surface: bg,
+          onSurface: chipPaper,
+          onSurfaceVariant: const Color(0xffa8a8a8),
+          surfaceContainerLowest: bg,
+          surfaceContainerLow: _sheet,
+          surfaceContainer: _sheet,
+          surfaceContainerHigh: _tile,
+          surfaceContainerHighest: _tile,
+          surfaceTint: Colors.transparent,
+        )
+      : ColorScheme.fromSeed(seedColor: blue)
+            .copyWith(surface: bg, primary: const Color(0xff27292b));
   return ThemeData(
     colorScheme: scheme,
     fontFamily: textFamily,
     scaffoldBackgroundColor: bg,
+    applyElevationOverlayColor: false,
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: night ? _sheet : null,
+      modalBackgroundColor: night ? _sheet : null,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      modalElevation: 0,
+    ),
+    chipTheme: ChipThemeData(
+      backgroundColor: night ? chipIdle : null,
+      selectedColor: night ? chipPaper : null,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      pressElevation: 0,
+      labelStyle: night
+          ? TextStyle(
+              color: WidgetStateColor.resolveWith(
+                (states) =>
+                    states.contains(WidgetState.selected) ? chipInk : chipPaper,
+              ),
+            )
+          : null,
+    ),
+    cardTheme: CardThemeData(
+      color: night ? _tile : null,
+      elevation: 0,
+      surfaceTintColor: Colors.transparent,
+    ),
     appBarTheme: AppBarTheme(
       backgroundColor: bg,
       surfaceTintColor: Colors.transparent,
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: night ? const Color(0xff202428) : const Color(0xffe9ecee),
+      fillColor: night ? _tile : const Color(0xffe9ecee),
       border: const OutlineInputBorder(
         borderSide: BorderSide.none,
         borderRadius: BorderRadius.all(Radius.circular(2)),
@@ -184,6 +228,12 @@ class Avatar extends ConsumerWidget {
       'june': 'camera',
       'studio': 'rocket',
       'sage': 'coffee',
+      'iris': 'rocket',
+      'darkroom': 'camera',
+      'weekenders': 'meadow',
+      'printroom': 'coffee',
+      'gear': 'chelsea',
+      'screenings': 'deep-field',
     }[p.id];
     final routes =
         [
@@ -196,6 +246,8 @@ class Avatar extends ConsumerWidget {
                   .contains(NetworkOption.icon),
             )
             .toList();
+    final ring = routes.length > 1 ? 2.0 : 0.0;
+    const step = 14.0;
     return SizedBox(
       width: size,
       height: size,
@@ -228,7 +280,15 @@ class Avatar extends ConsumerWidget {
                   : Icon(
                       p.kind == Kind.channels
                           ? Symbols.radio_rounded
-                          : Symbols.smart_toy_rounded,
+                          : switch (p.id) {
+                              'weather' => Symbols.wb_sunny_rounded,
+                              'calendar' => Symbols.calendar_month_rounded,
+                              'relay' => Symbols.hub_rounded,
+                              'marquee' => Symbols.movie_rounded,
+                              'courier' => Symbols.local_shipping_rounded,
+                              'dispatch' => Symbols.newspaper_rounded,
+                              _ => Symbols.smart_toy_rounded,
+                            },
                       size: size * .48,
                     ),
             ),
@@ -238,18 +298,26 @@ class Avatar extends ConsumerWidget {
               bottom: 0,
               right: 0,
               child: SizedBox(
-                width: 17 + (routes.length - 1) * 13,
-                height: 17,
+                width: 17 + 2 * ring + (routes.length - 1) * step,
+                height: 17 + 2 * ring + (routes.length - 1) * 2,
                 child: Stack(
                   children: [
                     for (final (i, r) in routes.indexed)
                       Positioned(
-                        left: i * 13,
-                        child: Mark(
-                          r.network,
-                          size: 17,
-                          active: r.roomId == active,
-                          element: p.id == 'theo',
+                        left: i * step,
+                        top: i * 2,
+                        child: Container(
+                          padding: EdgeInsets.all(ring),
+                          decoration: BoxDecoration(
+                            color: Theme.of(c).scaffoldBackgroundColor,
+                            borderRadius: BorderRadius.circular(3 + ring),
+                          ),
+                          child: Mark(
+                            r.network,
+                            size: 17,
+                            active: r.roomId == active,
+                            element: p.id == 'theo',
+                          ),
                         ),
                       ),
                   ],

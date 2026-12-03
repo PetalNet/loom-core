@@ -17,7 +17,7 @@ import 'openbubbles/reaction_clipper.dart';
 import 'style.dart';
 import 'providers.dart';
 
-const _sent = Color(0xff1982fc);
+const _sent = blue;
 Color _received(BuildContext c) =>
     dark(c) ? const Color(0xff323332) : const Color(0xffe9e9e8);
 const _reactions = {
@@ -120,6 +120,7 @@ class _ConversationState extends ConsumerState<Conversation> {
     FocusScope.of(context).unfocus();
     final choice = await showModalBottomSheet<AttachmentChoice>(
       context: context,
+      barrierColor: dark(context) ? Colors.transparent : null,
       isScrollControlled: true,
       clipBehavior: Clip.antiAlias,
       shape: const RoundedRectangleBorder(
@@ -324,7 +325,7 @@ class _ConversationState extends ConsumerState<Conversation> {
     final command = ref.watch(sendProvider(widget.session, route.roomId));
     final sending = command.isLoading;
     return Scaffold(
-      backgroundColor: dark(c) ? Colors.black : Colors.white,
+      backgroundColor: dark(c) ? null : Colors.white,
       appBar: AppBar(
         actions: [
           IconButton(
@@ -529,7 +530,9 @@ class _ConversationState extends ConsumerState<Conversation> {
                                                 ),
                                                 child: ColoredBox(
                                                   color: dark(c)
-                                                      ? Colors.black
+                                                      ? Theme.of(
+                                                          c,
+                                                        ).scaffoldBackgroundColor
                                                       : Colors.white,
                                                   child: const SizedBox.square(
                                                     dimension: 37,
@@ -763,13 +766,13 @@ class _ConversationState extends ConsumerState<Conversation> {
 
   Widget _stamp(String label, String time, [String? network]) => Text.rich(
     TextSpan(
-      style: type(12, FontWeight.w400, muted(context)),
+      style: type(12, FontWeight.w400, muted(context)).merge(figures),
       children: [
         TextSpan(
           text: '$label ',
           style: const TextStyle(fontWeight: FontWeight.w600),
         ),
-        TextSpan(text: time, style: figures),
+        TextSpan(text: time),
         if (network != null) TextSpan(text: ' · $network'),
       ],
     ),

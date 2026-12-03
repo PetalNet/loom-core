@@ -61,7 +61,7 @@ class _DelayedSend extends MockLoom {
 
 void main() {
   testWidgets(
-    'at S23+ width the final row clears New chat and Low scrolls into reach',
+    'last chat clears the floating bar; Low and Archive are in Search',
     (tester) async {
       tester.view.devicePixelRatio = 450 / 160;
       tester.view.physicalSize = const Size(1080, 2340);
@@ -80,12 +80,16 @@ void main() {
       final last = tester.getRect(find.widgetWithText(ListTile, 'Ruth Finn'));
       final fab = tester.getRect(find.byType(FloatingActionButton));
       expect(last.bottom, lessThanOrEqualTo(fab.top));
-      await tester.drag(find.text('Agents'), const Offset(-240, 0));
+      expect(find.text('Low'), findsNothing);
+      await tester.tap(find.byTooltip('Search'));
       await tester.pumpAndSettle();
-      expect(tester.getRect(find.text('Low')).right, lessThan(384));
       await tester.tap(find.text('Low'));
       await tester.pumpAndSettle();
       expect(find.text('Rowan Chen'), findsOneWidget);
+      await tester.tap(find.text('Archive'));
+      await tester.pumpAndSettle();
+      expect(find.text('Alex Bell'), findsOneWidget);
+      expect(find.text('Rowan Chen'), findsNothing);
     },
   );
   test(
