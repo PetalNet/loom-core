@@ -265,19 +265,12 @@ class _Dots extends CustomPainter {
 /// Under a bubble with one of your tapbacks failed: the composer-error red
 /// line. Retriable bridge failures offer an explicit Retry instead.
 class TapbackRetry extends StatelessWidget {
-  const new({required this.entries, required this.onRetry, super.key});
-  final List<TapbackEntry> entries;
+  const new({required this.bad, required this.onRetry, super.key});
+  final TapbackEntry bad;
   final ValueChanged<String> onRetry;
 
   @override
   Widget build(BuildContext c) {
-    final bad = entries
-        .where(
-          (t) =>
-              t.mine && (t.step?.step == "failed" || (t.step?.retry ?? false)),
-        )
-        .firstOrNull;
-    if (bad == null) return const SizedBox.shrink();
     final cs = Theme.of(c).colorScheme;
     final retry = bad.step?.retry ?? false;
     return MouseRegion(
@@ -311,7 +304,7 @@ class TapbackRetry extends StatelessWidget {
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
     super.debugFillProperties(properties);
     properties
-      ..add(IterableProperty<TapbackEntry>("entries", entries))
+      ..add(DiagnosticsProperty<TapbackEntry>("bad", bad))
       ..add(ObjectFlagProperty<ValueChanged<String>>.has("onRetry", onRetry));
   }
 }
