@@ -95,9 +95,26 @@ class Inbox extends HookConsumerWidget {
                   )),
         )
         .toList();
-    final pins = !search
-        ? visible.where((r) => r.pinned).take(6).toList()
-        : <ThreadRow>[];
+    // The top grid (desktop9): pinned people, else the people you talked to
+    // most recently. Loom has no message-frequency data yet, so recency of
+    // one-to-one chats stands in for "frequent".
+    final direct = {
+      for (final r
+          in ref.watch(roomListProvider(session)).value?.unlock ??
+              const <RoomSummary>[])
+        if (r.isDirect) r.id,
+    };
+    final pinned = visible.where((r) => r.pinned).take(6).toList();
+    final pins = search || filter.value != "Chats"
+        ? <ThreadRow>[]
+        : pinned.isNotEmpty || session is MockLoom
+        ? pinned
+        : visible
+              .where(
+                (r) => r.contact.routes.every((e) => direct.contains(e.roomId)),
+              )
+              .take(6)
+              .toList();
     visible.removeWhere(pins.contains);
     void pick(ThreadRow r) {
       open(r.contact, room: r.latest.roomId);
@@ -149,102 +166,115 @@ class Inbox extends HookConsumerWidget {
                       ),
                     ),
                   ),
-                if (pins.isNotEmpty)
-                  SliverToBoxAdapter(
-                    child: Column(
-                      children: [
-                        const SizedBox(height: 12),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
-                          child: LayoutBuilder(
-                            builder: (_, bounds) => Wrap(
-                              runSpacing: 4,
+                if (pins.isNotEmpty) ...[
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(12, 16, 12, 0),
+                    sliver: SliverGrid.builder(
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 3,
+                            mainAxisExtent: 120,
+                          ),
+                      itemCount: pins.length,
+                      itemBuilder: (c, i) {
+                        final r = pins[i];
+                        final unread = read.value.contains(r.contact.id)
+                            ? 0
+                            : r.unread;
+                        return InkWell(
+                          borderRadius: BorderRadius.circular(16),
+                          onTap: () => pick(r),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 4,
+                            ),
+                            child: Column(
                               children: [
-                                for (final r in pins)
-                                  SizedBox(
-                                    width: bounds.maxWidth / 3,
-                                    child: InkWell(
-                                      onTap: () => pick(r),
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          vertical: 6,
-                                        ),
-                                        child: Column(
-                                          children: [
-                                            Hero(
-                                              tag: r.contact.id,
-                                              child: Avatar(
-                                                r.contact,
-                                                size: 72,
-                                                active:
-                                                    read.value.contains(
-                                                          r.contact.id,
-                                                        ) ||
-                                                        r.unread == 0
-                                                    ? null
-                                                    : r.latest.roomId,
-                                              ),
-                                            ),
-                                            const SizedBox(height: 6),
-                                            Text(
-                                              r.contact.name.split(" ").first,
-                                              style: type(15, FontWeight.w600),
-                                            ),
-                                            const SizedBox(height: 5),
-                                            Container(
-                                              margin:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 4,
-                                                  ),
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 7,
-                                                    vertical: 4,
-                                                  ),
-                                              decoration: BoxDecoration(
-                                                color: plate(c),
-                                                borderRadius:
-                                                    BorderRadius.circular(12),
-                                              ),
-                                              child: Text(
-                                                r.latest.body,
-                                                maxLines: 2,
-                                                textAlign: TextAlign.center,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: type(
-                                                  11,
-                                                  FontWeight.w400,
-                                                  muted(c),
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
+                                Stack(
+                                  clipBehavior: Clip.none,
+                                  children: [
+                                    Hero(
+                                      tag: r.contact.id,
+                                      child: Avatar(
+                                        r.contact,
+                                        size: 64,
+                                        active: r.latest.roomId,
                                       ),
                                     ),
+                                    if (unread > 0)
+                                      Positioned(
+                                        top: -2,
+                                        right: -2,
+                                        child: _Count(unread),
+                                      ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  r.contact.name.split(" ").first,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: type(
+                                    13,
+                                    FontWeight.w500,
+                                    Theme.of(c).colorScheme.onSurface,
                                   ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  r.latest.body,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.center,
+                                  style: type(12, FontWeight.w400, muted(c)),
+                                ),
                               ],
                             ),
                           ),
-                        ),
-                      ],
+                        );
+                      },
                     ),
                   ),
-                const SliverToBoxAdapter(child: SizedBox(height: 12)),
-                if (visible.isEmpty)
                   SliverToBoxAdapter(
                     child: Padding(
-                      padding: const EdgeInsets.all(24),
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
                       child: Text(
-                        s.hasError
-                            ? "Could not load inbox."
-                            : s.hasValue
-                            ? (query.value.isEmpty
-                                  ? "All caught up."
-                                  : "No matching conversations.")
-                            : "Loading inbox…",
+                        "Recent",
+                        style: type(14, FontWeight.w500, muted(c)),
                       ),
                     ),
+                  ),
+                ],
+                const SliverToBoxAdapter(child: SizedBox(height: 12)),
+                if (visible.isEmpty && pins.isEmpty)
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: s.hasError
+                        ? const EmptyState(
+                            Symbols.error_rounded,
+                            "Can't load your chats",
+                            "Check the connection; Loom retries on its own.",
+                          )
+                        : !s.hasValue
+                        ? const KnotLoader()
+                        : query.value.isNotEmpty
+                        ? const EmptyState(
+                            Symbols.search_off_rounded,
+                            "No matches",
+                            "Try a name, a number or words from a message.",
+                          )
+                        : filter.value == "Archive"
+                        ? const EmptyState(
+                            Symbols.archive_rounded,
+                            "Nothing archived",
+                            "Long-press a chat and pick Archive to tuck it here. New messages bring it back.",
+                          )
+                        : const EmptyState(
+                            Symbols.chat_rounded,
+                            "No chats yet",
+                            "Start one with +, or connect a network in Settings.",
+                          ),
                   ),
                 SliverList.builder(
                   itemCount: visible.length,
@@ -375,6 +405,37 @@ class Inbox extends HookConsumerWidget {
   }
 }
 
+/// Unread count: a 20 dp primary pill (desktop9 rows and grid).
+class _Count extends StatelessWidget {
+  const new(this.n);
+  final int n;
+
+  @override
+  Widget build(BuildContext c) {
+    final cs = Theme.of(c).colorScheme;
+    return Container(
+      constraints: const BoxConstraints(minWidth: 20),
+      height: 20,
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: cs.primary,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Text(
+        "$n",
+        style: type(12, FontWeight.w700, cs.onPrimary).merge(figures),
+      ),
+    );
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties.add(IntProperty("n", n));
+  }
+}
+
 class _RowText extends StatelessWidget {
   const new({
     required this.name,
@@ -439,20 +500,7 @@ class _RowText extends StatelessWidget {
             ),
             if (bold) ...[
               const SizedBox(width: 8),
-              Container(
-                constraints: const BoxConstraints(minWidth: 20),
-                height: 20,
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: cs.primary,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  "$unread",
-                  style: type(12, FontWeight.w700, cs.onPrimary).merge(figures),
-                ),
-              ),
+              _Count(unread),
             ],
           ],
         ),
@@ -508,7 +556,8 @@ class _Toolbar extends StatelessWidget {
               boxShadow: shadow,
             ),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 7),
+              // 7 dp all round: a 52 dp pill like the FAB, per desktop9.
+              padding: const EdgeInsets.all(7),
               child: Row(
                 children: [
                   SizedBox.square(

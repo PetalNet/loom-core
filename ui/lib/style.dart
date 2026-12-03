@@ -1,4 +1,7 @@
+import "dart:async";
+
 import "package:flutter/foundation.dart";
+import "package:flutter_hooks/flutter_hooks.dart";
 import "package:flutter_svg/flutter_svg.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:material_symbols_icons/symbols.dart";
@@ -82,7 +85,309 @@ ThemeData theme({required bool night}) {
       backgroundColor: scheme.surface,
       surfaceTintColor: Colors.transparent,
     ),
+    // Stock widgets take the locked mocks' shapes (stock1–3): menus in the
+    // long-press menu's surface, pill fields like the composer, pill buttons.
+    popupMenuTheme: PopupMenuThemeData(
+      color: scheme.surfaceContainerHigh,
+      surfaceTintColor: Colors.transparent,
+      elevation: 3,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      menuPadding: const EdgeInsets.all(6),
+      textStyle: type(14, FontWeight.w400, scheme.onSurface),
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: scheme.surfaceContainer,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+      hintStyle: type(15, FontWeight.w400, scheme.onSurfaceVariant),
+      floatingLabelBehavior: FloatingLabelBehavior.never,
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(24),
+        borderSide: BorderSide.none,
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(24),
+        borderSide: BorderSide(color: scheme.primary, width: 1.5),
+      ),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(64, 48),
+        shape: const StadiumBorder(),
+        textStyle: type(15, FontWeight.w600),
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        minimumSize: const Size(64, 48),
+        shape: const StadiumBorder(),
+        textStyle: type(15, FontWeight.w600),
+      ),
+    ),
+    switchTheme: const SwitchThemeData(
+      thumbIcon: WidgetStatePropertyAll(null),
+      trackOutlineWidth: WidgetStatePropertyAll(1.5),
+    ),
   );
+}
+
+/// Settings (stock3, 9): an accent header over a grouped tonal card with
+/// 24 dp corners; rows split by hairlines. No stock ListTile look.
+class SettingsGroup extends StatelessWidget {
+  const new(this.title, this.rows, {super.key});
+  final String title;
+  final List<Widget> rows;
+
+  @override
+  Widget build(BuildContext c) {
+    final s = Theme.of(c).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Text(title, style: type(13, FontWeight.w600, s.primary)),
+          ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: s.surfaceContainerHigh,
+              borderRadius: BorderRadius.circular(24),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(24),
+              child: Column(
+                children: [
+                  for (final (i, r) in rows.indexed) ...[
+                    if (i > 0)
+                      Divider(
+                        height: 1,
+                        indent: 16,
+                        endIndent: 16,
+                        color: s.outlineVariant.withValues(alpha: .5),
+                      ),
+                    r,
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(StringProperty("title", title))
+      ..add(IterableProperty<Widget>("rows", rows));
+  }
+}
+
+/// One row in a [SettingsGroup]: title, optional detail line, and a trailing
+/// switch or chevron. A switch row toggles from anywhere on the row.
+class SettingsRow extends StatelessWidget {
+  const new(
+    this.title, {
+    this.detail,
+    this.leading,
+    this.value,
+    this.onChanged,
+    this.onTap,
+    super.key,
+  });
+  final String title;
+  final String? detail;
+  final Widget? leading;
+  final bool? value;
+  final ValueChanged<bool>? onChanged;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext c) {
+    final s = Theme.of(c).colorScheme;
+    final v = value;
+    return InkWell(
+      onTap: v != null && onChanged != null ? () => onChanged!(!v) : onTap,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 56),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Row(
+            spacing: 14,
+            children: [
+              ?leading,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(title, style: type(15, FontWeight.w400, s.onSurface)),
+                    if (detail case final d?)
+                      Text(
+                        d,
+                        style: type(12.5, FontWeight.w400, s.onSurfaceVariant),
+                      ),
+                  ],
+                ),
+              ),
+              if (v != null)
+                Switch(value: v, onChanged: onChanged)
+              else if (onTap != null)
+                Icon(
+                  Symbols.chevron_right_rounded,
+                  size: 20,
+                  color: s.onSurfaceVariant,
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(StringProperty("title", title))
+      ..add(StringProperty("detail", detail))
+      ..add(FlagProperty("value", value: value, ifTrue: "on"))
+      ..add(ObjectFlagProperty<ValueChanged<bool>?>.has("onChanged", onChanged))
+      ..add(ObjectFlagProperty<VoidCallback?>.has("onTap", onTap));
+  }
+}
+
+/// Empty state (stock3, 10): a 96 dp tonal circle with an icon, a title
+/// saying what the screen is, and one line saying how to fill it.
+class EmptyState extends StatelessWidget {
+  const new(this.icon, this.title, this.line, {super.key});
+  final IconData icon;
+  final String title;
+  final String line;
+
+  @override
+  Widget build(BuildContext c) {
+    final s = Theme.of(c).colorScheme;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 320),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 96,
+                height: 96,
+                decoration: BoxDecoration(
+                  color: s.surfaceContainerHigh,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, size: 40, color: s.onSurfaceVariant),
+              ),
+              const SizedBox(height: 24),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: type(22, FontWeight.w500, s.onSurface),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                line,
+                textAlign: TextAlign.center,
+                style: type(
+                  14,
+                  FontWeight.w400,
+                  s.onSurfaceVariant,
+                ).copyWith(height: 21 / 14),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(DiagnosticsProperty<IconData>("icon", icon))
+      ..add(StringProperty("title", title))
+      ..add(StringProperty("line", line));
+  }
+}
+
+/// Loading (stock1, 1): the Loom knot instead of a spinner, breathing; a bar
+/// and a label only when there is a real count to show.
+class KnotLoader extends HookWidget {
+  const new({this.done, this.total, this.label, super.key});
+  final int? done;
+  final int? total;
+  final String? label;
+
+  @override
+  Widget build(BuildContext c) {
+    final s = Theme.of(c).colorScheme;
+    final still = MediaQuery.disableAnimationsOf(c);
+    final pulse = useAnimationController(
+      duration: const Duration(milliseconds: 1400),
+    );
+    useEffect(() {
+      if (!still) pulse.repeat(reverse: true);
+      return null;
+    }, [still]);
+    final counted = done != null && total != null && total! > 0;
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          FadeTransition(
+            opacity: Tween<double>(begin: .55, end: 1).animate(pulse),
+            child: SvgPicture.asset(
+              "assets/loom-logo.svg",
+              width: 72,
+              height: 72,
+              semanticsLabel: "Loading",
+            ),
+          ),
+          if (counted) ...[
+            const SizedBox(height: 28),
+            SizedBox(
+              width: 140,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(2),
+                child: LinearProgressIndicator(
+                  value: done! / total!,
+                  minHeight: 4,
+                  color: s.primary,
+                  backgroundColor: s.surfaceContainerHigh,
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              label ?? "Syncing $done of $total chats",
+              style: type(13, FontWeight.w400, s.onSurfaceVariant),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(IntProperty("done", done))
+      ..add(IntProperty("total", total))
+      ..add(StringProperty("label", label));
+  }
 }
 
 TextStyle type(
@@ -236,6 +541,16 @@ class Avatar extends ConsumerWidget {
                   .contains(NetworkOption.icon),
             )
             .toList();
+    // One badge per network (merged contacts often have several rooms on
+    // the same network), the active one in front. Past three, show two
+    // marks and a +N pill so the fan stays inside the avatar.
+    final nets = <Network>[];
+    for (final r in routes.reversed) {
+      if (!nets.contains(r.network)) nets.add(r.network);
+    }
+    final extra = nets.length > 3 ? nets.length - 2 : 0;
+    final shown = (extra > 0 ? nets.take(2) : nets).toList().reversed.toList();
+    final slots = shown.length + (extra > 0 ? 1 : 0);
     // Mock geometry: a 16 dp badge on 40 dp avatars, 20 dp on 64 dp pins,
     // 3 dp past the corner, cut out of the avatar by a 2 dp surface ring;
     // more networks fan out to the left.
@@ -289,18 +604,18 @@ class Avatar extends ConsumerWidget {
                     ),
             ),
           ),
-          if (badges && routes.isNotEmpty)
+          if (badges && nets.isNotEmpty)
             Positioned(
               bottom: -3 - ring,
               right: -3 - ring,
               child: SizedBox(
-                width: mark + 2 * ring + (routes.length - 1) * step,
+                width: mark + 2 * ring + (slots - 1) * step,
                 height: mark + 2 * ring,
                 child: Stack(
                   children: [
-                    for (final (i, r) in routes.indexed)
+                    if (extra > 0)
                       Positioned(
-                        right: (routes.length - 1 - i) * step,
+                        left: 0,
                         top: 0,
                         child: Container(
                           padding: const EdgeInsets.all(ring),
@@ -310,11 +625,40 @@ class Avatar extends ConsumerWidget {
                               mark * .35 + ring,
                             ),
                           ),
-                          child: Mark(
-                            r.network,
-                            size: mark,
-                            element: p.id == "theo",
+                          child: Container(
+                            width: mark,
+                            height: mark,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: Theme.of(c)
+                                  .colorScheme
+                                  .surfaceContainerHighest,
+                              borderRadius: BorderRadius.circular(mark * .35),
+                            ),
+                            child: Text(
+                              "+$extra",
+                              style: type(
+                                mark * .55,
+                                FontWeight.w700,
+                                Theme.of(c).colorScheme.onSurface,
+                              ).copyWith(height: 1),
+                            ),
                           ),
+                        ),
+                      ),
+                    for (final (i, n) in shown.indexed)
+                      Positioned(
+                        right: (shown.length - 1 - i) * step,
+                        top: 0,
+                        child: Container(
+                          padding: const EdgeInsets.all(ring),
+                          decoration: BoxDecoration(
+                            color: bg,
+                            borderRadius: BorderRadius.circular(
+                              mark * .35 + ring,
+                            ),
+                          ),
+                          child: Mark(n, size: mark, element: p.id == "theo"),
                         ),
                       ),
                   ],

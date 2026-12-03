@@ -83,7 +83,9 @@ class _ConversationState extends ConsumerState<Conversation> {
   final GlobalKey firstUnread = GlobalKey();
   bool scrolledUp = false;
   bool freshBelow = false;
-  int seen = 0;
+
+  /// Newest event seen; only a newer one (not older history) lights the dot.
+  String? seen;
 
   @override
   void initState() {
@@ -347,6 +349,15 @@ class _ConversationState extends ConsumerState<Conversation> {
     widget.tick();
     setState(() => error = null);
     final target = route;
+    if (editing case final e?) {
+      if (text == e.body) return cancelEdit();
+      if (await submitEdit(ref, widget.session, e, text)) {
+        if (mounted) cancelEdit();
+      } else if (mounted) {
+        setState(() => error = "Edit not confirmed.");
+      }
+      return;
+    }
     final quoted = replyTo;
     if (quoted != null) {
       try {
@@ -447,6 +458,7 @@ class _ConversationState extends ConsumerState<Conversation> {
       case null || MessageAction.copy:
         return;
       case MessageAction.reply:
+        if (editing != null) cancelEdit();
         setState(() {
           replyTo = e;
           if (route.roomId != e.roomId) {
@@ -484,7 +496,7 @@ class _ConversationState extends ConsumerState<Conversation> {
           reactTo = e;
         });
       case MessageAction.edit:
-        return await edit(e);
+        edit(e);
       case MessageAction.delete:
         final net = networkOf(e.roomId);
         final ok = await confirm(
@@ -516,36 +528,27 @@ class _ConversationState extends ConsumerState<Conversation> {
     }
   }
 
-  Future<void> edit(Event e) async {
-    final field = TextEditingController(text: e.body);
-    final body = await showDialog<String>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text("Edit message"),
-        content: TextField(
-          controller: field,
-          autofocus: true,
-          minLines: 1,
-          maxLines: 6,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(c),
-            child: const Text("Cancel"),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(c, field.text.trim()),
-            child: const Text("Save"),
-          ),
-        ],
-      ),
-    );
-    field.dispose();
-    if (!mounted || body == null || body.isEmpty || body == e.body) return;
-    if (!await submitEdit(ref, widget.session, e, body) && mounted) {
-      setState(() => error = "Edit not confirmed.");
-    }
+  /// Edit happens in the composer: the bar above the field says what is
+  /// being edited, the draft holds its text, and send saves it.
+  Event? editing;
+
+  void edit(Event e) {
+    setState(() {
+      editing = e;
+      replyTo = null;
+      panel = false;
+      draft.value = TextEditingValue(
+        text: e.body,
+        selection: TextSelection.collapsed(offset: e.body.length),
+      );
+    });
+    field.requestFocus();
   }
+
+  void cancelEdit() => setState(() {
+    editing = null;
+    draft.clear();
+  });
 
   @override
   Widget build(BuildContext c) {
@@ -555,9 +558,10 @@ class _ConversationState extends ConsumerState<Conversation> {
       for (final Event e in s.value?.unlock ?? const <Event>[])
         if (!_hidden.contains((e.roomId, e.id))) e,
     ];
-    if (list.length > seen) {
-      if (seen > 0 && scrolledUp) freshBelow = true;
-      seen = list.length;
+    final newest = list.lastOrNull?.id;
+    if (newest != seen) {
+      if (seen != null && scrolledUp) freshBelow = true;
+      seen = newest;
     }
     final command = ref.watch(sendMessage((widget.session, route.roomId)));
     final sending = command is MutationPending || uploading;
@@ -685,13 +689,14 @@ class _ConversationState extends ConsumerState<Conversation> {
                     child: Builder(
                       builder: (c) {
                         if (!s.hasValue || s.hasError) {
-                          return Center(
-                            child: Text(
-                              s.hasError
-                                  ? "Timeline unavailable."
-                                  : "Loading messages…",
-                            ),
-                          );
+                          // Errors are red, in the error colour (stock3, 11).
+                          return s.hasError
+                              ? const EmptyState(
+                                  Symbols.error_rounded,
+                                  "Can't load this chat",
+                                  "Loom will retry when the connection is back.",
+                                )
+                              : const KnotLoader();
                         }
                         return ListView.builder(
                           controller: scroll,
@@ -940,7 +945,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                   if (scrolledUp)
                     Positioned(
                       right: 16,
-                      bottom: 8,
+                      bottom: 12,
                       child: _JumpDown(fresh: freshBelow, onTap: jumpDown),
                     ),
                 ],
@@ -1042,23 +1047,30 @@ class _ConversationState extends ConsumerState<Conversation> {
                               LogicalKeyboardKey.enter,
                             ): () =>
                                 unawaited(send()),
+                          const SingleActivator(LogicalKeyboardKey.escape): () {
+                            if (editing != null) cancelEdit();
+                          },
                         },
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            if (replyTo case final r?)
+                            if (editing ?? replyTo case final r?)
                               Padding(
                                 padding: const EdgeInsets.fromLTRB(16, 8, 4, 0),
                                 child: Row(
                                   spacing: 6,
                                   children: [
                                     Icon(
-                                      Symbols.reply_rounded,
+                                      editing != null
+                                          ? Symbols.edit_rounded
+                                          : Symbols.reply_rounded,
                                       size: 16,
                                       color: muted(c),
                                     ),
                                     Text(
-                                      r.delivery == Delivery.received
+                                      editing != null
+                                          ? "Editing"
+                                          : r.delivery == Delivery.received
                                           ? p.name
                                           : "You",
                                       style: type(
@@ -1080,11 +1092,15 @@ class _ConversationState extends ConsumerState<Conversation> {
                                       ),
                                     ),
                                     IconButton(
-                                      tooltip: "Cancel reply",
+                                      tooltip: editing != null
+                                          ? "Cancel edit"
+                                          : "Cancel reply",
                                       visualDensity: VisualDensity.compact,
                                       iconSize: 18,
-                                      onPressed: () =>
-                                          setState(() => replyTo = null),
+                                      onPressed: editing != null
+                                          ? cancelEdit
+                                          : () =>
+                                                setState(() => replyTo = null),
                                       icon: const Icon(Symbols.close_rounded),
                                     ),
                                   ],
@@ -1360,9 +1376,10 @@ class _ConversationState extends ConsumerState<Conversation> {
       ..add(DiagnosticsProperty<GlobalKey>("firstUnread", firstUnread))
       ..add(DiagnosticsProperty<bool>("scrolledUp", scrolledUp))
       ..add(DiagnosticsProperty<bool>("freshBelow", freshBelow))
-      ..add(IntProperty("seen", seen))
+      ..add(StringProperty("seen", seen))
       ..add(DiagnosticsProperty<bool>("uploading", uploading))
       ..add(DiagnosticsProperty<Event?>("replyTo", replyTo))
+      ..add(DiagnosticsProperty<Event?>("editing", editing))
       ..add(DiagnosticsProperty<bool>("paging", paging))
       ..add(DiagnosticsProperty<bool>("atStart", atStart));
   }

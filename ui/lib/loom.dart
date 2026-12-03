@@ -243,7 +243,7 @@ class PeopleBook {
         latest: (
           id: r.id,
           roomId: r.id,
-          body: r.lastMessage ?? "",
+          body: plain(r.lastMessage ?? ""),
           time: DateTime.fromMillisecondsSinceEpoch(r.lastTs?.toInt() ?? 0),
           delivery: r.lastSender == me ? Delivery.sent : Delivery.received,
           readAt: null,
@@ -271,6 +271,19 @@ const _messageKinds = {
   "sticker",
 };
 
+/// Some bridges put HTML-escaped text in the plain `body` (Google Chat sends
+/// `&lt;name@x&gt;`). Decode the five XML entities once, `&amp;` last, so a
+/// literal "&amp;lt;" stays "&lt;".
+String plain(String body) => !body.contains("&")
+    ? body
+    : body
+          .replaceAll("&lt;", "<")
+          .replaceAll("&gt;", ">")
+          .replaceAll("&quot;", '"')
+          .replaceAll("&#39;", "'")
+          .replaceAll("&#x27;", "'")
+          .replaceAll("&amp;", "&");
+
 List<Event> roomEvents(String me, String roomId, List<TimelineEntry> entries) =>
     entries
         .where((e) => e.kind != "state")
@@ -282,7 +295,7 @@ List<Event> roomEvents(String me, String roomId, List<TimelineEntry> entries) =>
                 ? "Unable to decrypt this message"
                 : e.kind == "redacted"
                 ? "Message removed"
-                : e.body,
+                : plain(e.body),
             time: DateTime.fromMillisecondsSinceEpoch(e.ts.toInt()),
             delivery: !_messageKinds.contains(e.kind)
                 ? Delivery.system

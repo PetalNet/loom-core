@@ -82,114 +82,122 @@ class _EmojiPanelState extends State<EmojiPanel> {
       color: s.surfaceContainerLow,
       child: SizedBox(
         height: 320,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-          child: Column(
-            children: [
-              Container(
-                height: 44,
-                decoration: BoxDecoration(
-                  color: s.surfaceContainerHigh,
-                  borderRadius: BorderRadius.circular(22),
-                ),
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Row(
-                  spacing: 12,
-                  children: [
-                    Icon(
-                      Symbols.search_rounded,
-                      size: 22,
-                      color: s.onSurfaceVariant,
+        // At desktop width the panel keeps the mock's phone width (seven
+        // columns) instead of stretching across the conversation pane.
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 384),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+              child: Column(
+                children: [
+                  Container(
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: s.surfaceContainerHigh,
+                      borderRadius: BorderRadius.circular(22),
                     ),
-                    Expanded(
-                      child: TextField(
-                        controller: search,
-                        onChanged: (_) => setState(() {}),
-                        style: type(15, FontWeight.w400, s.onSurface),
-                        decoration: InputDecoration(
-                          hintText: "Search emoji",
-                          hintStyle: type(
-                            15,
-                            FontWeight.w400,
-                            s.onSurfaceVariant,
-                          ),
-                          isDense: true,
-                          filled: false,
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          contentPadding: EdgeInsets.zero,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Row(
+                      spacing: 12,
+                      children: [
+                        Icon(
+                          Symbols.search_rounded,
+                          size: 22,
+                          color: s.onSurfaceVariant,
                         ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 10),
-              Container(
-                height: 44,
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                decoration: BoxDecoration(
-                  color: s.surfaceContainer,
-                  borderRadius: BorderRadius.circular(22),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    for (final (i, t) in _tabs.indexed)
-                      Tooltip(
-                        message: t.$3,
-                        child: InkWell(
-                          customBorder: const CircleBorder(),
-                          onTap: () => setState(() {
-                            tab = i;
-                            search.clear();
-                          }),
-                          child: Container(
-                            width: 36,
-                            height: 36,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: i == tab && search.text.isEmpty
-                                  ? s.secondaryContainer
-                                  : null,
-                            ),
-                            child: Icon(
-                              t.$2,
-                              size: 20,
-                              fill: i == tab && search.text.isEmpty ? 1 : 0,
-                              color: i == tab && search.text.isEmpty
-                                  ? s.onSecondaryContainer
-                                  : s.onSurfaceVariant,
+                        Expanded(
+                          child: TextField(
+                            controller: search,
+                            onChanged: (_) => setState(() {}),
+                            style: type(15, FontWeight.w400, s.onSurface),
+                            decoration: InputDecoration(
+                              hintText: "Search emoji",
+                              hintStyle: type(
+                                15,
+                                FontWeight.w400,
+                                s.onSurfaceVariant,
+                              ),
+                              isDense: true,
+                              filled: false,
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              contentPadding: EdgeInsets.zero,
                             ),
                           ),
                         ),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 6),
-              Expanded(
-                child: GridView.builder(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: 50,
-                    mainAxisExtent: 38,
+                      ],
+                    ),
                   ),
-                  itemCount: list.length,
-                  itemBuilder: (c, i) => InkWell(
-                    customBorder: const CircleBorder(),
-                    onTap: () => pick(list[i]),
-                    child: Center(
-                      child: Text(
-                        list[i],
-                        style: const TextStyle(fontSize: 26, height: 1),
+                  const SizedBox(height: 10),
+                  Container(
+                    height: 44,
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    decoration: BoxDecoration(
+                      color: s.surfaceContainer,
+                      borderRadius: BorderRadius.circular(22),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        for (final (i, t) in _tabs.indexed)
+                          Tooltip(
+                            message: t.$3,
+                            child: InkWell(
+                              customBorder: const CircleBorder(),
+                              onTap: () => setState(() {
+                                tab = i;
+                                search.clear();
+                              }),
+                              child: Container(
+                                width: 36,
+                                height: 36,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: i == tab && search.text.isEmpty
+                                      ? s.secondaryContainer
+                                      : null,
+                                ),
+                                child: Icon(
+                                  t.$2,
+                                  size: 20,
+                                  fill: i == tab && search.text.isEmpty ? 1 : 0,
+                                  color: i == tab && search.text.isEmpty
+                                      ? s.onSecondaryContainer
+                                      : s.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Expanded(
+                    child: GridView.builder(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      gridDelegate:
+                          const SliverGridDelegateWithMaxCrossAxisExtent(
+                            maxCrossAxisExtent: 52,
+                            mainAxisExtent: 38,
+                          ),
+                      itemCount: list.length,
+                      itemBuilder: (c, i) => InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: () => pick(list[i]),
+                        child: Center(
+                          child: Text(
+                            list[i],
+                            style: const TextStyle(fontSize: 26, height: 1),
+                          ),
+                        ),
                       ),
                     ),
                   ),
-                ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
