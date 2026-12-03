@@ -578,19 +578,29 @@ class Avatar extends ConsumerWidget {
                       height: size,
                       fit: BoxFit.cover,
                     )
-                  : p.kind == Kind.chats
+                  // Number-only contacts get a person, not "+" (review
+                  // 12-03); small avatars take one letter so it stays
+                  // clear of the badge.
+                  : p.kind == Kind.chats &&
+                        !RegExp(r"^[+\d\s().-]*$").hasMatch(p.name)
                   ? Text(
                       p.name
                           .trim()
                           .split(RegExp(r"\s+"))
                           .where((s) => s.isNotEmpty)
-                          .take(2)
-                          .map((s) => s.characters.first)
+                          .take(size >= 56 ? 2 : 1)
+                          .map((s) => s.characters.first.toUpperCase())
                           .join(),
-                      style: type(size * .34, FontWeight.w500),
+                      textAlign: TextAlign.center,
+                      style: type(size * .4, FontWeight.w500).copyWith(
+                        height: 1,
+                        leadingDistribution: TextLeadingDistribution.even,
+                      ),
                     )
                   : Icon(
-                      p.kind == Kind.channels
+                      p.kind == Kind.chats
+                          ? Symbols.person_rounded
+                          : p.kind == Kind.channels
                           ? Symbols.radio_rounded
                           : switch (p.id) {
                               "weather" => Symbols.wb_sunny_rounded,
