@@ -78,6 +78,7 @@ flutter:
     - assets/IBMPlexMono-OFL.txt
     - assets/avatars/
     - assets/media/
+    - third_party/gemoji/LICENSE
     - third_party/openbubbles/LICENSE
     - third_party/openbubbles/NOTICE
     - third_party/openbubbles/assets/
