@@ -1437,15 +1437,21 @@ class _ConversationState extends ConsumerState<Conversation> {
                                           : r.delivery == Delivery.received
                                           ? p.name
                                           : "You",
+                                      // A1: the sender's name in their hue.
                                       style: type(
                                         13,
                                         FontWeight.w600,
-                                        Theme.of(c).colorScheme.primary,
+                                        editing == null &&
+                                                r.delivery == Delivery.received
+                                            ? nameHue(r.sender ?? p.name)
+                                            : Theme.of(c).colorScheme.primary,
                                       ),
                                     ),
                                     Expanded(
                                       child: Text(
-                                        r.media != null ? "Photo" : r.body,
+                                        r.media != null
+                                            ? "Photo"
+                                            : previewOf(r.body),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: type(
@@ -1478,7 +1484,8 @@ class _ConversationState extends ConsumerState<Conversation> {
                                 attaching = false;
                               }),
                               readOnly: sending,
-                              maxLines: 14,
+                              // About six lines, then it scrolls inside.
+                              maxLines: 6,
                               minLines: 1,
                               keyboardType: TextInputType.multiline,
                               textCapitalization: TextCapitalization.sentences,
