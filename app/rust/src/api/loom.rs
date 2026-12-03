@@ -28,6 +28,8 @@ pub struct RoomSummary {
     pub is_space: bool,
     /// A bridged community channel (Discord guild channel): Channels tab.
     pub is_channel: bool,
+    /// A bridge bot's management chat; kept out of Chats.
+    pub is_bridge_bot: bool,
     /// Tagged `m.favourite` (pinned).
     pub favourite: bool,
     /// Tagged `m.lowpriority`.
@@ -129,6 +131,16 @@ pub struct TimelineEntry {
     pub thread_root: Option<String>,
     /// m.location only: the `geo:` URI.
     pub geo_uri: Option<String>,
+}
+
+/// Room list preview fill: rooms done and to fill, ms since it started, and
+/// rooms pending past 10 s or given up on (shown with `?debug=1`).
+pub struct FillProgress {
+    pub done: u32,
+    pub total: u32,
+    pub ms: u64,
+    pub stale: Vec<String>,
+    pub timed_out: Vec<String>,
 }
 
 pub struct E2eeStatus {
@@ -300,6 +312,7 @@ impl LoomSession {
                             invite: r.invite,
                             is_space: r.is_space,
                             is_channel: r.is_channel,
+                            is_bridge_bot: r.is_bridge_bot,
                             favourite: r.favourite,
                             low_priority: r.low_priority,
                             muted: r.muted,
@@ -545,6 +558,24 @@ impl LoomSession {
     pub async fn own_avatar(&self) -> Result<Option<String>> {
         let c = self.inner.clone();
         Ok(on_rt(async move { Ok::<_, anyhow::Error>(c.own_avatar().await) }).await?)
+    }
+
+    /// Fills the preview of every room without one, eight at a time, each
+    /// given up after 15 s.
+    pub async fn fill_previews(&self) {
+        let c = self.inner.clone();
+        on_rt(async move {
+            c.fill_previews().await;
+            anyhow::Ok(())
+        })
+        .await
+        .ok();
+    }
+
+    #[frb(sync)]
+    pub fn fill_progress(&self) -> FillProgress {
+        let p = self.inner.fill_progress();
+        FillProgress { done: p.done, total: p.total, ms: p.ms, stale: p.stale, timed_out: p.timed_out }
     }
 
     /// Chats done and total while recovery decrypts history; empty when idle.

@@ -35,6 +35,11 @@ web-sys = { version = "0.3", features = ["Window", "Storage"] }
 [dev-dependencies]
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
+[target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
+# MatrixMockServer for the preview fill test.
+matrix-sdk = { version = "0.20.0", features = ["testing"] }
+wiremock = { version = "0.6", default-features = false }
+
 # Beeper sends `"timeline": {}` (no `events`) for left rooms; stock ruma then
 # rejects every /sync response. See vendor/ruma-client-api/src/sync/sync_events/v3.rs.
 [patch.crates-io]

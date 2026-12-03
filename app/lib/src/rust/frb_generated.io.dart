@@ -112,6 +112,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   E2eeStatus dco_decode_e_2_ee_status(dynamic raw);
 
   @protected
+  FillProgress dco_decode_fill_progress(dynamic raw);
+
+  @protected
   int dco_decode_i_32(dynamic raw);
 
   @protected
@@ -347,6 +350,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   E2eeStatus sse_decode_e_2_ee_status(SseDeserializer deserializer);
+
+  @protected
+  FillProgress sse_decode_fill_progress(SseDeserializer deserializer);
 
   @protected
   int sse_decode_i_32(SseDeserializer deserializer);
@@ -634,6 +640,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_e_2_ee_status(E2eeStatus self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_fill_progress(FillProgress self, SseSerializer serializer);
 
   @protected
   void sse_encode_i_32(int self, SseSerializer serializer);

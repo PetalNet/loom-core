@@ -151,7 +151,9 @@ enum Network {
 
 enum Kind { chats, channels, agents }
 
-enum Folder { inbox, archive, low }
+/// [bridges] holds bridge bots' management chats: out of Chats, but one
+/// filter away in search (Parker: Beeper hiding them "drives me bananas").
+enum Folder { inbox, archive, low, bridges }
 
 enum Delivery { received, sent, delivered, read, queued, failed, system }
 
@@ -298,7 +300,9 @@ class PeopleBook {
         pinned: pins.contains(p.id) || group.any((r) => r.favourite),
         folder:
             folders[p.id] ??
-            (group.every((r) => r.archived)
+            (group.every((r) => r.isBridgeBot)
+                ? Folder.bridges
+                : group.every((r) => r.archived)
                 ? Folder.archive
                 : group.every((r) => r.lowPriority)
                 ? Folder.low

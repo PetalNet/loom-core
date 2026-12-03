@@ -135,6 +135,8 @@ pub struct RoomSummary {
     /// A bridged community channel (a Discord guild channel): Channels, not
     /// Chats.
     pub is_channel: bool,
+    /// A bridge bot's management chat (Beeper's "Instagram bridge bot").
+    pub is_bridge_bot: bool,
     /// Tagged `m.favourite`: Loom shows these as pinned.
     pub favourite: bool,
     /// Tagged `m.lowpriority`: Loom's Low folder.
@@ -269,6 +271,7 @@ pub struct LoomClient {
     /// Chats done and total while history is decrypted from the backup
     /// after recovery; None when idle.
     history: Arc<Mutex<Option<(u32, u32)>>>,
+    fill: Arc<Mutex<FillState>>,
 }
 
 /// Session record and SDK store. Native keeps both under the app's private
@@ -416,6 +419,7 @@ impl LoomClient {
             hidden: Default::default(),
             incoming_verification: incoming,
             history: Default::default(),
+            fill: Default::default(),
             resent: Default::default(),
             tasks: Mutex::new(Vec::new()),
         }
@@ -683,32 +687,124 @@ impl LoomClient {
         Ok(())
     }
 
-    /// For a room with no latest event yet, fetches its newest events once so
-    /// the room list gets a preview and time without the room being opened.
+    /// For a room with no previewable latest event, fetches its newest
+    /// events once so the room list gets a preview and time without the
+    /// room being opened. Gives up after [`FILL_TIMEOUT`]: the room then
+    /// keeps an empty preview and counts as done, so one stuck room never
+    /// holds up the rest.
     pub async fn fill_preview(&self, room_id: &str) -> Result<()> {
         let room = self.room(room_id)?;
-        if has_preview(&room).await || self.filled.lock().unwrap().contains_key(room.room_id())
-        {
+        if self.filled.lock().unwrap().contains_key(room.room_id()) {
+            return Ok(());
+        }
+        // A latest event timestamp alone is not a preview: rooms whose newest
+        // events are state, membership, receipts or unknown types have one and
+        // no text.
+        if has_preview(&room).await {
             return Ok(());
         }
         self.filled.lock().unwrap().insert(room.room_id().to_owned(), Fallback::default());
-        let (cache, _drop) =
-            self.client.event_cache().context("event cache")?.room(room.room_id()).await.sdk()?;
-        // A batch of 10 gets past trailing state, reactions and receipts to a
-        // message in most rooms; LatestEvents picks it up from the cache.
-        // Rooms that end in a run of joins (bridged groups) need a few more.
-        let mut seen = Vec::new();
-        for _ in 0..3 {
-            let out = cache.pagination().run_backwards_once(20).await.sdk()?;
-            seen.extend(out.events);
-            if fallback(&seen).text.is_some() || out.reached_start {
-                break;
+        self.fill.lock().unwrap().pending.insert(room.room_id().to_owned(), Instant::now());
+        let fetch = async {
+            let (cache, _drop) =
+                self.client.event_cache().context("event cache")?.room(room.room_id()).await.sdk()?;
+            // A batch of 20 gets past trailing state, reactions and receipts
+            // to a message in most rooms; rooms that end in a run of joins
+            // (bridged groups) need a few more. The timeout covers all pages.
+            let mut seen = Vec::new();
+            for _ in 0..3 {
+                let out = cache.pagination().run_backwards_once(20).await.sdk()?;
+                seen.extend(out.events);
+                if fallback(&seen).text.is_some() || out.reached_start {
+                    break;
+                }
+            }
+            anyhow::Ok(seen)
+        };
+        let res = matrix_sdk_common::timeout::timeout(fetch, FILL_TIMEOUT).await;
+        self.fill.lock().unwrap().pending.remove(room.room_id());
+        let events = match res {
+            Ok(Ok(events)) => events,
+            Ok(Err(e)) => {
+                warn!(room = %room.room_id(), "preview fill: {e}");
+                return Err(e);
+            }
+            Err(_) => {
+                warn!(room = %room.room_id(), "preview fill timed out");
+                self.fill.lock().unwrap().timed_out.push(room.room_id().to_string());
+                return Ok(());
+            }
+        };
+        self.filled.lock().unwrap().insert(room.room_id().to_owned(), fallback(&events));
+        self.changes.send_modify(|n| *n += 1);
+        rescue_utds(&self.client, &self.rescued, room.room_id(), &events).await;
+        Ok(())
+    }
+
+    /// Fills the preview of every joined room that has none,
+    /// [`FILL_CONCURRENCY`] rooms at a time, including rooms that arrive
+    /// while it runs. Progress is a hint for the room list: the list is
+    /// usable throughout.
+    pub async fn fill_previews(&self) {
+        {
+            // One run at a time; a call during a run (more rooms arrived)
+            // makes it go round again.
+            let mut f = self.fill.lock().unwrap();
+            if f.running {
+                f.again = true;
+                return;
+            }
+            f.running = true;
+            f.started.get_or_insert_with(Instant::now);
+        }
+        loop {
+            let mut todo = Vec::new();
+            for room in self.client.joined_rooms() {
+                if !room.is_space()
+                    && !self.filled.lock().unwrap().contains_key(room.room_id())
+                    && matches!(RoomExt::latest_event(&room).await, LatestEventValue::None)
+                {
+                    todo.push(room.room_id().to_string());
+                }
+            }
+            self.fill.lock().unwrap().total += todo.len() as u32;
+            futures_util::stream::iter(todo)
+                .for_each_concurrent(FILL_CONCURRENCY, |id| async move {
+                    let _ = self.fill_preview(&id).await;
+                    self.fill.lock().unwrap().done += 1;
+                })
+                .await;
+            let mut f = self.fill.lock().unwrap();
+            if !std::mem::take(&mut f.again) {
+                f.running = false;
+                info!(
+                    rooms = f.total,
+                    timed_out = f.timed_out.len(),
+                    ms = f.started.map(|s| s.elapsed().as_millis() as u64).unwrap_or_default(),
+                    "preview fill done"
+                );
+                return;
             }
         }
-        self.filled.lock().unwrap().insert(room.room_id().to_owned(), fallback(&seen));
-        self.changes.send_modify(|n| *n += 1);
-        rescue_utds(&self.client, &self.rescued, room.room_id(), &seen).await;
-        Ok(())
+    }
+
+    /// Preview fill progress: rooms done, rooms to fill, milliseconds since
+    /// it started, and the rooms still pending after [`FILL_STALE`] or given
+    /// up on, for `?debug=1`.
+    pub fn fill_progress(&self) -> FillProgress {
+        let f = self.fill.lock().unwrap();
+        FillProgress {
+            done: f.done,
+            total: f.total,
+            ms: f.started.map(|s| s.elapsed().as_millis() as u64).unwrap_or_default(),
+            stale: f
+                .pending
+                .iter()
+                .filter(|(_, t)| t.elapsed() >= FILL_STALE)
+                .map(|(id, _)| id.to_string())
+                .collect(),
+            timed_out: f.timed_out.clone(),
+        }
     }
 
     fn room(&self, room_id: &str) -> Result<matrix_sdk::Room> {
@@ -1324,6 +1420,8 @@ struct Bridge {
     /// A guild channel, not a DM or group DM (mautrix-discord sets the
     /// guild as `network` and marks DMs and group DMs as room_type dm).
     channel: bool,
+    /// Every other member is a bridge bot: a bridge's management chat.
+    bot: bool,
     identifiers: Vec<String>,
 }
 
@@ -1346,6 +1444,7 @@ async fn bridge_info(room: &matrix_sdk::Room, me: Option<&matrix_sdk::ruma::User
         }
     }
     let mut identifiers = Vec::new();
+    let (mut others, mut bots) = (0, 0);
     // Bridged DMs are small; skip the member scan for big groups.
     if dm || room.joined_members_count() <= 4 {
         for m in raw_state(room, "m.room.member").await {
@@ -1357,7 +1456,9 @@ async fn bridge_info(room: &matrix_sdk::Room, me: Option<&matrix_sdk::ruma::User
             if network.is_none() {
                 network = c["com.beeper.bridge.service"].as_str().map(ToOwned::to_owned);
             }
+            others += 1;
             if c["com.beeper.bridge.is_bridge_bot"] == true {
+                bots += 1;
                 continue;
             }
             if let Some(ids) = c["com.beeper.bridge.identifiers"].as_array() {
@@ -1365,7 +1466,31 @@ async fn bridge_info(room: &matrix_sdk::Room, me: Option<&matrix_sdk::ruma::User
             }
         }
     }
-    Bridge { network: network.unwrap_or_else(|| "matrix".to_owned()), dm, channel: channel && !dm, identifiers }
+    Bridge { network: network.unwrap_or_else(|| "matrix".to_owned()), dm, channel: channel && !dm, bot: others > 0 && bots == others, identifiers }
+}
+
+const FILL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+const FILL_STALE: std::time::Duration = std::time::Duration::from_secs(10);
+const FILL_CONCURRENCY: usize = 8;
+
+#[derive(Default)]
+struct FillState {
+    running: bool,
+    again: bool,
+    total: u32,
+    done: u32,
+    started: Option<Instant>,
+    pending: HashMap<OwnedRoomId, Instant>,
+    timed_out: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct FillProgress {
+    pub done: u32,
+    pub total: u32,
+    pub ms: u64,
+    pub stale: Vec<String>,
+    pub timed_out: Vec<String>,
 }
 
 /// A room list row's preview when no latest event can be shown.
@@ -1516,6 +1641,7 @@ async fn summarize(room: &matrix_sdk::Room) -> RoomSummary {
         invite: room.state() == matrix_sdk::RoomState::Invited,
         is_space: room.is_space(),
         is_channel,
+        is_bridge_bot: bridge.bot,
         favourite: room.is_favourite(),
         low_priority: room.is_low_priority(),
         muted: room.user_defined_notification_mode().await
@@ -1561,6 +1687,45 @@ mod tests {
 
     fn ev(v: serde_json::Value) -> TimelineEvent {
         TimelineEvent::from_plaintext(Raw::from_json(serde_json::value::to_raw_value(&v).unwrap()))
+    }
+
+    /// One room whose /messages never answers must not hold up the others:
+    /// the fill runs rooms concurrently and gives each up after 15 s.
+    #[cfg(not(target_family = "wasm"))]
+    #[tokio::test]
+    async fn one_stuck_room_does_not_hold_up_the_preview_fill() {
+        use matrix_sdk::{ruma::room_id, test_utils::mocks::MatrixMockServer};
+        use wiremock::{Mock, ResponseTemplate, matchers::{method, path_regex}};
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        server.sync_joined_room(&client, room_id!("!slow:loom.test")).await;
+        server.sync_joined_room(&client, room_id!("!fast:loom.test")).await;
+        let empty = serde_json::json!({"start": "t0", "chunk": [], "state": []});
+        Mock::given(method("GET"))
+            .and(path_regex("^/_matrix/client/v3/rooms/[^/]*slow[^/]*/messages$"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&empty).set_delay(std::time::Duration::from_secs(120)))
+            .mount(server.server())
+            .await;
+        Mock::given(method("GET"))
+            .and(path_regex("^/_matrix/client/v3/rooms/[^/]*fast[^/]*/messages$"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "start": "t0",
+                "chunk": [{"type": "m.room.message", "event_id": "$m", "sender": "@a:loom.test",
+                    "origin_server_ts": 1, "room_id": "!fast:loom.test",
+                    "content": {"msgtype": "m.text", "body": "hi"}}],
+                "state": [],
+            })))
+            .mount(server.server())
+            .await;
+        let loom = super::LoomClient::new(client, std::env::temp_dir());
+        let started = std::time::Instant::now();
+        tokio::time::timeout(std::time::Duration::from_secs(25), loom.fill_previews()).await.expect("fill stuck");
+        assert!(started.elapsed() < std::time::Duration::from_secs(20), "rooms ran one after another");
+        let p = loom.fill_progress();
+        assert_eq!((p.done, p.total), (2, 2));
+        assert_eq!(p.timed_out, vec!["!slow:loom.test".to_owned()]);
+        let fast = loom.filled.lock().unwrap().get(room_id!("!fast:loom.test")).cloned().unwrap();
+        assert_eq!(fast.text.as_deref(), Some("hi"));
     }
 
     #[test]

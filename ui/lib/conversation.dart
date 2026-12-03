@@ -18,6 +18,7 @@ import "package:record/record.dart";
 
 import "ago.dart";
 import "attach_panel.dart";
+import "body_text.dart";
 import "confirm.dart";
 import "emoji_panel.dart";
 import "lightbox.dart";
@@ -796,7 +797,14 @@ class _ConversationState extends ConsumerState<Conversation> {
     final lineOut = List.filled(list.length, false);
     for (var b = 0; b < list.length; b++) {
       final a = at[list[b].reply?.eventId];
-      if (a == null || a >= b) continue;
+      // threads4 only draws near replies: past six messages apart, or across
+      // a system line, the quote's tap does the linking instead.
+      if (a == null ||
+          a >= b ||
+          b - a > 6 ||
+          list.sublist(a, b).any((e) => e.delivery == Delivery.system)) {
+        continue;
+      }
       for (var k = a; k <= b; k++) {
         if (k > a) lineIn[k] = true;
         if (k < b) lineOut[k] = true;
@@ -1101,7 +1109,9 @@ class _ConversationState extends ConsumerState<Conversation> {
                                           _DayDivider(
                                             dayLabel(e.time, DateTime.now()),
                                           ),
-                                        if (face && firstInRun) _SenderName(e),
+                                        // A 1:1 header already says who it is.
+                                        if (group && face && firstInRun)
+                                          _SenderName(e),
                                         _withFace(
                                           session: widget.session,
                                           face: face,
@@ -1562,7 +1572,9 @@ class _ConversationState extends ConsumerState<Conversation> {
                                     ),
                                     Expanded(
                                       child: Text(
-                                        r.media != null ? "Photo" : r.body,
+                                        r.media != null
+                                            ? "Photo"
+                                            : previewOf(r.body),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: type(
@@ -1725,9 +1737,13 @@ class _ConversationState extends ConsumerState<Conversation> {
         : own
         ? scheme.onPrimaryContainer
         : scheme.onSurface;
-    final text = Text(
-      e.body,
-      style: type(15, FontWeight.w400, ink).copyWith(height: 20 / 15),
+    final text = Text.rich(
+      bodySpan(
+        e.body,
+        type(15, FontWeight.w400, ink).copyWith(height: 20 / 15),
+        link: own ? ink : scheme.primary,
+        tappable: true,
+      ),
     );
     final media = e.media;
     return Column(

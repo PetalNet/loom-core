@@ -6,6 +6,7 @@ import "dart:math" as math;
 import "package:flutter/services.dart";
 import "package:flutter_hooks/flutter_hooks.dart";
 
+import "body_text.dart";
 import "style.dart";
 
 /// An image or video poster from the timeline, downloaded (and decrypted) by
@@ -285,7 +286,7 @@ class ReplyQuoteView extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                     ),
                     Text(
-                      plain(quote.body ?? "…"),
+                      previewOf(plain(quote.body ?? "…")),
                       style: type(
                         13,
                         FontWeight.w400,
