@@ -9,6 +9,7 @@ import "package:hooks_riverpod/hooks_riverpod.dart";
 
 import "account.dart";
 import "ago.dart";
+import "body_text.dart";
 import "chat_menu.dart";
 import "conversation.dart";
 import "debug.dart";
@@ -688,16 +689,26 @@ class _RowText extends StatelessWidget {
                       ),
                     )
                   : Text.rich(
-                      _hits(
-                        _snippet(_flat(preview), query),
-                        query,
-                        type(
-                          14,
-                          FontWeight.w400,
-                          bold ? cs.onSurface : cs.onSurfaceVariant,
-                        ).copyWith(letterSpacing: .25),
-                        cs.primary,
-                      ),
+                      query.isEmpty
+                          ? bodySpan(
+                              _flat(preview),
+                              type(
+                                14,
+                                FontWeight.w400,
+                                bold ? cs.onSurface : cs.onSurfaceVariant,
+                              ).copyWith(letterSpacing: .25),
+                              link: bold ? cs.onSurface : cs.onSurfaceVariant,
+                            )
+                          : _hits(
+                              _snippet(_flat(previewOf(preview)), query),
+                              query,
+                              type(
+                                14,
+                                FontWeight.w400,
+                                bold ? cs.onSurface : cs.onSurfaceVariant,
+                              ).copyWith(letterSpacing: .25),
+                              cs.primary,
+                            ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),

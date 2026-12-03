@@ -17,6 +17,7 @@ import "package:record/record.dart";
 
 import "ago.dart";
 import "attach_panel.dart";
+import "body_text.dart";
 import "confirm.dart";
 import "emoji_panel.dart";
 import "lightbox.dart";
@@ -1593,9 +1594,13 @@ class _ConversationState extends ConsumerState<Conversation> {
         : own
         ? scheme.onPrimaryContainer
         : scheme.onSurface;
-    final text = Text(
-      e.body,
-      style: type(15, FontWeight.w400, ink).copyWith(height: 20 / 15),
+    final text = Text.rich(
+      bodySpan(
+        e.body,
+        type(15, FontWeight.w400, ink).copyWith(height: 20 / 15),
+        link: own ? ink : scheme.primary,
+        tappable: true,
+      ),
     );
     final media = e.media;
     return Column(
