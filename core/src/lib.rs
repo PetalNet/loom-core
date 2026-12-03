@@ -1439,7 +1439,7 @@ struct Bridge {
     identifiers: Vec<String>,
 }
 
-async fn bridge_info(room: &matrix_sdk::Room, me: Option<&matrix_sdk::ruma::UserId>) -> Bridge {
+async fn bridge_info(room: &matrix_sdk::Room) -> Bridge {
     let mut network = None;
     let mut dm = false;
     let mut channel = false;
@@ -1459,12 +1459,18 @@ async fn bridge_info(room: &matrix_sdk::Room, me: Option<&matrix_sdk::ruma::User
     }
     let mut identifiers = Vec::new();
     let (mut others, mut bots) = (0, 0);
+    let mut own_join = false;
+    let joined = room.joined_members_count();
     // Bridged DMs are small; skip the member scan for big groups.
-    if dm || room.joined_members_count() <= 4 {
+    if dm || joined <= 4 {
         for m in raw_state(room, "m.room.member").await {
-            let user = m["state_key"].as_str().unwrap_or_default();
+            let Some(user) = m["state_key"].as_str() else { continue };
             let c = &m["content"];
-            if Some(user) == me.map(|u| u.as_str()) || c["membership"] != "join" {
+            if c["membership"] != "join" {
+                continue;
+            }
+            if user == room.own_user_id().as_str() {
+                own_join = true;
                 continue;
             }
             if network.is_none() {
@@ -1480,7 +1486,12 @@ async fn bridge_info(room: &matrix_sdk::Room, me: Option<&matrix_sdk::ruma::User
             }
         }
     }
-    Bridge { network: network.unwrap_or_else(|| "matrix".to_owned()), dm, channel: channel && !dm, bot: others > 0 && bots == others, identifiers }
+    // A bot may be the only *known* peer in a lazy-loaded room. Only move
+    // the room out of Chats when its joined roster accounts for the summary.
+    let bot = !dm && !channel && room.state() == matrix_sdk::RoomState::Joined
+        && room.is_state_fully_synced() && own_join && others > 0
+        && bots == others && others + 1 == joined && room.invited_members_count() == 0;
+    Bridge { network: network.unwrap_or_else(|| "matrix".to_owned()), dm, channel: channel && !dm, bot, identifiers }
 }
 
 const FILL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
@@ -1648,7 +1659,7 @@ async fn summarize(room: &matrix_sdk::Room) -> RoomSummary {
     {
         (last_sender, last_message, last_ts, order) = (sender, Some(text), ts, seq);
     }
-    let bridge = bridge_info(room, room.own_user_id().into()).await;
+    let bridge = bridge_info(room).await;
     let is_channel = bridge.channel;
     let is_direct = bridge.dm || room.is_direct().await.unwrap_or(false);
     let (network, dm_identifiers) =
@@ -1756,6 +1767,46 @@ mod tests {
             loom.fill_preview(room.room_id().as_str()).await.unwrap();
             let row = super::summarize(&room).await;
             assert_eq!((row.last_message, row.last_ts), (Some(body), Some(ts)));
+        }
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    #[tokio::test]
+    async fn only_confirmed_management_rooms_are_bridge_bots() {
+        use matrix_sdk::{ruma::RoomId, test_utils::mocks::MatrixMockServer};
+        use serde_json::json;
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let me = client.user_id().unwrap();
+        let member = |user: &str, bot: bool| json!({
+            "type": "m.room.member", "state_key": user, "sender": user, "origin_server_ts": 1,
+            "event_id": format!("$member{user}"), "content": {"membership": "join", "com.beeper.bridge.is_bridge_bot": bot}
+        });
+        let bot = member("@bot:loom.test", true);
+        let own = member(me.as_str(), false);
+        let portal = |kind: &str| json!({"type": "m.bridge", "state_key": "discord", "sender": "@bot:loom.test",
+            "event_id": "$portal", "origin_server_ts": 2, "content": {"protocol": {"id": "discord"},
+                "network": {"id": "guild"}, "com.beeper.room_type": kind}});
+        let joined = |count: u64, events: Vec<serde_json::Value>| json!({
+            "summary": {"m.joined_member_count": count}, "state": {"events": events}
+        });
+        server.mock_sync().respond_with_code_and_json(200, json!({"next_batch": "s1", "rooms": {
+            "invite": {"!invite:loom.test": {"invite_state": {"events": [bot, {"type": "m.room.member",
+                "sender": "@bot:loom.test", "state_key": me, "content": {"membership": "invite"}}]}}},
+            "join": {
+                "!management:loom.test": joined(2, vec![own.clone(), bot.clone()]),
+                "!partial:loom.test": joined(3, vec![own.clone(), bot.clone()]),
+                "!noself:loom.test": joined(2, vec![bot.clone()]),
+                "!channel:loom.test": joined(2, vec![own.clone(), bot.clone(), portal("channel")]),
+                "!dm:loom.test": joined(2, vec![own, bot, portal("dm")])
+            }
+        }})).mount().await;
+        client.sync_once(Default::default()).await.unwrap();
+        for (name, channel, management) in [("management", false, true), ("channel", true, false),
+            ("dm", false, false), ("invite", false, false), ("partial", false, false), ("noself", false, false)] {
+            let id = RoomId::parse(format!("!{name}:loom.test")).unwrap();
+            let row = super::summarize(&client.get_room(&id).unwrap()).await;
+            assert_eq!((row.is_channel, row.is_bridge_bot), (channel, management), "{name}");
         }
     }
 
