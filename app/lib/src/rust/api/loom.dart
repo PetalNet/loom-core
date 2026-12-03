@@ -62,6 +62,9 @@ abstract class LoomSession implements RustOpaqueInterface {
   /// "Delete for me": hides a message on this account's devices only.
   Future<void> hideForMe({required String roomId, required String itemId});
 
+  /// A pending request from another of this account's devices.
+  Future<String?> incomingVerification();
+
   /// Read receipt on the newest event plus clearing "marked unread".
   Future<bool> markRead({required String roomId});
 
@@ -80,6 +83,9 @@ abstract class LoomSession implements RustOpaqueInterface {
   Future<void> recover({required String recoveryKey});
 
   Future<String> requestDeviceVerification({required String deviceId});
+
+  /// Asks every other device of this account; the first to accept wins.
+  Future<String> requestSelfVerification();
 
   Future<PushPreview> resolveNotification({
     required String roomId,
@@ -382,6 +388,9 @@ class RoomSummary {
   /// Archived in Beeper, with no activity since.
   final bool archived;
 
+  /// The room's (or DM partner's) avatar, a source for `media_bytes`.
+  final String? avatar;
+
   const RoomSummary({
     required this.id,
     required this.name,
@@ -400,6 +409,7 @@ class RoomSummary {
     required this.lowPriority,
     required this.muted,
     required this.archived,
+    this.avatar,
   });
 
   @override
@@ -420,7 +430,8 @@ class RoomSummary {
       favourite.hashCode ^
       lowPriority.hashCode ^
       muted.hashCode ^
-      archived.hashCode;
+      archived.hashCode ^
+      avatar.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -443,7 +454,8 @@ class RoomSummary {
           favourite == other.favourite &&
           lowPriority == other.lowPriority &&
           muted == other.muted &&
-          archived == other.archived;
+          archived == other.archived &&
+          avatar == other.avatar;
 }
 
 @freezed
@@ -638,10 +650,20 @@ class VerificationSnapshot {
   final String state;
   final Uint16List? decimals;
 
-  const VerificationSnapshot({required this.state, this.decimals});
+  /// The seven SAS emoji and their spec names, once both sides have keys.
+  final List<String> emoji;
+  final List<String> emojiNames;
+
+  const VerificationSnapshot({
+    required this.state,
+    this.decimals,
+    required this.emoji,
+    required this.emojiNames,
+  });
 
   @override
-  int get hashCode => state.hashCode ^ decimals.hashCode;
+  int get hashCode =>
+      state.hashCode ^ decimals.hashCode ^ emoji.hashCode ^ emojiNames.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -649,5 +671,7 @@ class VerificationSnapshot {
       other is VerificationSnapshot &&
           runtimeType == other.runtimeType &&
           state == other.state &&
-          decimals == other.decimals;
+          decimals == other.decimals &&
+          emoji == other.emoji &&
+          emojiNames == other.emojiNames;
 }

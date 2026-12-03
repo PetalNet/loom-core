@@ -416,7 +416,12 @@ impl LoomClient {
         let source: MediaSource = serde_json::from_str(source).context("media source")?;
         let format = match (&source, thumbnail) {
             (MediaSource::Plain(_), Some((w, h))) => {
-                MediaFormat::Thumbnail(MediaThumbnailSettings::new(w.into(), h.into()))
+                // Crop, so square avatars fill their circle at the size asked.
+                MediaFormat::Thumbnail(MediaThumbnailSettings::with_method(
+                    matrix_sdk::ruma::api::client::media::get_content_thumbnail::v3::Method::Crop,
+                    w.into(),
+                    h.into(),
+                ))
             }
             _ => MediaFormat::File,
         };
@@ -452,6 +457,13 @@ impl LoomClient {
                 Some(m) => Some(match &m.content.msgtype {
                     matrix_sdk::ruma::events::room::message::MessageType::Image(_) => "📷 Photo".to_owned(),
                     matrix_sdk::ruma::events::room::message::MessageType::Video(_) => "🎥 Video".to_owned(),
+                    other if matches!(
+                        m.content.relates_to,
+                        Some(matrix_sdk::ruma::events::room::message::Relation::Reply { .. })
+                    ) =>
+                    {
+                        crate::strip_reply_fallback(other.body()).to_owned()
+                    }
                     other => other.body().to_owned(),
                 }),
             },
@@ -476,6 +488,33 @@ impl LoomClient {
             body,
             is_direct: room.is_direct().await.unwrap_or(false),
         })
+    }
+
+    /// Asks all of this account's other devices to verify this one (the
+    /// own identity's request goes to every device; the first to accept
+    /// wins). Returns the flow ID.
+    pub async fn request_self_verification(&self) -> Result<String> {
+        let me = self.client.user_id().context("not logged in")?;
+        let identity = self
+            .client
+            .encryption()
+            .get_user_identity(me)
+            .await?
+            .context("no cross-signing identity")?;
+        Ok(identity
+            .request_verification_with_methods(vec![VerificationMethod::SasV1])
+            .await
+            .sdk()?
+            .flow_id()
+            .to_owned())
+    }
+
+    /// A request from another of this account's devices still waiting for
+    /// an answer here.
+    pub async fn incoming_verification(&self) -> Option<String> {
+        let flow = self.incoming_verification.lock().unwrap().clone()?;
+        let req = self.verification_request(&flow).await.ok()?;
+        matches!(req.state(), VerificationRequestState::Requested { .. }).then_some(flow)
     }
 
     /// Initiate SAS with one of our other devices, never auto-confirm it.
@@ -505,19 +544,23 @@ impl LoomClient {
     pub async fn sas_state(
         &self,
         flow_id: &str,
-    ) -> Result<(&'static str, Option<(u16, u16, u16)>)> {
+    ) -> Result<(&'static str, Option<(u16, u16, u16)>, Vec<(String, String)>)> {
         use VerificationRequestState::*;
         let req = self.verification_request(flow_id).await?;
         Ok(match req.state() {
-            Created { .. } => ("requested", None),
-            Requested { .. } => ("incoming", None),
-            Ready { .. } => ("ready", None),
+            Created { .. } => ("requested", None, vec![]),
+            Requested { .. } => ("incoming", None, vec![]),
+            Ready { .. } => ("ready", None, vec![]),
             Transitioned { verification } => {
                 let sas = verification.sas().context("not a SAS flow")?;
-                ("sas", sas.decimals())
+                let emoji = sas
+                    .emoji()
+                    .map(|e| e.iter().map(|e| (e.symbol.to_owned(), e.description.to_owned())).collect())
+                    .unwrap_or_default();
+                (if sas.is_done() { "done" } else if sas.is_cancelled() { "cancelled" } else { "sas" }, sas.decimals(), emoji)
             }
-            Done => ("done", None),
-            Cancelled(_) => ("cancelled", None),
+            Done => ("done", None, vec![]),
+            Cancelled(_) => ("cancelled", None, vec![]),
         })
     }
 

@@ -33,6 +33,8 @@ pub struct RoomSummary {
     pub muted: bool,
     /// Archived in Beeper, with no activity since.
     pub archived: bool,
+    /// The room's (or DM partner's) avatar, a source for `media_bytes`.
+    pub avatar: Option<String>,
 }
 
 /// Someone typing; `avatar` is a media source for `LoomSession.mediaBytes`.
@@ -287,6 +289,7 @@ impl LoomSession {
                             low_priority: r.low_priority,
                             muted: r.muted,
                             archived: r.archived,
+                            avatar: r.avatar,
                         })
                         .collect(),
                 );
@@ -518,12 +521,26 @@ impl LoomSession {
         on_rt(async move { c.request_sas(&device_id).await }).await
     }
 
+    /// Asks every other device of this account; the first to accept wins.
+    pub async fn request_self_verification(&self) -> Result<String> {
+        let c = self.inner.clone();
+        on_rt(async move { c.request_self_verification().await }).await
+    }
+
+    /// A pending request from another of this account's devices.
+    pub async fn incoming_verification(&self) -> Result<Option<String>> {
+        let c = self.inner.clone();
+        Ok(on_rt(async move { Ok::<_, anyhow::Error>(c.incoming_verification().await) }).await?)
+    }
+
     pub async fn verification_state(&self, flow_id: String) -> Result<VerificationSnapshot> {
         let c = self.inner.clone();
-        let (state, numbers) = on_rt(async move { c.sas_state(&flow_id).await }).await?;
+        let (state, numbers, emoji) = on_rt(async move { c.sas_state(&flow_id).await }).await?;
         Ok(VerificationSnapshot {
             state: state.into(),
             decimals: numbers.map(|(a, b, c)| vec![a, b, c]),
+            emoji: emoji.iter().map(|(s, _)| s.clone()).collect(),
+            emoji_names: emoji.into_iter().map(|(_, d)| d).collect(),
         })
     }
 
@@ -599,6 +616,9 @@ pub enum VerificationAction {
 pub struct VerificationSnapshot {
     pub state: String,
     pub decimals: Option<Vec<u16>>,
+    /// The seven SAS emoji and their spec names, once both sides have keys.
+    pub emoji: Vec<String>,
+    pub emoji_names: Vec<String>,
 }
 
 /// Sync: it only installs logging, and the web build has no FRB worker pool.

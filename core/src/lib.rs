@@ -138,6 +138,9 @@ pub struct RoomSummary {
     pub low_priority: bool,
     /// The user muted this room's notifications (a push rule).
     pub muted: bool,
+    /// The room's avatar, or for a DM without one its partner's, as the
+    /// `MediaSource` JSON `media_bytes` takes.
+    pub avatar: Option<String>,
     /// Archived in Beeper (`com.beeper.inbox.done`) with no activity since.
     pub archived: bool,
 }
@@ -255,6 +258,9 @@ pub struct LoomClient {
     /// tap never sends a second copy.
     pub(crate) resent: Mutex<std::collections::HashSet<String>>,
     tasks: Mutex<Vec<JoinHandle<()>>>,
+    /// The newest verification request another of this account's devices
+    /// sent us, by flow ID.
+    pub(crate) incoming_verification: Arc<Mutex<Option<String>>>,
 }
 
 /// Session record and SDK store. Native keeps both under the app's private
@@ -377,6 +383,19 @@ pub async fn discover_login(user: &str, homeserver: &str) -> Result<LoginServer>
 
 impl LoomClient {
     fn new(client: Client, data_dir: PathBuf) -> Self {
+        let incoming: Arc<Mutex<Option<String>>> = Default::default();
+        {
+            use matrix_sdk::ruma::events::key::verification::request::ToDeviceKeyVerificationRequestEvent;
+            let incoming = incoming.clone();
+            client.add_event_handler(move |ev: ToDeviceKeyVerificationRequestEvent, c: Client| {
+                let incoming = incoming.clone();
+                async move {
+                    if c.user_id() == Some(&*ev.sender) {
+                        *incoming.lock().unwrap() = Some(ev.content.transaction_id.to_string());
+                    }
+                }
+            });
+        }
         Self {
             client,
             data_dir,
@@ -387,6 +406,7 @@ impl LoomClient {
             filled: Default::default(),
             rescued: Default::default(),
             hidden: Default::default(),
+            incoming_verification: incoming,
             resent: Default::default(),
             tasks: Mutex::new(Vec::new()),
         }
@@ -889,7 +909,12 @@ fn content_text(c: &TimelineItemContent) -> (String, String) {
                     MessageType::Location(_) => "location",
                     _ => "text",
                 };
-                (kind.into(), msg.body().to_owned())
+                let body = if m.in_reply_to.is_some() {
+                    strip_reply_fallback(msg.body())
+                } else {
+                    msg.body()
+                };
+                (kind.into(), body.to_owned())
             }
             MsgLikeKind::UnableToDecrypt(_) => ("utd".into(), "🔒 Unable to decrypt".into()),
             MsgLikeKind::Redacted => ("redacted".into(), "(deleted)".into()),
@@ -917,6 +942,28 @@ fn content_text(c: &TimelineItemContent) -> (String, String) {
         TimelineItemContent::ProfileChange(_) => ("state".into(), "profile changed".into()),
         TimelineItemContent::OtherState(s) => ("state".into(), format!("{:?}", s.content().event_type())),
         _ => ("other".into(), "(unsupported event)".into()),
+    }
+}
+
+/// Drops a rich reply's plain-text fallback: the leading quoted lines and
+/// the blank line after them. The SDK strips only fallbacks that open with
+/// `> <@sender>`; bridges and edits also send ones without the mention or
+/// with bare `>` lines. Only call it when the event is a reply.
+pub fn strip_reply_fallback(body: &str) -> &str {
+    let mut rest = body;
+    while rest.starts_with('>') {
+        match rest.split_once('\n') {
+            Some((_, tail)) => rest = tail,
+            None => return body,
+        }
+    }
+    if rest.len() == body.len() {
+        return body;
+    }
+    // A fallback is always followed by a blank line and the reply itself.
+    match rest.strip_prefix("\r\n").or_else(|| rest.strip_prefix('\n')) {
+        Some(reply) if !reply.trim().is_empty() => reply,
+        _ => body,
     }
 }
 
@@ -1327,6 +1374,11 @@ async fn summarize(room: &matrix_sdk::Room) -> RoomSummary {
     let is_direct = bridge.dm || room.is_direct().await.unwrap_or(false);
     let (network, dm_identifiers) =
         (bridge.network, if is_direct { bridge.identifiers } else { Vec::new() });
+    let avatar = match room.avatar_url() {
+        Some(u) => Some(u),
+        None if is_direct => room.heroes().await.into_iter().find_map(|h| h.avatar_url),
+        None => None,
+    };
     RoomSummary {
         id: room.room_id().to_string(),
         name,
@@ -1346,6 +1398,7 @@ async fn summarize(room: &matrix_sdk::Room) -> RoomSummary {
         muted: room.user_defined_notification_mode().await
             == Some(matrix_sdk::notification_settings::RoomNotificationMode::Mute),
         archived: archived(room, last_ts).await,
+        avatar: avatar.and_then(|u| avatar_source(&u)),
     }
 }
 
@@ -1368,6 +1421,21 @@ mod tests {
 
     fn ev(v: serde_json::Value) -> TimelineEvent {
         TimelineEvent::from_plaintext(Raw::from_json(serde_json::value::to_raw_value(&v).unwrap()))
+    }
+
+    #[test]
+    fn reply_fallbacks_are_stripped() {
+        use super::strip_reply_fallback as strip;
+        // mautrix-go's fallback (Beeper's bridges), with a multi-line original.
+        assert_eq!(strip("> <@whatsapp_1555:beeper.local> Are we still on for\n> dinner at 7?\n\nYes! See you there"), "Yes! See you there");
+        // Bare `>` on a blank quoted line, and no sender mention: the SDK
+        // leaves both of these in the body.
+        assert_eq!(strip("> <@imessage_x:beeper.local> first\n>\n> second\n\nok"), "ok");
+        assert_eq!(strip("> In reply to Sam\n\nsure"), "sure");
+        // Not a fallback: no blank line after the quote, or nothing after it.
+        assert_eq!(strip("> quoting a poem\nand my take"), "> quoting a poem\nand my take");
+        assert_eq!(strip("> only a quote"), "> only a quote");
+        assert_eq!(strip("plain"), "plain");
     }
 
     #[test]
