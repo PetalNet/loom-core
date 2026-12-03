@@ -1,8 +1,9 @@
 // Pieces inside and under a conversation bubble: media, the quoted reply and
 // the delivery line from the locked message-states mock (msgstates2).
+import "dart:async";
 import "dart:math" as math;
-import "dart:typed_data";
 
+import "package:flutter/services.dart";
 import "package:flutter_hooks/flutter_hooks.dart";
 
 import "style.dart";
@@ -222,45 +223,288 @@ class MediaView extends HookWidget {
 /// The replied-to message inside the top of the bubble (Parker 12-02 20:55):
 /// sender's name and a coloured bar, then one line of the message.
 class ReplyQuoteView extends StatelessWidget {
-  const new({required this.quote, required this.color, super.key});
+  const new({
+    required this.quote,
+    required this.color,
+    required this.hue,
+    this.own = false,
+    this.onTap,
+    super.key,
+  });
   final ReplyQuote quote;
+
+  /// The bubble's text colour.
   final Color color;
+
+  /// The quoted sender's hue: the bar and their name.
+  final Color hue;
+  final bool own;
+  final VoidCallback? onTap;
 
   @override
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
     super.debugFillProperties(properties);
     properties
       ..add(DiagnosticsProperty<ReplyQuote>("quote", quote))
-      ..add(ColorProperty("color", color));
+      ..add(ColorProperty("color", color))
+      ..add(ColorProperty("hue", hue))
+      ..add(DiagnosticsProperty<bool>("own", own))
+      ..add(ObjectFlagProperty<VoidCallback?>.has("onTap", onTap));
+  }
+
+  // Beeper-style (locked 20:55): the quote sits inside the top of the
+  // bubble on a faint tint, the sender's name in their hue over a bar.
+  @override
+  Widget build(BuildContext c) => GestureDetector(
+    onTap: onTap,
+    behavior: HitTestBehavior.opaque,
+    child: Container(
+      margin: const EdgeInsets.only(bottom: 6),
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: .08),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: IntrinsicHeight(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(width: 3, color: hue),
+            Flexible(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 5, 10, 6),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      own ? "You" : quote.senderName ?? quote.sender ?? "Reply",
+                      style: type(13, FontWeight.w600, hue),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Text(
+                      plain(quote.body ?? "…"),
+                      style: type(
+                        13,
+                        FontWeight.w400,
+                        color.withValues(alpha: .75),
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// Swipe to reply (swipe.png, selfreply.png): theirs slide right, yours
+/// left; a 44 dp outlined circle with the reply arrow fades in beside the
+/// bubble and fills with a haptic tick at the 56 dp threshold, where the
+/// swipe stops. Release past it replies; the bubble springs back.
+class SwipeToReply extends HookWidget {
+  const new({
+    required this.own,
+    required this.onReply,
+    required this.child,
+    super.key,
+  });
+  final bool own;
+  final VoidCallback onReply;
+  final Widget child;
+
+  static const threshold = 56.0;
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(DiagnosticsProperty<bool>("own", own))
+      ..add(ObjectFlagProperty<VoidCallback>.has("onReply", onReply));
   }
 
   @override
-  Widget build(BuildContext c) => Container(
-    margin: const EdgeInsets.only(bottom: 6),
-    padding: const EdgeInsets.only(left: 8),
-    decoration: BoxDecoration(
-      border: BorderDirectional(
-        start: BorderSide(color: color.withValues(alpha: .7), width: 3),
+  Widget build(BuildContext c) {
+    final back = useAnimationController(
+      duration: const Duration(milliseconds: 220),
+    );
+    final dx = useState<double>(0);
+    final from = useRef<double>(0);
+    useEffect(() {
+      void tick() => dx.value =
+          from.value *
+          (1 - Curves.easeOutBack.transform(back.value).clamp(0.0, 1.0));
+      back.addListener(tick);
+      return () => back.removeListener(tick);
+    }, [back]);
+    final sign = own ? -1.0 : 1.0;
+    final pulled = (dx.value * sign).clamp(0.0, threshold);
+    final armed = pulled >= threshold;
+    final s = Theme.of(c).colorScheme;
+    return GestureDetector(
+      onHorizontalDragStart: (_) => back.stop(),
+      onHorizontalDragUpdate: (d) {
+        final was = (dx.value * sign) >= threshold;
+        dx.value = (dx.value + d.delta.dx * sign).clamp(0.0, threshold) * sign;
+        if (!was && (dx.value * sign) >= threshold) {
+          unawaited(HapticFeedback.selectionClick());
+        }
+      },
+      onHorizontalDragEnd: (_) {
+        if ((dx.value * sign) >= threshold) onReply();
+        from.value = dx.value;
+        back.forward(from: 0);
+      },
+      child: Stack(
+        clipBehavior: Clip.none,
+        alignment: own ? Alignment.centerRight : Alignment.centerLeft,
+        children: [
+          if (pulled > 4)
+            Positioned(
+              left: own ? null : pulled - threshold - 4,
+              right: own ? pulled - threshold - 4 : null,
+              child: Opacity(
+                opacity: (pulled / threshold).clamp(0.0, 1.0),
+                child: Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: armed ? s.secondaryContainer : null,
+                    border: Border.all(color: s.outlineVariant, width: 1.5),
+                  ),
+                  child: Icon(
+                    Icons.reply_rounded,
+                    size: 24,
+                    color: armed ? s.onSecondaryContainer : s.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ),
+          Transform.translate(offset: Offset(dx.value, 0), child: child),
+        ],
       ),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          quote.senderName ?? quote.sender ?? "Reply",
-          style: type(13, FontWeight.w600, color),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        Text(
-          plain(quote.body ?? "…"),
-          style: type(13, FontWeight.w400, color.withValues(alpha: .8)),
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
-      ],
-    ),
-  );
+    );
+  }
+}
+
+/// The Chats thread line (locked 00:39): a 2.75 dp gutter stroke in the
+/// outline-variant colour joining a quoted reply to its original. [into]
+/// means the line enters from the item above, [onward] that it leaves
+/// below. Where it starts it curves in from the bubble; where it ends it
+/// hooks toward it. [x] is the stroke's position from the start edge,
+/// [reach] how far the curve reaches toward the bubble, and [gap] the
+/// spacing above this item that the line has to bridge.
+class ThreadLine extends StatelessWidget {
+  const new({
+    required this.into,
+    required this.onward,
+    required this.x,
+    required this.reach,
+    required this.gap,
+    required this.child,
+    super.key,
+  });
+  final bool into;
+  final bool onward;
+  final double x;
+  final double reach;
+  final double gap;
+  final Widget child;
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(DiagnosticsProperty<bool>("into", into))
+      ..add(DiagnosticsProperty<bool>("onward", onward))
+      ..add(DoubleProperty("x", x))
+      ..add(DoubleProperty("reach", reach))
+      ..add(DoubleProperty("gap", gap));
+  }
+
+  @override
+  Widget build(BuildContext c) => !into && !onward
+      ? child
+      : CustomPaint(
+          painter: _ThreadPainter(
+            into: into,
+            onward: onward,
+            x: x,
+            reach: reach,
+            gap: gap,
+            color: Theme.of(c).colorScheme.outlineVariant,
+            rtl: Directionality.of(c) == TextDirection.rtl,
+          ),
+          child: child,
+        );
+}
+
+class _ThreadPainter extends CustomPainter {
+  const new({
+    required this.into,
+    required this.onward,
+    required this.x,
+    required this.reach,
+    required this.gap,
+    required this.color,
+    required this.rtl,
+  });
+  final bool into;
+  final bool onward;
+  final bool rtl;
+  final double x;
+  final double reach;
+  final double gap;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final px = rtl ? size.width - x : x;
+    final dir = rtl ? -1.0 : 1.0;
+    final mid = size.height / 2;
+    const r = 12.0;
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 2.75
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke;
+    final path = Path();
+    if (into) {
+      path.moveTo(px, -gap);
+    } else {
+      // Starts at the original: curve in from beside its bubble.
+      path
+        ..moveTo(px + dir * reach, mid)
+        ..quadraticBezierTo(px, mid, px, mid + r);
+    }
+    if (onward) {
+      path.lineTo(px, size.height);
+    } else {
+      // Ends at the reply: hook toward its bubble.
+      path
+        ..lineTo(px, mid - r)
+        ..quadraticBezierTo(px, mid, px + dir * reach, mid);
+    }
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(_ThreadPainter o) =>
+      o.into != into ||
+      o.onward != onward ||
+      o.x != x ||
+      o.reach != reach ||
+      o.gap != gap ||
+      o.color != color ||
+      o.rtl != rtl;
 }
 
 /// The line under your message, per msgstates2: "Sending…" with a clock while
