@@ -22,11 +22,7 @@ struct CodeResponse {
 }
 
 async fn post(path: &str, body: serde_json::Value) -> Result<reqwest::Response> {
-    let builder = reqwest::Client::builder();
-    #[cfg(not(target_family = "wasm"))]
-    let builder = builder.tls_certs_only(crate::root_certs());
-    let resp = builder
-        .build()?
+    let resp = crate::http()?
         .post(format!("{API}{path}"))
         .header("Authorization", LOGIN_AUTH)
         .json(&body)

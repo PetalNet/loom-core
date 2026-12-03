@@ -322,6 +322,12 @@ impl LoomSession {
         on_rt(async move { c.paginate_back(&room_id, count).await }).await
     }
 
+    /// Fetches the newest events of a room the list has no preview for.
+    pub async fn fill_preview(&self, room_id: String) -> Result<()> {
+        let c = self.inner.clone();
+        on_rt(async move { c.fill_preview(&room_id).await }).await
+    }
+
     pub async fn send_text(&self, room_id: String, body: String) -> Result<()> {
         let c = self.inner.clone();
         on_rt(async move { c.send_text(&room_id, &body).await }).await

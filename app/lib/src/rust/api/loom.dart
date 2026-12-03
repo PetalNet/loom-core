@@ -46,6 +46,9 @@ Future<LoomSession?> restoreSession({required String dataDir}) =>
 abstract class LoomSession implements RustOpaqueInterface {
   Future<E2eeStatus> e2EeStatus();
 
+  /// Fetches the newest events of a room the list has no preview for.
+  Future<void> fillPreview({required String roomId});
+
   /// "Delete for me": hides a message on this account's devices only.
   Future<void> hideForMe({required String roomId, required String itemId});
 

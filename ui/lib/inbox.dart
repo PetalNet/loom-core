@@ -14,6 +14,9 @@ import "providers.dart";
 import "shell.dart";
 import "style.dart";
 
+/// Rooms whose preview this process already asked the core to fetch.
+final _filling = <String>{};
+
 class Inbox extends HookConsumerWidget {
   const new({required this.session, super.key, this.search = false});
   final LoomSession session;
@@ -331,6 +334,19 @@ class Inbox extends HookConsumerWidget {
                   itemCount: visible.length,
                   itemBuilder: (c, i) {
                     final r = visible[i];
+                    // Rows build as they scroll on screen: fetch a preview
+                    // for rooms the first sync left without one.
+                    if (r.latest.time.millisecondsSinceEpoch == 0) {
+                      for (final e in r.contact.routes) {
+                        if (_filling.add(e.roomId)) {
+                          unawaited(
+                            session
+                                .fillPreview(roomId: e.roomId)
+                                .catchError((Object _) {}),
+                          );
+                        }
+                      }
+                    }
                     final unread = read.value.contains(r.contact.id)
                         ? 0
                         : r.unread;

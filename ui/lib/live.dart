@@ -69,6 +69,9 @@ class LiveSession implements LoomSession {
   Future<bool> paginateBack({required String roomId, required int count}) =>
       handle.paginateBack(roomId: roomId, count: count);
   @override
+  Future<void> fillPreview({required String roomId}) =>
+      handle.fillPreview(roomId: roomId);
+  @override
   Future<void> sendText({required String roomId, required String body}) =>
       handle.sendText(roomId: roomId, body: body);
   @override

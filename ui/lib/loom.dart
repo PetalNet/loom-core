@@ -9,6 +9,10 @@ abstract interface class LoomSession {
   Stream<List<RoomSummary>> rooms();
   Stream<List<TimelineEntry>> timeline({required String roomId});
   Future<bool> paginateBack({required String roomId, required int count});
+
+  /// Fetches the newest events of a room the inbox has no preview or time
+  /// for yet, so its row fills in without being opened.
+  Future<void> fillPreview({required String roomId});
   Future<void> sendText({required String roomId, required String body});
   Future<void> react({
     required String roomId,
