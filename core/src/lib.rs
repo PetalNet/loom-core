@@ -10,8 +10,7 @@ pub mod actions;
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, OnceLock},
-    time::Instant,
+    sync::{Arc, Mutex},
 };
 
 use anyhow::{Context, Result, anyhow};
@@ -33,12 +32,34 @@ use matrix_sdk_ui::{
     },
 };
 use serde::{Deserialize, Serialize};
-use tokio::{runtime::Runtime, task::JoinHandle};
+use matrix_sdk_common::{SendOutsideWasm, SyncOutsideWasm, executor::JoinHandle};
 use tracing::{info, warn};
+use web_time::Instant;
 
 /// Mozilla's roots, bundled. reqwest 0.13's default rustls verifier is
 /// rustls-platform-verifier, which on Android needs a JNI init with a Context;
 /// trusting only these roots skips that (Phase 1: do the JNI init instead).
+/// matrix-sdk's errors are not `Send` on wasm, so anyhow can't hold them there;
+/// the web build keeps their message instead.
+pub(crate) trait SdkResult<T> {
+    fn sdk(self) -> Result<T>;
+}
+
+#[cfg(not(target_family = "wasm"))]
+impl<T, E: Into<anyhow::Error>> SdkResult<T> for std::result::Result<T, E> {
+    fn sdk(self) -> Result<T> {
+        self.map_err(Into::into)
+    }
+}
+
+#[cfg(target_family = "wasm")]
+impl<T, E: std::fmt::Display> SdkResult<T> for std::result::Result<T, E> {
+    fn sdk(self) -> Result<T> {
+        self.map_err(|e| anyhow!("{e:#}"))
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
 pub(crate) fn root_certs() -> Vec<reqwest::Certificate> {
     webpki_root_certs::TLS_SERVER_ROOT_CERTS
         .iter()
@@ -47,9 +68,11 @@ pub(crate) fn root_certs() -> Vec<reqwest::Certificate> {
 }
 
 /// matrix-sdk needs tokio; FFI callers are not on a tokio runtime, so all
-/// async work is spawned here.
-pub fn runtime() -> &'static Runtime {
-    static RT: OnceLock<Runtime> = OnceLock::new();
+/// async work is spawned here. The web build has no runtime: work runs on the
+/// browser's event loop through `wasm_bindgen_futures`.
+#[cfg(not(target_family = "wasm"))]
+pub fn runtime() -> &'static tokio::runtime::Runtime {
+    static RT: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
     RT.get_or_init(|| {
         tokio::runtime::Builder::new_multi_thread()
             .worker_threads(4)
@@ -65,6 +88,13 @@ struct StoredSession {
     user_id: String,
     device_id: String,
     access_token: String,
+    /// SQLite directory name (native) or IndexedDB name (web).
+    #[serde(default = "default_store")]
+    store: String,
+}
+
+fn default_store() -> String {
+    "store".to_owned()
 }
 
 #[derive(Clone, Debug)]
@@ -115,20 +145,77 @@ pub struct LoomClient {
     tasks: Mutex<Vec<JoinHandle<()>>>,
 }
 
-fn session_path(data_dir: &Path) -> PathBuf {
-    data_dir.join("session.json")
+/// Session record and SDK store. Native keeps both under the app's private
+/// directory; the browser keeps the record in localStorage and the SDK store
+/// in IndexedDB.
+mod disk {
+    use std::path::Path;
+
+    #[cfg(not(target_family = "wasm"))]
+    pub fn read(dir: &Path) -> Option<String> {
+        std::fs::read_to_string(dir.join("session.json")).ok()
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    pub fn write(dir: &Path, raw: &str) -> anyhow::Result<()> {
+        std::fs::create_dir_all(dir)?;
+        Ok(std::fs::write(dir.join("session.json"), raw)?)
+    }
+
+    #[cfg(target_family = "wasm")]
+    fn storage() -> anyhow::Result<web_sys::Storage> {
+        web_sys::window()
+            .and_then(|w| w.local_storage().ok().flatten())
+            .ok_or_else(|| anyhow::anyhow!("localStorage unavailable"))
+    }
+
+    #[cfg(target_family = "wasm")]
+    pub fn read(dir: &Path) -> Option<String> {
+        storage().ok()?.get_item(&format!("{}/session.json", dir.display())).ok().flatten()
+    }
+
+    #[cfg(target_family = "wasm")]
+    pub fn write(dir: &Path, raw: &str) -> anyhow::Result<()> {
+        storage()?
+            .set_item(&format!("{}/session.json", dir.display()), raw)
+            .map_err(|e| anyhow::anyhow!("localStorage: {e:?}"))
+    }
+
+    /// A new device must not reuse another device's crypto store. Native
+    /// deletes it; the browser gives each login its own IndexedDB name.
+    pub fn fresh_store(dir: &Path) -> String {
+        #[cfg(not(target_family = "wasm"))]
+        {
+            let _ = std::fs::remove_dir_all(dir.join("store"));
+            "store".to_owned()
+        }
+        #[cfg(target_family = "wasm")]
+        {
+            let ms: u64 = matrix_sdk::ruma::MilliSecondsSinceUnixEpoch::now().0.into();
+            format!("{}-{ms}", dir.display())
+        }
+    }
 }
 
-async fn build_client(data_dir: &Path, homeserver: &str) -> Result<Client> {
-    std::fs::create_dir_all(data_dir)?;
+async fn build_client(data_dir: &Path, store: &str, homeserver: &str) -> Result<Client> {
+    let builder = Client::builder().homeserver_url(homeserver);
+    #[cfg(not(target_family = "wasm"))]
+    let builder = {
+        std::fs::create_dir_all(data_dir)?;
+        builder
+            .disable_built_in_root_certificates()
+            .add_root_certificates(root_certs())
+            .sqlite_store(data_dir.join(store), None)
+    };
+    #[cfg(target_family = "wasm")]
+    let builder = {
+        let _ = data_dir;
+        builder.indexeddb_store(store, None)
+    };
     // Beeper (hungryserv) serves MSC4186 at
     // /_matrix/client/unstable/org.matrix.simplified_msc3575/sync but does not
     // advertise it in /versions, so discovery would fail: force it.
-    Ok(Client::builder()
-        .homeserver_url(homeserver)
-        .disable_built_in_root_certificates()
-        .add_root_certificates(root_certs())
-        .sqlite_store(data_dir.join("store"), None)
+    Ok(builder
         .sliding_sync_version_builder(VersionBuilder::Unstable)
         .with_encryption_settings(EncryptionSettings {
             auto_enable_cross_signing: false,
@@ -137,7 +224,7 @@ async fn build_client(data_dir: &Path, homeserver: &str) -> Result<Client> {
         })
         .handle_refresh_tokens()
         .build()
-        .await?)
+        .await.sdk()?)
 }
 
 impl LoomClient {
@@ -155,15 +242,15 @@ impl LoomClient {
     /// Restores the session this app saved earlier, if any.
     pub async fn restore(data_dir: impl AsRef<Path>) -> Result<Option<Self>> {
         let data_dir = data_dir.as_ref().to_path_buf();
-        let Ok(raw) = std::fs::read_to_string(session_path(&data_dir)) else { return Ok(None) };
+        let Some(raw) = disk::read(&data_dir) else { return Ok(None) };
         let s: StoredSession = serde_json::from_str(&raw)?;
-        let client = build_client(&data_dir, &s.homeserver).await?;
+        let client = build_client(&data_dir, &s.store, &s.homeserver).await?;
         client
             .restore_session(MatrixSession {
                 meta: SessionMeta { user_id: s.user_id.parse()?, device_id: s.device_id.into() },
                 tokens: SessionTokens { access_token: s.access_token, refresh_token: None },
             })
-            .await?;
+            .await.sdk()?;
         info!(user = %s.user_id, "restored session");
         Ok(Some(Self::new(client, data_dir)))
     }
@@ -175,30 +262,60 @@ impl LoomClient {
         jwt: &str,
         device_name: &str,
     ) -> Result<Self> {
-        let data_dir = data_dir.as_ref().to_path_buf();
-        // A new device must not reuse another device's crypto store.
-        let _ = std::fs::remove_dir_all(data_dir.join("store"));
-        let client = build_client(&data_dir, homeserver).await?;
         let mut data = serde_json::Map::new();
         data.insert("token".into(), jwt.into());
-        let resp = client
-            .matrix_auth()
-            .login_custom("org.matrix.login.jwt", data)?
-            .initial_device_display_name(device_name)
-            .send()
-            .await
-            .context("org.matrix.login.jwt")?;
+        Self::login(data_dir.as_ref(), homeserver, |c| async move {
+            Ok(c.matrix_auth()
+                .login_custom("org.matrix.login.jwt", data)?
+                .initial_device_display_name(device_name)
+                .send()
+                .await
+                .sdk()
+                .context("org.matrix.login.jwt")?)
+        })
+        .await
+    }
+
+    /// Logs in with a Matrix ID or localpart and password as a new device.
+    pub async fn login_password(
+        data_dir: impl AsRef<Path>,
+        homeserver: &str,
+        user: &str,
+        password: &str,
+        device_name: &str,
+    ) -> Result<Self> {
+        Self::login(data_dir.as_ref(), homeserver, |c| async move {
+            Ok(c.matrix_auth()
+                .login_username(user, password)
+                .initial_device_display_name(device_name)
+                .send()
+                .await
+                .sdk()
+                .context("m.login.password")?)
+        })
+        .await
+    }
+
+    async fn login<F, Fut>(data_dir: &Path, homeserver: &str, send: F) -> Result<Self>
+    where
+        F: FnOnce(Client) -> Fut,
+        Fut: Future<Output = Result<matrix_sdk::ruma::api::client::session::login::v3::Response>>,
+    {
+        let store = disk::fresh_store(data_dir);
+        let client = build_client(data_dir, &store, homeserver).await?;
+        let resp = send(client.clone()).await?;
         let stored = StoredSession {
-            homeserver: homeserver.to_owned(),
+            homeserver: client.homeserver().to_string(),
             user_id: resp.user_id.to_string(),
             device_id: resp.device_id.to_string(),
             access_token: resp.access_token.clone(),
+            store,
         };
-        // Spike only: plaintext token in the app's private dir. Phase 1 should
-        // wrap it with Android Keystore.
-        std::fs::write(session_path(&data_dir), serde_json::to_vec(&stored)?)?;
+        // Spike only: plaintext token in the app's private storage. Phase 1
+        // should wrap it with Android Keystore (and WebCrypto on the web).
+        disk::write(data_dir, &serde_json::to_string(&stored)?)?;
         info!(user = %stored.user_id, device = %stored.device_id, "logged in");
-        Ok(Self::new(client, data_dir))
+        Ok(Self::new(client, data_dir.to_path_buf()))
     }
 
     pub fn user_id(&self) -> String {
@@ -214,10 +331,10 @@ impl LoomClient {
     }
 
     /// Starts SyncService (MSC4186 room list + encryption sync).
-    pub async fn start_sync(&self, on_state: impl Fn(String) + Send + Sync + 'static) -> Result<()> {
+    pub async fn start_sync(&self, on_state: impl Fn(String) + SendOutsideWasm + SyncOutsideWasm + 'static) -> Result<()> {
         let svc = self.sync.get_or_try_init(|| async {
             SyncService::builder(self.client.clone()).build().await.map(Arc::new)
-        }).await?;
+        }).await.sdk()?;
         let mut states = svc.state();
         svc.start().await;
         self.spawn(async move {
@@ -242,17 +359,21 @@ impl LoomClient {
         self.sync.get().cloned().ok_or_else(|| anyhow!("sync not started"))
     }
 
-    fn spawn(&self, fut: impl Future<Output = ()> + Send + 'static) {
-        self.tasks.lock().unwrap().push(runtime().spawn(fut));
+    fn spawn(&self, fut: impl Future<Output = ()> + SendOutsideWasm + 'static) {
+        #[cfg(not(target_family = "wasm"))]
+        let task = runtime().spawn(fut);
+        #[cfg(target_family = "wasm")]
+        let task = matrix_sdk_common::executor::spawn(fut);
+        self.tasks.lock().unwrap().push(task);
     }
 
     /// Calls `on_rooms` with the full, sorted room list on every change.
     pub async fn subscribe_rooms(
         &self,
-        on_rooms: impl Fn(Vec<RoomSummary>) + Send + Sync + 'static,
+        on_rooms: impl Fn(Vec<RoomSummary>) + SendOutsideWasm + SyncOutsideWasm + 'static,
     ) -> Result<()> {
         let rls = self.sync_service()?.room_list_service();
-        let list = rls.all_rooms().await?;
+        let list = rls.all_rooms().await.sdk()?;
         let client = self.client.clone();
         self.spawn(async move {
             let started = Instant::now();
@@ -294,7 +415,7 @@ impl LoomClient {
         if let Some(t) = self.timelines.lock().unwrap().get(room.room_id()) {
             return Ok(t.clone());
         }
-        let t = Arc::new(room.timeline().await?);
+        let t = Arc::new(room.timeline().await.sdk()?);
         self.timelines.lock().unwrap().insert(room.room_id().to_owned(), t.clone());
         Ok(t)
     }
@@ -303,7 +424,7 @@ impl LoomClient {
     pub async fn subscribe_timeline(
         &self,
         room_id: &str,
-        on_items: impl Fn(Vec<TimelineEntry>) + Send + Sync + 'static,
+        on_items: impl Fn(Vec<TimelineEntry>) + SendOutsideWasm + SyncOutsideWasm + 'static,
     ) -> Result<()> {
         let tl = self.timeline(room_id).await?;
         if let Ok(rls) = self.sync_service().map(|s| s.room_list_service()) {
@@ -325,14 +446,14 @@ impl LoomClient {
 
     /// Back-paginates; returns true when the start of the room is reached.
     pub async fn paginate_back(&self, room_id: &str, count: u16) -> Result<bool> {
-        Ok(self.timeline(room_id).await?.paginate_backwards(count).await?)
+        Ok(self.timeline(room_id).await?.paginate_backwards(count).await.sdk()?)
     }
 
     pub async fn send_text(&self, room_id: &str, body: &str) -> Result<()> {
         self.timeline(room_id)
             .await?
             .send(RoomMessageEventContent::text_markdown(body).into())
-            .await?;
+            .await.sdk()?;
         Ok(())
     }
 
@@ -342,7 +463,7 @@ impl LoomClient {
         self.client.encryption().wait_for_e2ee_initialization_tasks().await;
         // Beeper displays recovery keys as dash-separated groups.
         let key = recovery_key.trim().replace('-', " ");
-        self.client.encryption().recovery().recover(&key).await?;
+        self.client.encryption().recovery().recover(&key).await.sdk()?;
         Ok(())
     }
 
@@ -369,7 +490,7 @@ impl LoomClient {
         req.name = Some(name.to_owned());
         req.initial_state =
             vec![InitialStateEvent::with_empty_state_key(RoomEncryptionEventContent::with_recommended_defaults()).to_raw_any()];
-        let room = self.client.create_room(req).await?;
+        let room = self.client.create_room(req).await.sdk()?;
         Ok(room.room_id().to_string())
     }
 

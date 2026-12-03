@@ -1,4 +1,5 @@
 //! UI actions delegate to the SDK objects that own their state.
+use crate::SdkResult;
 use crate::LoomClient;
 use anyhow::{Context, Result, ensure};
 use matrix_sdk::{
@@ -65,15 +66,15 @@ impl LoomClient {
                     &id,
                     EditedContent::RoomMessage(Message::text_markdown(body)),
                 )
-                .await?;
+                .await.sdk()?;
                 Ok(true)
             }
             ItemAction::Reply(body) => {
                 tl.send_reply(Message::text_markdown(body), remote()?)
-                    .await?;
+                    .await.sdk()?;
                 Ok(true)
             }
-            ItemAction::React(key) => Ok(tl.toggle_reaction(&id, &key).await?),
+            ItemAction::React(key) => Ok(tl.toggle_reaction(&id, &key).await.sdk()?),
             ItemAction::Read { private } => Ok(tl
                 .send_single_receipt(
                     if private {
@@ -83,8 +84,8 @@ impl LoomClient {
                     },
                     remote()?,
                 )
-                .await?),
-            ItemAction::Retry => Ok(tl.retry_send(&id, SendTarget::Event).await?),
+                .await.sdk()?),
+            ItemAction::Retry => Ok(tl.retry_send(&id, SendTarget::Event).await.sdk()?),
         }
     }
 
@@ -101,11 +102,11 @@ impl LoomClient {
                             sync_service: self.sync_service()?,
                         },
                     )
-                    .await?,
+                    .await.sdk()?,
                 )
             })
             .await?;
-        Ok(match nc.get_notification(&room, &event).await? {
+        Ok(match nc.get_notification(&room, &event).await.sdk()? {
             NotificationStatus::Event(n) => {
                 let body = match &n.event {
                     NotificationEvent::Timeline(e) => match e.as_ref() {
@@ -141,7 +142,7 @@ impl LoomClient {
             .context("unknown device")?;
         Ok(dev
             .request_verification_with_methods(vec![VerificationMethod::SasV1])
-            .await?
+            .await.sdk()?
             .flow_id()
             .to_owned())
     }
@@ -178,12 +179,12 @@ impl LoomClient {
         match action {
             SasAction::AcceptRequest => {
                 req.accept_with_methods(vec![VerificationMethod::SasV1])
-                    .await?
+                    .await.sdk()?
             }
             SasAction::Start => {
-                req.start_sas().await?.context("request is not ready")?;
+                req.start_sas().await.sdk()?.context("request is not ready")?;
             }
-            SasAction::Cancel => req.cancel().await?,
+            SasAction::Cancel => req.cancel().await.sdk()?,
             SasAction::AcceptSas | SasAction::ConfirmMatch => {
                 let VerificationRequestState::Transitioned { verification } = req.state() else {
                     anyhow::bail!("no SAS exchange")
@@ -191,9 +192,9 @@ impl LoomClient {
                 let sas = verification.sas().context("not a SAS flow")?;
                 if matches!(action, SasAction::ConfirmMatch) {
                     ensure!(sas.decimals().is_some(), "no comparison available");
-                    sas.confirm().await?;
+                    sas.confirm().await.sdk()?;
                 } else {
-                    sas.accept().await?;
+                    sas.accept().await.sdk()?;
                 }
             }
         }
