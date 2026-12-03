@@ -117,6 +117,7 @@ pub struct RoomSummary {
     pub last_sender: Option<String>,
     pub last_message: Option<String>,
     pub last_ts: Option<u64>,
+    pub order: Option<u64>,
     pub unread: u64,
     pub encrypted: bool,
     /// The bridge's protocol ID from `m.bridge` (gvoice, instagramgo,
@@ -651,11 +652,23 @@ impl LoomClient {
                         && let Some(f) = filled.lock().unwrap().get(room.room_id())
                     {
                         s.last_ts = s.last_ts.or(f.ts);
+                        s.order = f.order;
                         s.last_message = f.text.clone();
                     }
                     out.push(s);
                 }
-                out.sort_by(|a, b| b.last_ts.cmp(&a.last_ts));
+                // Sequence numbers and Unix timestamps are different units.
+                // Keep timestamp-only rooms in their chronological slots;
+                // reorder the remaining rooms by homeserver sequence.
+                out.sort_by(|a, b| b.last_ts.cmp(&a.last_ts).then_with(|| a.id.cmp(&b.id)));
+                let slots: Vec<_> = out.iter().map(|s| s.order.is_some()).collect();
+                let (mut ordered, dated): (Vec<_>, Vec<_>) =
+                    out.into_iter().partition(|s| s.order.is_some());
+                ordered.sort_by_key(|s| std::cmp::Reverse(s.order));
+                let (mut ordered, mut dated) = (ordered.into_iter(), dated.into_iter());
+                let out: Vec<_> = slots.into_iter().filter_map(|has_order| {
+                    if has_order { ordered.next() } else { dated.next() }
+                }).collect();
                 if first && !out.is_empty() {
                     first = false;
                     info!(rooms = out.len(), ms = started.elapsed().as_millis() as u64, "first room list");
@@ -762,7 +775,7 @@ impl LoomClient {
             for room in self.client.joined_rooms() {
                 if !room.is_space()
                     && !self.filled.lock().unwrap().contains_key(room.room_id())
-                    && matches!(RoomExt::latest_event(&room).await, LatestEventValue::None)
+                    && !has_preview(&room).await
                 {
                     todo.push(room.room_id().to_string());
                 }
@@ -1497,6 +1510,7 @@ pub struct FillProgress {
 #[derive(Clone, Default)]
 struct Fallback {
     ts: Option<u64>,
+    order: Option<u64>,
     text: Option<String>,
 }
 
@@ -1528,7 +1542,7 @@ fn fallback(events: &[matrix_sdk::deserialized_responses::TimelineEvent]) -> Fal
             _ => continue,
         };
         let ts = v["origin_server_ts"].as_u64();
-        return Fallback { ts, text: Some(text) };
+        return Fallback { ts, order: v["unsigned"]["com.beeper.hs.order"].as_u64(), text: Some(text) };
     }
     Fallback::default()
 }
@@ -1597,6 +1611,9 @@ async fn summarize(room: &matrix_sdk::Room) -> RoomSummary {
             room.room_id().to_string()
         }),
     };
+    // The UI SDK strips unsigned fields. Read the same cached remote event,
+    // not /messages (which would cost a network request per room per sync).
+    let raw_latest = (**room).latest_event();
     let (last_sender, last_message, last_ts) = match RoomExt::latest_event(room).await {
         // Membership and other state neither preview nor bump the room, as in
         // Beeper; `fill_preview` finds the newest real event instead.
@@ -1616,6 +1633,15 @@ async fn summarize(room: &matrix_sdk::Room) -> RoomSummary {
         }
         LatestEventValue::None => (None, None, None),
     };
+    let order = match raw_latest {
+        matrix_sdk::latest_events::LatestEventValue::Remote(e) if last_ts.is_some()
+            && e.event_id().is_some() && e.event_id() == (**room).latest_event().event_id().as_deref()
+            && e.timestamp().map(|t| u64::from(t.0)) == last_ts => {
+                e.raw().get_field::<serde_json::Value>("unsigned").ok().flatten()
+                    .and_then(|u| u["com.beeper.hs.order"].as_u64())
+            }
+        _ => None,
+    };
     let bridge = bridge_info(room, room.own_user_id().into()).await;
     let is_channel = bridge.channel;
     let is_direct = bridge.dm || room.is_direct().await.unwrap_or(false);
@@ -1632,6 +1658,7 @@ async fn summarize(room: &matrix_sdk::Room) -> RoomSummary {
         last_sender,
         last_message,
         last_ts,
+        order,
         unread: room.num_unread_messages(),
         encrypted: room.encryption_state().is_encrypted(),
         network,
@@ -1687,6 +1714,36 @@ mod tests {
 
     fn ev(v: serde_json::Value) -> TimelineEvent {
         TimelineEvent::from_plaintext(Raw::from_json(serde_json::value::to_raw_value(&v).unwrap()))
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    #[tokio::test]
+    async fn subscribed_rooms_follow_message_order_without_moving_timestamp_only_slots() {
+        use matrix_sdk::{ruma::room_id, test_utils::mocks::MatrixMockServer};
+        use wiremock::{Mock, ResponseTemplate, matchers::{method, path_regex}};
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let older = room_id!("!older:x");
+        let middle = room_id!("!middle:x");
+        let newer = room_id!("!newer:x");
+        for (room, ts, order) in [(older, 10, Some(800)), (middle, 20, None), (newer, 30, Some(100))] {
+            server.sync_joined_room(&client, room).await;
+            let mut event = serde_json::json!({"type":"m.room.message", "event_id":"$msg", "room_id":room,
+                "sender":"@a:x", "origin_server_ts":ts, "content":{"msgtype":"m.text", "body":"hi"}});
+            if let Some(order) = order {
+                event["unsigned"] = serde_json::json!({"com.beeper.hs.order":order});
+            }
+            Mock::given(method("GET")).and(path_regex(format!("/rooms/[^/]*{}[^/]*/messages$", &room.as_str()[1..room.as_str().find(':').unwrap()])))
+                .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"start":"t0", "chunk":[event], "state":[]})))
+                .mount(server.server()).await;
+        }
+        let loom = super::LoomClient::new(client, std::env::temp_dir());
+        loom.fill_previews().await;
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        loom.subscribe_rooms(move |rooms| { let _ = tx.send(rooms); }).await.unwrap();
+        let rows = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv()).await.unwrap().unwrap();
+        assert_eq!(rows.iter().map(|r| (r.id.as_str(), r.order)).collect::<Vec<_>>(),
+            [(older.as_str(), Some(800)), (middle.as_str(), None), (newer.as_str(), Some(100))]);
     }
 
     /// One room whose /messages never answers must not hold up the others:
@@ -1759,16 +1816,16 @@ mod tests {
     #[test]
     fn fallback_names_the_newest_meaningful_event() {
         let features = ev(serde_json::json!({"type": "com.beeper.room_features", "state_key": "", "sender": "@b:x",
-            "event_id": "$f", "origin_server_ts": 30, "content": {}}));
+            "event_id": "$f", "origin_server_ts": 30, "unsigned": {"com.beeper.hs.order": 999}, "content": {}}));
         let utd = ev(serde_json::json!({"type": "m.room.encrypted", "sender": "@g:x", "event_id": "$e",
-            "origin_server_ts": 20, "content": {"algorithm": "m.megolm.v1.aes-sha2", "session_id": "s"}}));
+            "origin_server_ts": 20, "unsigned": {"com.beeper.hs.order": 101}, "content": {"algorithm": "m.megolm.v1.aes-sha2", "session_id": "s"}}));
         let join = ev(serde_json::json!({"type": "m.room.member", "state_key": "@g:x", "sender": "@g:x",
             "event_id": "$m", "origin_server_ts": 10, "content": {"membership": "join", "displayname": "Gus"}}));
         // Newest first, as back-pagination returns them; room state is skipped.
         let f = super::fallback(&[features.clone(), utd, join.clone()]);
-        assert_eq!((f.ts, f.text.as_deref()), (Some(20), Some("Encrypted message")));
+        assert_eq!((f.ts, f.order, f.text.as_deref()), (Some(20), Some(101), Some("Encrypted message")));
         // Only state and joins: nothing names the row or bumps it.
         let f = super::fallback(&[features, join]);
-        assert_eq!((f.ts, f.text), (None, None));
+        assert_eq!((f.ts, f.order, f.text), (None, None, None));
     }
 }

@@ -257,11 +257,7 @@ class PeopleBook {
     }
     return [
       for (final g in groups.values)
-        if (g..sort(
-              (a, b) =>
-                  (b.lastTs ?? BigInt.zero).compareTo(a.lastTs ?? BigInt.zero),
-            )
-            case [final newest, ...])
+        if (g case [final newest, ...])
           (
             // Stable while rooms reorder: keyed by the smallest room ID.
             id: g.length == 1
@@ -285,13 +281,13 @@ class PeopleBook {
 
   List<ThreadRow> inbox(String me, List<RoomSummary> rooms) {
     final byId = {for (final r in rooms) r.id: r};
+    // The core has already interleaved homeserver order with local history.
+    // Preserve that order when selecting a merged person's preview and route.
+    final rank = {for (final (i, r) in rooms.indexed) r.id: i};
     final rows = <ThreadRow>[];
     for (final p in directory(rooms)) {
       final group = p.routes.map((r) => byId[r.roomId]).nonNulls.toList()
-        ..sort(
-          (a, b) =>
-              (b.lastTs ?? BigInt.zero).compareTo(a.lastTs ?? BigInt.zero),
-        );
+        ..sort((a, b) => rank[a.id]!.compareTo(rank[b.id]!));
       if (group.isEmpty) continue;
       final r = group.first;
       rows.add((
@@ -331,7 +327,9 @@ class PeopleBook {
         ),
       ));
     }
-    return rows..sort((a, b) => b.latest.time.compareTo(a.latest.time));
+    return rows..sort(
+      (a, b) => rank[a.latest.roomId]!.compareTo(rank[b.latest.roomId]!),
+    );
   }
 }
 
