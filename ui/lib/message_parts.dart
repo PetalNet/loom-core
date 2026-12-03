@@ -437,9 +437,27 @@ class ThreadLine extends HookWidget {
 
   @override
   Widget build(BuildContext c) {
-    final key = useMemoized(() => into != onward ? GlobalKey() : null, [
-      into != onward,
-    ]);
+    final key = useMemoized(GlobalKey.new);
+    final center = useMemoized(
+      () => () {
+        // The key can still point to a deactivated bubble during paint.
+        final anchor = key.currentContext;
+        final bubble = anchor is RenderObjectElement && anchor.mounted
+            ? anchor.renderObject
+            : null;
+        final row = c.findRenderObject();
+        if (bubble is! RenderBox ||
+            !bubble.attached ||
+            !bubble.hasSize ||
+            row is! RenderBox ||
+            !row.attached) {
+          return null;
+        }
+        return bubble
+            .localToGlobal(bubble.size.center(Offset.zero), ancestor: row)
+            .dy;
+      },
+    );
     final child = buildRow(key);
     if (!into && !onward) return child;
     return CustomPaint(
@@ -451,18 +469,7 @@ class ThreadLine extends HookWidget {
         gap: gap,
         color: Theme.of(c).colorScheme.outlineVariant,
         rtl: Directionality.of(c) == TextDirection.rtl,
-        bubbleCenter: key == null
-            ? null
-            : () {
-                final bubble =
-                    key.currentContext!.findRenderObject()! as RenderBox;
-                return bubble
-                    .localToGlobal(
-                      bubble.size.center(Offset.zero),
-                      ancestor: c.findRenderObject(),
-                    )
-                    .dy;
-              },
+        bubbleCenter: into != onward ? center : null,
       ),
       child: child,
     );
@@ -487,13 +494,13 @@ class _ThreadPainter extends CustomPainter {
   final double reach;
   final double gap;
   final Color color;
-  final double Function()? bubbleCenter;
+  final double? Function()? bubbleCenter;
 
   @override
   void paint(Canvas canvas, Size size) {
     final px = rtl ? size.width - x : x;
     final dir = rtl ? -1.0 : 1.0;
-    final mid = bubbleCenter?.call() ?? 0;
+    final mid = bubbleCenter?.call() ?? size.height / 2;
     const r = 12.0;
     final paint = Paint()
       ..color = color
