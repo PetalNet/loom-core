@@ -20,3 +20,7 @@ webpki-root-certs = "1"
 
 [dev-dependencies]
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# Beeper can omit `events` from a left room's otherwise empty timeline.
+[patch.crates-io]
+ruma-client-api = { path = "vendor/ruma-client-api" }
