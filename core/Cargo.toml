@@ -32,3 +32,8 @@ web-sys = { version = "0.3", features = ["Window", "Storage"] }
 
 [dev-dependencies]
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# Beeper sends `"timeline": {}` (no `events`) for left rooms; stock ruma then
+# rejects every /sync response. See vendor/ruma-client-api/src/sync/sync_events/v3.rs.
+[patch.crates-io]
+ruma-client-api = { path = "vendor/ruma-client-api" }

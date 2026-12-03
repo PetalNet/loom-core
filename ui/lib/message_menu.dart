@@ -20,6 +20,9 @@ enum MessageAction implements MessageChoice {
   edit,
   copy,
   delete,
+
+  /// Hide someone else's message on this account only.
+  hide,
   moreReactions,
 
   /// Hold Copy on a long message: open the full-screen Select text view.
@@ -182,8 +185,12 @@ class _MessageMenuState extends State<_MessageMenu> {
           danger: true,
         )
       else
-        // Matrix has no per-user hide; shown per the mock but not wired.
-        const _Row(Symbols.delete_rounded, "Delete for me", null, danger: true),
+        _Row(
+          Symbols.delete_rounded,
+          "Delete for me",
+          () => pick(MessageAction.hide),
+          danger: true,
+        ),
       _Row(
         Symbols.more_horiz_rounded,
         "More",

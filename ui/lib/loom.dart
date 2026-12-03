@@ -31,6 +31,10 @@ abstract interface class LoomSession {
     required String body,
   });
 
+  /// "Delete for me": hides a message on this account's devices only; the
+  /// list lives in account data and nothing is sent to the room.
+  Future<void> hideForMe({required String roomId, required String itemId});
+
   /// Removes a sent message (redaction) for everyone.
   Future<void> redact({required String roomId, required String itemId});
 
@@ -125,6 +129,14 @@ typedef Event = ({
 
   /// Readers whose read receipt sits on this event (their latest read).
   List<ReadReceipt> readers,
+
+  /// Set when the bridge rejected this message for good (FAIL_PERMANENT):
+  /// its reason, shown instead of "Tap to retry".
+  String? rejected,
+
+  /// This account's reactions by key: sending, sent, delivered, failed or
+  /// failed_permanent.
+  Map<String, String> myReactions,
 });
 typedef ThreadRow = ({
   Contact contact,
@@ -235,6 +247,8 @@ class PeopleBook {
           media: null,
           reply: null,
           readers: const <ReadReceipt>[],
+          rejected: null,
+          myReactions: const <String, String>{},
         ),
       ));
     }
@@ -270,13 +284,12 @@ List<Event> roomEvents(String me, String roomId, List<TimelineEntry> entries) =>
                 ? Delivery.system
                 : !e.isOwn
                 ? Delivery.received
-                : switch (e.sendState) {
-                    "failed" => Delivery.failed,
+                : switch (e.delivery ?? e.sendState) {
+                    "failed" || "failed_permanent" => Delivery.failed,
                     "sending" => Delivery.queued,
-                    _ =>
-                      e.readBy.any((id) => id != me)
-                          ? Delivery.read
-                          : Delivery.sent,
+                    _ when e.readBy.any((id) => id != me) => Delivery.read,
+                    "delivered" => Delivery.delivered,
+                    _ => Delivery.sent,
                   },
             readAt: null,
             reactions: e.reactions,
@@ -286,6 +299,12 @@ List<Event> roomEvents(String me, String roomId, List<TimelineEntry> entries) =>
               for (final r in e.readReceipts)
                 if (r.userId != me) r,
             ],
+            rejected: e.delivery == "failed_permanent"
+                ? (e.bridgeStatus?.message ??
+                      e.bridgeStatus?.reason ??
+                      "Not delivered")
+                : null,
+            myReactions: e.reactionStates,
           ),
         )
         .toList();

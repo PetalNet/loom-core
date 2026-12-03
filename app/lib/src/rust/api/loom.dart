@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'loom.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `current`, `on_rt`, `session`
+// These functions are ignored because they are not marked as `pub`: `bridge`, `current`, `on_rt`, `session`
 
 Future<String> beeperRequestCode({required String email}) =>
     RustLib.instance.api.crateApiLoomBeeperRequestCode(email: email);
@@ -45,6 +45,9 @@ Future<LoomSession?> restoreSession({required String dataDir}) =>
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<LoomSession>>
 abstract class LoomSession implements RustOpaqueInterface {
   Future<E2eeStatus> e2EeStatus();
+
+  /// "Delete for me": hides a message on this account's devices only.
+  Future<void> hideForMe({required String roomId, required String itemId});
 
   /// Read receipt on the newest event plus clearing "marked unread".
   Future<bool> markRead({required String roomId});
@@ -112,6 +115,28 @@ abstract class LoomSession implements RustOpaqueInterface {
   });
 
   Future<VerificationSnapshot> verificationState({required String flowId});
+}
+
+/// A bridge's latest com.beeper.message_send_status for one event.
+class BridgeStatus {
+  /// SUCCESS, PENDING, FAIL_RETRIABLE or FAIL_PERMANENT.
+  final String status;
+  final String? reason;
+  final String? message;
+
+  const BridgeStatus({required this.status, this.reason, this.message});
+
+  @override
+  int get hashCode => status.hashCode ^ reason.hashCode ^ message.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeStatus &&
+          runtimeType == other.runtimeType &&
+          status == other.status &&
+          reason == other.reason &&
+          message == other.message;
 }
 
 class E2eeStatus {
@@ -350,6 +375,14 @@ sealed class TimelineAction with _$TimelineAction {
 
   /// Drops a message that has not been sent.
   const factory TimelineAction.cancel() = TimelineAction_Cancel;
+
+  /// Re-sends this account's failed reaction (same transaction ID).
+  const factory TimelineAction.retryReaction({required String key}) =
+      TimelineAction_RetryReaction;
+
+  /// Re-sends this account's failed edit or redaction of the item.
+  const factory TimelineAction.retryEdit() = TimelineAction_RetryEdit;
+  const factory TimelineAction.retryRedaction() = TimelineAction_RetryRedaction;
   const factory TimelineAction.redact({String? reason}) = TimelineAction_Redact;
 }
 
@@ -367,6 +400,17 @@ class TimelineEntry {
   final bool edited;
   final Map<String, int> reactions;
   final List<String> myReactions;
+
+  /// This account's reactions by key; same values as `delivery`.
+  final Map<String, String> reactionStates;
+  final Map<String, BridgeStatus> reactionBridge;
+
+  /// Own events: "sending", "sent", "delivered" (bridge SUCCESS), "failed"
+  /// (retry) or "failed_permanent" (show `bridge_status`, no retry).
+  final String? delivery;
+  final BridgeStatus? bridgeStatus;
+  final BridgeStatus? editStatus;
+  final BridgeStatus? redactionStatus;
   final List<String> readBy;
 
   /// Each reader whose receipt sits on this event, with the receipt time.
@@ -389,6 +433,12 @@ class TimelineEntry {
     required this.edited,
     required this.reactions,
     required this.myReactions,
+    required this.reactionStates,
+    required this.reactionBridge,
+    this.delivery,
+    this.bridgeStatus,
+    this.editStatus,
+    this.redactionStatus,
     required this.readBy,
     required this.readReceipts,
     this.media,
@@ -411,6 +461,12 @@ class TimelineEntry {
       edited.hashCode ^
       reactions.hashCode ^
       myReactions.hashCode ^
+      reactionStates.hashCode ^
+      reactionBridge.hashCode ^
+      delivery.hashCode ^
+      bridgeStatus.hashCode ^
+      editStatus.hashCode ^
+      redactionStatus.hashCode ^
       readBy.hashCode ^
       readReceipts.hashCode ^
       media.hashCode ^
@@ -435,6 +491,12 @@ class TimelineEntry {
           edited == other.edited &&
           reactions == other.reactions &&
           myReactions == other.myReactions &&
+          reactionStates == other.reactionStates &&
+          reactionBridge == other.reactionBridge &&
+          delivery == other.delivery &&
+          bridgeStatus == other.bridgeStatus &&
+          editStatus == other.editStatus &&
+          redactionStatus == other.redactionStatus &&
           readBy == other.readBy &&
           readReceipts == other.readReceipts &&
           media == other.media &&

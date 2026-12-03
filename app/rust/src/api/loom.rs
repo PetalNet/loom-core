@@ -40,6 +40,18 @@ pub struct MediaInfo {
     pub caption: Option<String>,
 }
 
+/// A bridge's latest com.beeper.message_send_status for one event.
+pub struct BridgeStatus {
+    /// SUCCESS, PENDING, FAIL_RETRIABLE or FAIL_PERMANENT.
+    pub status: String,
+    pub reason: Option<String>,
+    pub message: Option<String>,
+}
+
+fn bridge(b: loom_core::BridgeStatus) -> BridgeStatus {
+    BridgeStatus { status: b.status, reason: b.reason, message: b.message }
+}
+
 pub struct ReadReceipt {
     pub user_id: String,
     pub ts: Option<u64>,
@@ -67,6 +79,15 @@ pub struct TimelineEntry {
     pub edited: bool,
     pub reactions: std::collections::HashMap<String, u32>,
     pub my_reactions: Vec<String>,
+    /// This account's reactions by key; same values as `delivery`.
+    pub reaction_states: std::collections::HashMap<String, String>,
+    pub reaction_bridge: std::collections::HashMap<String, BridgeStatus>,
+    /// Own events: "sending", "sent", "delivered" (bridge SUCCESS), "failed"
+    /// (retry) or "failed_permanent" (show `bridge_status`, no retry).
+    pub delivery: Option<String>,
+    pub bridge_status: Option<BridgeStatus>,
+    pub edit_status: Option<BridgeStatus>,
+    pub redaction_status: Option<BridgeStatus>,
     pub read_by: Vec<String>,
     /// Each reader whose receipt sits on this event, with the receipt time.
     pub read_receipts: Vec<ReadReceipt>,
@@ -254,6 +275,12 @@ impl LoomSession {
                             edited: i.edited,
                             reactions: i.reactions,
                             my_reactions: i.my_reactions,
+                            reaction_states: i.reaction_states,
+                            reaction_bridge: i.reaction_bridge.into_iter().map(|(k, b)| (k, bridge(b))).collect(),
+                            delivery: i.delivery,
+                            bridge_status: i.bridge_status.map(bridge),
+                            edit_status: i.edit_status.map(bridge),
+                            redaction_status: i.redaction_status.map(bridge),
                             read_by: i.read_by,
                             read_receipts: i
                                 .read_receipts
@@ -307,6 +334,9 @@ impl LoomSession {
             TimelineAction::Read { private } => A::Read { private },
             TimelineAction::Retry => A::Retry,
             TimelineAction::Cancel => A::Cancel,
+            TimelineAction::RetryReaction { key } => A::RetryReaction(key),
+            TimelineAction::RetryEdit => A::RetryEdit,
+            TimelineAction::RetryRedaction => A::RetryRedaction,
             TimelineAction::Redact { reason } => A::Redact { reason },
         };
         let c = self.inner.clone();
@@ -358,6 +388,12 @@ impl LoomSession {
         let c = self.inner.clone();
         let thumb = width.zip(height);
         on_rt(async move { c.media_bytes(&source, thumb).await }).await
+    }
+
+    /// "Delete for me": hides a message on this account's devices only.
+    pub async fn hide_for_me(&self, room_id: String, item_id: String) -> Result<()> {
+        let c = self.inner.clone();
+        on_rt(async move { c.hide_for_me(&room_id, &item_id).await }).await
     }
 
     /// Registers this device's pusher; `gateway` None removes it.
@@ -430,6 +466,11 @@ pub enum TimelineAction {
     Retry,
     /// Drops a message that has not been sent.
     Cancel,
+    /// Re-sends this account's failed reaction (same transaction ID).
+    RetryReaction { key: String },
+    /// Re-sends this account's failed edit or redaction of the item.
+    RetryEdit,
+    RetryRedaction,
     Redact { reason: Option<String> },
 }
 pub enum PushPreview {

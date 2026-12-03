@@ -1,0 +1,334 @@
+// Pieces inside and under a conversation bubble: media, the quoted reply and
+// the delivery line from the locked message-states mock (msgstates2).
+import "dart:math" as math;
+import "dart:typed_data";
+
+import "package:flutter_hooks/flutter_hooks.dart";
+
+import "style.dart";
+
+/// An image or video poster from the timeline, downloaded (and decrypted) by
+/// the core. Files and audio get a plain row with the file name.
+class MediaView extends HookWidget {
+  const new({required this.session, required this.media, super.key});
+  final LoomSession session;
+  final MediaInfo media;
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(DiagnosticsProperty<LoomSession>("session", session))
+      ..add(DiagnosticsProperty<MediaInfo>("media", media));
+  }
+
+  bool get _visual =>
+      (media.mimetype ?? "").startsWith("image/") || media.thumbnail != null;
+
+  @override
+  Widget build(BuildContext c) {
+    final width = math.min<double>(260, MediaQuery.sizeOf(c).width * .6);
+    final aspect = switch ((media.width, media.height)) {
+      (final w?, final h?) when w > 0 && h > 0 => (w / h).clamp(.5, 2.0),
+      _ => 1.0,
+    };
+    final bytes = useMemoized(
+      () async => _visual
+          ? Uint8List.fromList(
+              await session.mediaBytes(
+                source: media.thumbnail ?? media.source,
+                width: media.thumbnail == null ? 640 : null,
+                height: media.thumbnail == null ? 640 : null,
+              ),
+            )
+          : null,
+      [media.source],
+    );
+    final data = useFuture(bytes);
+    if (!_visual) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Symbols.description_rounded, size: 20),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(media.filename, overflow: TextOverflow.ellipsis),
+          ),
+        ],
+      );
+    }
+    return SizedBox(
+      width: width,
+      height: width / aspect,
+      child: switch (data) {
+        AsyncSnapshot(:final Uint8List data) => GestureDetector(
+          onTap: () => _open(c),
+          child: Image.memory(data, fit: BoxFit.cover, gaplessPlayback: true),
+        ),
+        AsyncSnapshot(hasError: true) => const Center(
+          child: Icon(Symbols.broken_image_rounded),
+        ),
+        _ => const Center(
+          child: SizedBox.square(
+            dimension: 20,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ),
+      },
+    );
+  }
+
+  /// Full-size view: the original file, not the thumbnail.
+  void _open(BuildContext c) => Navigator.of(c).push(
+    MaterialPageRoute<void>(
+      builder: (c) => Scaffold(
+        backgroundColor: Colors.black,
+        appBar: AppBar(
+          backgroundColor: Colors.black,
+          foregroundColor: Colors.white,
+          title: Text(media.filename, overflow: TextOverflow.ellipsis),
+        ),
+        body: Center(
+          child: FutureBuilder(
+            future: session.mediaBytes(source: media.source),
+            builder: (c, s) => s.hasData
+                ? InteractiveViewer(
+                    maxScale: 5,
+                    child: Image.memory(Uint8List.fromList(s.requireData)),
+                  )
+                : s.hasError
+                ? const Text(
+                    "Could not load this photo.",
+                    style: TextStyle(color: Colors.white),
+                  )
+                : const CircularProgressIndicator(),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// The replied-to message inside the top of the bubble (Parker 12-02 20:55):
+/// sender's name and a coloured bar, then one line of the message.
+class ReplyQuoteView extends StatelessWidget {
+  const new({required this.quote, required this.color, super.key});
+  final ReplyQuote quote;
+  final Color color;
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(DiagnosticsProperty<ReplyQuote>("quote", quote))
+      ..add(ColorProperty("color", color));
+  }
+
+  @override
+  Widget build(BuildContext c) => Container(
+    margin: const EdgeInsets.only(bottom: 6),
+    padding: const EdgeInsets.only(left: 8),
+    decoration: BoxDecoration(
+      border: BorderDirectional(
+        start: BorderSide(color: color.withValues(alpha: .7), width: 3),
+      ),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          quote.senderName ?? quote.sender ?? "Reply",
+          style: type(13, FontWeight.w600, color),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        Text(
+          quote.body ?? "…",
+          style: type(13, FontWeight.w400, color.withValues(alpha: .8)),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ],
+    ),
+  );
+}
+
+/// The line under your message, per msgstates2: "Sending…" with a clock while
+/// in flight; "Tap to retry" in the error colour when it failed; in a DM
+/// "Read 9:42" under your latest read message; in a group each reader's face
+/// under the last of your messages they read (max 3, then +N).
+class DeliveryLine extends StatelessWidget {
+  const new({
+    required this.event,
+    required this.readers,
+    required this.group,
+    required this.showRead,
+    required this.names,
+    super.key,
+  });
+  final Event event;
+
+  /// Readers whose last read is at or after this message (and before your
+  /// next one), so each face appears once.
+  final List<ReadReceipt> readers;
+  final bool group;
+
+  /// True on your latest message someone has read.
+  final bool showRead;
+  final String Function(String userId) names;
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(DiagnosticsProperty<Event>("event", event))
+      ..add(IterableProperty<ReadReceipt>("readers", readers))
+      ..add(FlagProperty("group", value: group, ifTrue: "group"))
+      ..add(FlagProperty("showRead", value: showRead, ifTrue: "showRead"))
+      ..add(ObjectFlagProperty<String Function(String)>.has("names", names));
+  }
+
+  @override
+  Widget build(BuildContext c) {
+    final scheme = Theme.of(c).colorScheme;
+    final small = type(12, FontWeight.w500, muted(c)).merge(figures);
+    switch (event.delivery) {
+      case Delivery.queued:
+        return _row([
+          Icon(Symbols.schedule_rounded, size: 14, color: muted(c)),
+          const SizedBox(width: 4),
+          Text("Sending…", style: small),
+        ]);
+      case Delivery.failed:
+        return _row([
+          Icon(Symbols.error_rounded, size: 14, color: scheme.error, fill: 1),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              // A permanent bridge rejection has nothing to retry.
+              event.rejected ?? "Tap to retry",
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: small.copyWith(color: scheme.error),
+            ),
+          ),
+        ]);
+      case Delivery.received ||
+          Delivery.sent ||
+          Delivery.delivered ||
+          Delivery.read ||
+          Delivery.system:
+    }
+    if (readers.isEmpty) return const SizedBox.shrink();
+    if (!group) {
+      if (!showRead) return const SizedBox.shrink();
+      final ts = readers
+          .map((r) => r.ts)
+          .nonNulls
+          .fold<BigInt?>(
+            null,
+            (a, b) => a == null || b > a ? b : a,
+          );
+      return _row([
+        Text(
+          ts == null
+              ? "Read"
+              : "Read ${clock(DateTime.fromMillisecondsSinceEpoch(ts.toInt()))}",
+          style: small,
+        ),
+      ]);
+    }
+    final shown = readers.take(3).toList();
+    return GestureDetector(
+      onTap: () => showModalBottomSheet<void>(
+        context: c,
+        showDragHandle: true,
+        builder: (c) => SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              for (final r in readers)
+                ListTile(
+                  leading: Face(names(r.userId), size: 36),
+                  title: Text(names(r.userId)),
+                  subtitle: r.ts == null
+                      ? null
+                      : Text(
+                          "Read ${clock(DateTime.fromMillisecondsSinceEpoch(r.ts!.toInt()))}",
+                        ),
+                ),
+            ],
+          ),
+        ),
+      ),
+      child: Semantics(
+        label: "Read by ${readers.map((r) => names(r.userId)).join(", ")}",
+        child: _row([
+          SizedBox(
+            width: 16 + 10.0 * (shown.length - 1),
+            height: 16,
+            child: Stack(
+              children: [
+                for (final (i, r) in shown.indexed)
+                  Positioned(
+                    left: 10.0 * i,
+                    child: Face(names(r.userId), size: 16),
+                  ),
+              ],
+            ),
+          ),
+          if (readers.length > 3) ...[
+            const SizedBox(width: 4),
+            Text("+${readers.length - 3}", style: small),
+          ],
+        ]),
+      ),
+    );
+  }
+
+  Widget _row(List<Widget> children) => Padding(
+    padding: const EdgeInsets.fromLTRB(4, 3, 4, 0),
+    child: Row(mainAxisSize: MainAxisSize.min, children: children),
+  );
+}
+
+/// A reader's initial in a circle. The core does not expose member avatars
+/// yet, so faces are initials.
+class Face extends StatelessWidget {
+  const new(this.name, {required this.size, super.key});
+  final String name;
+  final double size;
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(StringProperty("name", name))
+      ..add(DoubleProperty("size", size));
+  }
+
+  @override
+  Widget build(BuildContext c) {
+    final scheme = Theme.of(c).colorScheme;
+    final letter = name.replaceFirst("@", "").characters.firstOrNull ?? "?";
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: scheme.tertiaryContainer,
+        shape: BoxShape.circle,
+        border: Border.all(color: scheme.surface, width: size > 20 ? 0 : 1.5),
+      ),
+      child: Text(
+        letter.toUpperCase(),
+        style: TextStyle(
+          fontSize: size * .5,
+          height: 1,
+          color: scheme.onTertiaryContainer,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+}

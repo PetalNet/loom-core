@@ -62,6 +62,8 @@ class MockLoom implements LoomSession, EventAnnotations {
           media: null,
           reply: null,
           readers: const <ReadReceipt>[],
+          rejected: null,
+          myReactions: const <String, String>{},
         ),
       ];
     }
@@ -316,6 +318,8 @@ class MockLoom implements LoomSession, EventAnnotations {
           media: null,
           reply: null,
           readers: const <ReadReceipt>[],
+          rejected: null,
+          myReactions: const <String, String>{},
         ),
       ),
     );
@@ -452,6 +456,9 @@ class MockLoom implements LoomSession, EventAnnotations {
             readBy: e.readAt == null ? [] : ["@reader:example.org"],
             reactions: {?_reactions[(roomId, e.id)]: 1},
             myReactions: [?_reactions[(roomId, e.id)]],
+            reactionStates: {?_reactions[(roomId, e.id)]: "sent"},
+            reactionBridge: const {},
+            delivery: e.delivery == Delivery.received ? null : "sent",
             readReceipts: [
               if (e.readAt case final t?)
                 ReadReceipt(
@@ -506,6 +513,17 @@ class MockLoom implements LoomSession, EventAnnotations {
   Future<void> redact({required String roomId, required String itemId}) =>
       edit(roomId: roomId, itemId: itemId, body: "Message removed");
   @override
+  Future<void> hideForMe({
+    required String roomId,
+    required String itemId,
+  }) async {
+    for (final events in _events.values) {
+      events.removeWhere((e) => e.roomId == roomId && e.id == itemId);
+    }
+    _updates.add(null);
+  }
+
+  @override
   Future<void> retry({required String roomId, required String itemId}) async {}
   @override
   Future<void> cancel({required String roomId, required String itemId}) async {}
@@ -548,6 +566,8 @@ class MockLoom implements LoomSession, EventAnnotations {
         media: e.media,
         reply: e.reply,
         readers: e.readers,
+        rejected: e.rejected,
+        myReactions: e.myReactions,
       );
     }
     _updates.add(null);
@@ -575,6 +595,8 @@ class MockLoom implements LoomSession, EventAnnotations {
       media: null,
       reply: null,
       readers: const <ReadReceipt>[],
+      rejected: null,
+      myReactions: const <String, String>{},
     ));
     _updates.add(null);
   }

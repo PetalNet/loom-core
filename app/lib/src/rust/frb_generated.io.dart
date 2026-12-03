@@ -41,6 +41,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  Map<String, String> dco_decode_Map_String_String_None(dynamic raw);
+
+  @protected
+  Map<String, BridgeStatus> dco_decode_Map_String_bridge_status_None(
+    dynamic raw,
+  );
+
+  @protected
   Map<String, int> dco_decode_Map_String_u_32_None(dynamic raw);
 
   @protected
@@ -74,6 +82,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeStatus dco_decode_box_autoadd_bridge_status(dynamic raw);
+
+  @protected
   MediaInfo dco_decode_box_autoadd_media_info(dynamic raw);
 
   @protected
@@ -87,6 +98,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt dco_decode_box_autoadd_u_64(dynamic raw);
+
+  @protected
+  BridgeStatus dco_decode_bridge_status(dynamic raw);
 
   @protected
   E2eeStatus dco_decode_e_2_ee_status(dynamic raw);
@@ -110,6 +124,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ReadReceipt> dco_decode_list_read_receipt(dynamic raw);
 
   @protected
+  List<(String, BridgeStatus)> dco_decode_list_record_string_bridge_status(
+    dynamic raw,
+  );
+
+  @protected
+  List<(String, String)> dco_decode_list_record_string_string(dynamic raw);
+
+  @protected
   List<(String, int)> dco_decode_list_record_string_u_32(dynamic raw);
 
   @protected
@@ -131,6 +153,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeStatus? dco_decode_opt_box_autoadd_bridge_status(dynamic raw);
+
+  @protected
   MediaInfo? dco_decode_opt_box_autoadd_media_info(dynamic raw);
 
   @protected
@@ -150,6 +175,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ReadReceipt dco_decode_read_receipt(dynamic raw);
+
+  @protected
+  (String, BridgeStatus) dco_decode_record_string_bridge_status(dynamic raw);
+
+  @protected
+  (String, String) dco_decode_record_string_string(dynamic raw);
 
   @protected
   (String, int) dco_decode_record_string_u_32(dynamic raw);
@@ -206,6 +237,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  Map<String, String> sse_decode_Map_String_String_None(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  Map<String, BridgeStatus> sse_decode_Map_String_bridge_status_None(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   Map<String, int> sse_decode_Map_String_u_32_None(
     SseDeserializer deserializer,
   );
@@ -243,6 +284,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeStatus sse_decode_box_autoadd_bridge_status(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   MediaInfo sse_decode_box_autoadd_media_info(SseDeserializer deserializer);
 
   @protected
@@ -258,6 +304,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt sse_decode_box_autoadd_u_64(SseDeserializer deserializer);
+
+  @protected
+  BridgeStatus sse_decode_bridge_status(SseDeserializer deserializer);
 
   @protected
   E2eeStatus sse_decode_e_2_ee_status(SseDeserializer deserializer);
@@ -281,6 +330,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ReadReceipt> sse_decode_list_read_receipt(SseDeserializer deserializer);
 
   @protected
+  List<(String, BridgeStatus)> sse_decode_list_record_string_bridge_status(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<(String, String)> sse_decode_list_record_string_string(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<(String, int)> sse_decode_list_record_string_u_32(
     SseDeserializer deserializer,
   );
@@ -302,6 +361,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   LoomSession?
   sse_decode_opt_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLoomSession(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeStatus? sse_decode_opt_box_autoadd_bridge_status(
     SseDeserializer deserializer,
   );
 
@@ -331,6 +395,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ReadReceipt sse_decode_read_receipt(SseDeserializer deserializer);
+
+  @protected
+  (String, BridgeStatus) sse_decode_record_string_bridge_status(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (String, String) sse_decode_record_string_string(
+    SseDeserializer deserializer,
+  );
 
   @protected
   (String, int) sse_decode_record_string_u_32(SseDeserializer deserializer);
@@ -396,6 +470,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_Map_String_String_None(
+    Map<String, String> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_Map_String_bridge_status_None(
+    Map<String, BridgeStatus> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_Map_String_u_32_None(
     Map<String, int> self,
     SseSerializer serializer,
@@ -440,6 +526,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_bridge_status(
+    BridgeStatus self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_media_info(
     MediaInfo self,
     SseSerializer serializer,
@@ -462,6 +554,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_box_autoadd_u_64(BigInt self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_status(BridgeStatus self, SseSerializer serializer);
 
   @protected
   void sse_encode_e_2_ee_status(E2eeStatus self, SseSerializer serializer);
@@ -490,6 +585,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_read_receipt(
     List<ReadReceipt> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_record_string_bridge_status(
+    List<(String, BridgeStatus)> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_record_string_string(
+    List<(String, String)> self,
     SseSerializer serializer,
   );
 
@@ -525,6 +632,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_bridge_status(
+    BridgeStatus? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_media_info(
     MediaInfo? self,
     SseSerializer serializer,
@@ -553,6 +666,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_read_receipt(ReadReceipt self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_record_string_bridge_status(
+    (String, BridgeStatus) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_string_string(
+    (String, String) self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_record_string_u_32(

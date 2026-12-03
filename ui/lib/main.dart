@@ -7,12 +7,16 @@ import "package:shared_preferences/shared_preferences.dart";
 
 import "account.dart";
 import "providers.dart";
+import "push.dart";
 import "shell.dart";
 import "splash.dart";
 import "style.dart";
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  await initPush();
+  // UnifiedPush starts the engine headless to deliver a push; no UI then.
+  if (args.contains("--unifiedpush-bg")) return;
   final settings = await SharedPreferences.getInstance();
   runApp(
     ProviderScope(
