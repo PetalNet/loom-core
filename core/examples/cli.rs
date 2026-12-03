@@ -4,7 +4,7 @@
 //!   cli login-finish <data_dir> <request> <code>    → logs in as a new device
 //!   cli login-password <data_dir> <homeserver> <user>  → password from $LOOM_PASSWORD
 //!   cli run <data_dir> [secs] [--recover] [--open ROOM_ID] [--send TEXT] [--create-room NAME]
-//!           [--read] [--media OUT_DIR] [--push EVENT_ID] [--send-file PATH]
+//!           [--any: --target may be someone else's message] [--read] [--media OUT_DIR] [--push EVENT_ID] [--send-file PATH]
 //!   cli logout <data_dir>
 //!
 //! `--recover` reads the recovery key from $LOOM_RECOVERY_KEY.
@@ -89,6 +89,9 @@ async fn run() -> Result<()> {
                             i.reply.as_ref().map(|r| (&r.sender_name, &r.body)),
                             i.media.as_ref().map(|m| (&m.filename, &m.mimetype, m.width, m.height)),
                         );
+                        if !i.tapbacks.is_empty() {
+                            println!("      tapbacks={:?}", i.tapbacks.iter().map(|(k, t)| (k, &t.step, t.retry, &t.reason)).collect::<Vec<_>>());
+                        }
                         if i.delivery.is_some() || i.bridge_status.is_some() || i.redaction_status.is_some() {
                             println!(
                                 "      delivery={:?} bridge={:?} reactions={:?} reaction_bridge={:?} edit={:?} redaction={:?}",
@@ -122,7 +125,7 @@ async fn run() -> Result<()> {
                     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
                     c.subscribe_timeline(&room, move |items| { let _ = tx.send(items); }).await?;
                     let items = rx.recv().await.unwrap_or_default();
-                    let item = items.iter().rev().find(|i| i.is_own && (i.body.contains(&target) || i.event_id.as_deref() == Some(target.as_str()))).ok_or_else(|| anyhow::anyhow!("no own message with {target}"))?;
+                    let item = items.iter().rev().find(|i| (i.is_own || args.iter().any(|a| a == "--any")) && (i.body.contains(&target) || i.event_id.as_deref() == Some(target.as_str()))).ok_or_else(|| anyhow::anyhow!("no own message with {target}"))?;
                     println!("[target] {} {:?}", item.id, item.event_id);
                     let id = item.id.clone();
                     for (name, action) in [

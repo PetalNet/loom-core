@@ -51,6 +51,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  Map<String, Tapback> dco_decode_Map_String_tapback_None(dynamic raw);
+
+  @protected
   Map<String, int> dco_decode_Map_String_u_32_None(dynamic raw);
 
   @protected
@@ -137,6 +140,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<(String, String)> dco_decode_list_record_string_string(dynamic raw);
 
   @protected
+  List<(String, Tapback)> dco_decode_list_record_string_tapback(dynamic raw);
+
+  @protected
   List<(String, int)> dco_decode_list_record_string_u_32(dynamic raw);
 
   @protected
@@ -194,6 +200,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   (String, String) dco_decode_record_string_string(dynamic raw);
 
   @protected
+  (String, Tapback) dco_decode_record_string_tapback(dynamic raw);
+
+  @protected
   (String, int) dco_decode_record_string_u_32(dynamic raw);
 
   @protected
@@ -201,6 +210,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RoomSummary dco_decode_room_summary(dynamic raw);
+
+  @protected
+  Tapback dco_decode_tapback(dynamic raw);
 
   @protected
   TimelineAction dco_decode_timeline_action(dynamic raw);
@@ -257,6 +269,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Map<String, BridgeStatus> sse_decode_Map_String_bridge_status_None(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  Map<String, Tapback> sse_decode_Map_String_tapback_None(
     SseDeserializer deserializer,
   );
 
@@ -359,6 +376,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<(String, Tapback)> sse_decode_list_record_string_tapback(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<(String, int)> sse_decode_list_record_string_u_32(
     SseDeserializer deserializer,
   );
@@ -432,6 +454,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  (String, Tapback) sse_decode_record_string_tapback(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   (String, int) sse_decode_record_string_u_32(SseDeserializer deserializer);
 
   @protected
@@ -439,6 +466,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RoomSummary sse_decode_room_summary(SseDeserializer deserializer);
+
+  @protected
+  Tapback sse_decode_tapback(SseDeserializer deserializer);
 
   @protected
   TimelineAction sse_decode_timeline_action(SseDeserializer deserializer);
@@ -506,6 +536,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_Map_String_bridge_status_None(
     Map<String, BridgeStatus> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_Map_String_tapback_None(
+    Map<String, Tapback> self,
     SseSerializer serializer,
   );
 
@@ -635,6 +671,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_record_string_tapback(
+    List<(String, Tapback)> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_record_string_u_32(
     List<(String, int)> self,
     SseSerializer serializer,
@@ -720,6 +762,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_record_string_tapback(
+    (String, Tapback) self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_record_string_u_32(
     (String, int) self,
     SseSerializer serializer,
@@ -730,6 +778,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_room_summary(RoomSummary self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_tapback(Tapback self, SseSerializer serializer);
 
   @protected
   void sse_encode_timeline_action(

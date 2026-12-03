@@ -458,6 +458,32 @@ class RoomSummary {
           avatar == other.avatar;
 }
 
+/// Tapback receipt step for one of this account's reactions (mock #5).
+class Tapback {
+  /// "sending", "sent", "delivered", "seen" or "failed".
+  final String step;
+
+  /// Why it failed, or why Retry is offered.
+  final String? reason;
+
+  /// Bridge FAIL_RETRIABLE: stays "sent"; offer an explicit Retry.
+  final bool retry;
+
+  const Tapback({required this.step, this.reason, required this.retry});
+
+  @override
+  int get hashCode => step.hashCode ^ reason.hashCode ^ retry.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Tapback &&
+          runtimeType == other.runtimeType &&
+          step == other.step &&
+          reason == other.reason &&
+          retry == other.retry;
+}
+
 @freezed
 sealed class TimelineAction with _$TimelineAction {
   const TimelineAction._();
@@ -509,6 +535,9 @@ class TimelineEntry {
   final Map<String, String> reactionStates;
   final Map<String, BridgeStatus> reactionBridge;
 
+  /// This account's reactions by key, as tapback receipt steps.
+  final Map<String, Tapback> tapbacks;
+
   /// Own events: "sending", "sent", "delivered" (bridge SUCCESS), "failed"
   /// (retry) or "failed_permanent" (show `bridge_status`, no retry).
   final String? delivery;
@@ -543,6 +572,7 @@ class TimelineEntry {
     required this.myReactions,
     required this.reactionStates,
     required this.reactionBridge,
+    required this.tapbacks,
     this.delivery,
     this.bridgeStatus,
     this.editStatus,
@@ -573,6 +603,7 @@ class TimelineEntry {
       myReactions.hashCode ^
       reactionStates.hashCode ^
       reactionBridge.hashCode ^
+      tapbacks.hashCode ^
       delivery.hashCode ^
       bridgeStatus.hashCode ^
       editStatus.hashCode ^
@@ -605,6 +636,7 @@ class TimelineEntry {
           myReactions == other.myReactions &&
           reactionStates == other.reactionStates &&
           reactionBridge == other.reactionBridge &&
+          tapbacks == other.tapbacks &&
           delivery == other.delivery &&
           bridgeStatus == other.bridgeStatus &&
           editStatus == other.editStatus &&
