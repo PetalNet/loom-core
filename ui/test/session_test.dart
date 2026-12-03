@@ -159,6 +159,23 @@ void main() {
     await tester.tap(find.byIcon(Symbols.play_arrow_rounded));
     check(opened).isTrue();
   });
+  testWidgets("only a Matrix DM omits the header network badge", (tester) async {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel("com.llfbandit.record/messages"), (_) async => null,
+    );
+    final s = MockLoom();
+    for (final id in ["weekenders", "theo"]) {
+      final person = s.book.contacts.firstWhere((p) => p.id == id);
+      await tester.pumpWidget(ProviderScope(
+        overrides: [accountProvider.overrideWithBuild((_, _) => s)],
+        child: MaterialApp(home: Conversation(key: ValueKey(id), session: s, person: person, tick: () {})),
+      ));
+      await tester.pumpAndSettle();
+      final header = find.descendant(of: find.byType(AppBar), matching: find.byType(Avatar));
+      final badge = find.descendant(of: header, matching: find.byType(Mark));
+      check(badge.evaluate().length).equals(id == "weekenders" ? 1 : 0);
+    }
+  });
   testWidgets(
     "last chat clears the floating bar; Low and Archive are in Search",
     (tester) async {
