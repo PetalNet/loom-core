@@ -35,6 +35,9 @@ const chipIdle = Color(0xff1d1d1f);
 const chipPaper = Color(0xfff2f2f2);
 const chipInk = Color(0xff111111);
 const textFamily = "Schibsted Grotesk";
+// Bundled Noto Color Emoji subset for quick reactions; other emoji use the
+// renderer or platform's color emoji fallback.
+const emojiFamily = "Loom Reaction Emoji";
 const figures = TextStyle(
   fontFamily: textFamily,
   fontFeatures: [FontFeature.tabularFigures()],
@@ -82,6 +85,7 @@ ThemeData theme({required bool night}) {
   return ThemeData(
     colorScheme: scheme,
     fontFamily: textFamily,
+    fontFamilyFallback: const [emojiFamily],
     scaffoldBackgroundColor: scheme.surface,
     // M3 hover state layer: onSurface at 8% (filled buttons use their own
     // content colour through their styles). Ink clips to each element's
