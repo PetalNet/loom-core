@@ -16,7 +16,12 @@ import "verify_sheet.dart";
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
-  await initPush();
+  // Notifications failing to set up must never keep the app from opening.
+  try {
+    await initPush();
+  } on Object catch (e) {
+    debugPrint("Push setup failed: $e");
+  }
   // UnifiedPush starts the engine headless to deliver a push; no UI then.
   if (args.contains("--unifiedpush-bg")) return;
   await precacheKnot();
