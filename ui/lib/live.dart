@@ -1,6 +1,9 @@
 // The generated FRB binding lives in the sibling spike; use it without copying it.
 // ignore_for_file: implementation_imports
+import "dart:async";
+
 import "package:flutter/foundation.dart";
+
 import "package:loom_spike/src/rust/api/loom.dart" as rust;
 import "package:loom_spike/src/rust/frb_generated.dart";
 import "package:path_provider/path_provider.dart";
@@ -95,4 +98,83 @@ class LiveSession implements LoomSession {
       handle.recover(recoveryKey: recoveryKey);
   @override
   Future<E2eeStatus> e2EeStatus() => handle.e2EeStatus();
+
+  Future<void> _act(String roomId, String itemId, rust.TimelineAction a) =>
+      handle.timelineAction(roomId: roomId, itemId: itemId, action: a);
+
+  @override
+  Future<void> markRead({required String roomId}) =>
+      handle.markRead(roomId: roomId);
+  @override
+  Future<void> reply({
+    required String roomId,
+    required String itemId,
+    required String body,
+  }) => _act(roomId, itemId, rust.TimelineAction.reply(body: body));
+  @override
+  Future<void> redact({required String roomId, required String itemId}) =>
+      _act(roomId, itemId, const rust.TimelineAction.redact());
+  @override
+  Future<void> retry({required String roomId, required String itemId}) =>
+      _act(roomId, itemId, const rust.TimelineAction.retry());
+  @override
+  Future<void> cancel({required String roomId, required String itemId}) =>
+      _act(roomId, itemId, const rust.TimelineAction.cancel());
+  @override
+  Future<void> sendMedia({
+    required String roomId,
+    required List<int> bytes,
+    required String filename,
+    required String mimetype,
+    String? caption,
+    int? width,
+    int? height,
+  }) => handle.sendMedia(
+    roomId: roomId,
+    bytes: Uint8List.fromList(bytes),
+    filename: filename,
+    mimetype: mimetype,
+    caption: caption,
+    width: width,
+    height: height,
+  );
+
+  /// Cached per source for the life of the process, so scrolling back over a
+  /// photo does not download it again.
+  static final _media = <String, Future<Uint8List>>{};
+  @override
+  Future<List<int>> mediaBytes({
+    required String source,
+    int? width,
+    int? height,
+  }) async {
+    final key = "$source@${width}x$height";
+    try {
+      return await (_media[key] ??= handle.mediaBytes(
+        source: source,
+        width: width,
+        height: height,
+      ));
+    } on Object {
+      unawaited(_media.remove(key));
+      rethrow;
+    }
+  }
+
+  /// Registers this device's UnifiedPush endpoint as a Matrix HTTP pusher;
+  /// a null gateway removes it.
+  Future<void> setPusher({
+    required String pushkey,
+    String? gateway,
+  }) => handle.setPusher(
+    appId: "dev.petalnet.loom",
+    pushkey: pushkey,
+    gateway: gateway,
+    deviceName: kIsWeb ? "Loom (web)" : "Loom",
+  );
+
+  Future<rust.PushPreview> resolveNotification({
+    required String roomId,
+    required String eventId,
+  }) => handle.resolveNotification(roomId: roomId, eventId: eventId);
 }

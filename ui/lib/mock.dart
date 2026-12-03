@@ -58,6 +58,9 @@ class MockLoom implements LoomSession, EventAnnotations {
           delivery: Delivery.received,
           readAt: null,
           reactions: const <String, int>{},
+          media: null,
+          reply: null,
+          readers: const <ReadReceipt>[],
         ),
       ];
     }
@@ -309,6 +312,9 @@ class MockLoom implements LoomSession, EventAnnotations {
           delivery: v.$2.$3 ? Delivery.read : Delivery.received,
           readAt: v.$2.$3 ? day.add(Duration(minutes: v.$2.$2 + 1)) : null,
           reactions: const <String, int>{},
+          media: null,
+          reply: null,
+          readers: const <ReadReceipt>[],
         ),
       ),
     );
@@ -425,6 +431,7 @@ class MockLoom implements LoomSession, EventAnnotations {
             isDirect: true,
             markedUnread: false,
             invite: false,
+            isSpace: false,
           ),
         );
       }
@@ -481,6 +488,45 @@ class MockLoom implements LoomSession, EventAnnotations {
     deviceVerified: false,
   );
   @override
+  Future<void> markRead({required String roomId}) async {
+    for (final p in _people) {
+      if (p.routes.any((r) => r.roomId == roomId)) _unread[p.id] = 0;
+    }
+    _updates.add(null);
+  }
+
+  @override
+  Future<void> reply({
+    required String roomId,
+    required String itemId,
+    required String body,
+  }) => sendText(roomId: roomId, body: body);
+  @override
+  Future<void> redact({required String roomId, required String itemId}) =>
+      edit(roomId: roomId, itemId: itemId, body: "Message removed");
+  @override
+  Future<void> retry({required String roomId, required String itemId}) async {}
+  @override
+  Future<void> cancel({required String roomId, required String itemId}) async {}
+  @override
+  Future<void> sendMedia({
+    required String roomId,
+    required List<int> bytes,
+    required String filename,
+    required String mimetype,
+    String? caption,
+    int? width,
+    int? height,
+  }) async =>
+      throw UnsupportedError("Media sending is unavailable in preview.");
+  @override
+  Future<List<int>> mediaBytes({
+    required String source,
+    int? width,
+    int? height,
+  }) async => throw UnsupportedError("No media in preview.");
+
+  @override
   Future<void> edit({
     required String roomId,
     required String itemId,
@@ -498,6 +544,9 @@ class MockLoom implements LoomSession, EventAnnotations {
         delivery: e.delivery,
         readAt: e.readAt,
         reactions: e.reactions,
+        media: e.media,
+        reply: e.reply,
+        readers: e.readers,
       );
     }
     _updates.add(null);
@@ -522,6 +571,9 @@ class MockLoom implements LoomSession, EventAnnotations {
       delivery: Delivery.sent,
       readAt: null,
       reactions: const <String, int>{},
+      media: null,
+      reply: null,
+      readers: const <ReadReceipt>[],
     ));
     _updates.add(null);
   }

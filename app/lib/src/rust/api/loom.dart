@@ -277,6 +277,9 @@ class RoomSummary {
   final bool markedUnread;
   final bool invite;
 
+  /// A space, not a chat; the inbox hides these.
+  final bool isSpace;
+
   const RoomSummary({
     required this.id,
     required this.name,
@@ -290,6 +293,7 @@ class RoomSummary {
     required this.isDirect,
     required this.markedUnread,
     required this.invite,
+    required this.isSpace,
   });
 
   @override
@@ -305,7 +309,8 @@ class RoomSummary {
       dmIdentifiers.hashCode ^
       isDirect.hashCode ^
       markedUnread.hashCode ^
-      invite.hashCode;
+      invite.hashCode ^
+      isSpace.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -323,7 +328,8 @@ class RoomSummary {
           dmIdentifiers == other.dmIdentifiers &&
           isDirect == other.isDirect &&
           markedUnread == other.markedUnread &&
-          invite == other.invite;
+          invite == other.invite &&
+          isSpace == other.isSpace;
 }
 
 @freezed

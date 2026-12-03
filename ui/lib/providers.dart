@@ -218,6 +218,7 @@ Map<String, Object?> _room(RoomSummary r) => {
   "dm": r.isDirect,
   "mu": r.markedUnread,
   "inv": r.invite,
+  "space": r.isSpace,
 };
 
 RoomSummary _roomFrom(Map<String, Object?> m) => RoomSummary(
@@ -236,6 +237,7 @@ RoomSummary _roomFrom(Map<String, Object?> m) => RoomSummary(
   isDirect: m["dm"] as bool? ?? false,
   markedUnread: m["mu"] as bool? ?? false,
   invite: m["inv"] as bool? ?? false,
+  isSpace: m["space"] as bool? ?? false,
 );
 
 PeopleBook _book(LoomSession session) => session is MockLoom
@@ -333,6 +335,9 @@ Event _eventFrom(Map<String, Object?> m) => (
   delivery: Delivery.values.byName(m["d"]! as String),
   readAt: null,
   reactions: (m["r"]! as Map<String, Object?>).cast<String, int>(),
+  media: null,
+  reply: null,
+  readers: const <ReadReceipt>[],
 );
 
 @riverpod

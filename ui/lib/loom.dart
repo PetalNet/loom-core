@@ -22,6 +22,40 @@ abstract interface class LoomSession {
   });
   Future<void> recover({required String recoveryKey});
   Future<E2eeStatus> e2EeStatus();
+
+  /// Read receipt on the room's newest event; clears its unread count.
+  Future<void> markRead({required String roomId});
+  Future<void> reply({
+    required String roomId,
+    required String itemId,
+    required String body,
+  });
+
+  /// Removes a sent message (redaction) for everyone.
+  Future<void> redact({required String roomId, required String itemId});
+
+  /// Re-sends a failed message with its original transaction ID, so a send
+  /// that actually reached the server is never duplicated.
+  Future<void> retry({required String roomId, required String itemId});
+
+  /// Drops a failed or queued message that has not gone out.
+  Future<void> cancel({required String roomId, required String itemId});
+  Future<void> sendMedia({
+    required String roomId,
+    required List<int> bytes,
+    required String filename,
+    required String mimetype,
+    String? caption,
+    int? width,
+    int? height,
+  });
+
+  /// Downloaded and decrypted bytes for `MediaInfo.source` or `.thumbnail`.
+  Future<List<int>> mediaBytes({
+    required String source,
+    int? width,
+    int? height,
+  });
 }
 
 /// Reset is a splice replacing the entire vector. Future SDK deltas can enter
@@ -81,6 +115,11 @@ typedef Event = ({
   Delivery delivery,
   DateTime? readAt,
   Map<String, int> reactions,
+  MediaInfo? media,
+  ReplyQuote? reply,
+
+  /// Readers whose read receipt sits on this event (their latest read).
+  List<ReadReceipt> readers,
 });
 typedef ThreadRow = ({
   Contact contact,
@@ -135,12 +174,26 @@ class PeopleBook {
           delivery: r.lastSender == me ? Delivery.sent : Delivery.received,
           readAt: null,
           reactions: const <String, int>{},
+          media: null,
+          reply: null,
+          readers: const <ReadReceipt>[],
         ),
       ));
     }
     return rows..sort((a, b) => b.latest.time.compareTo(a.latest.time));
   }
 }
+
+const _messageKinds = {
+  "text",
+  "notice",
+  "emote",
+  "image",
+  "video",
+  "audio",
+  "file",
+  "sticker",
+};
 
 List<Event> roomEvents(String me, String roomId, List<TimelineEntry> entries) =>
     entries
@@ -155,7 +208,7 @@ List<Event> roomEvents(String me, String roomId, List<TimelineEntry> entries) =>
                 ? "Message removed"
                 : e.body,
             time: DateTime.fromMillisecondsSinceEpoch(e.ts.toInt()),
-            delivery: e.kind != "text"
+            delivery: !_messageKinds.contains(e.kind)
                 ? Delivery.system
                 : !e.isOwn
                 ? Delivery.received
@@ -169,6 +222,12 @@ List<Event> roomEvents(String me, String roomId, List<TimelineEntry> entries) =>
                   },
             readAt: null,
             reactions: e.reactions,
+            media: e.media,
+            reply: e.reply,
+            readers: [
+              for (final r in e.readReceipts)
+                if (r.userId != me) r,
+            ],
           ),
         )
         .toList();
