@@ -541,6 +541,16 @@ class Avatar extends ConsumerWidget {
                   .contains(NetworkOption.icon),
             )
             .toList();
+    // One badge per network (merged contacts often have several rooms on
+    // the same network), the active one in front. Past three, show two
+    // marks and a +N pill so the fan stays inside the avatar.
+    final nets = <Network>[];
+    for (final r in routes.reversed) {
+      if (!nets.contains(r.network)) nets.add(r.network);
+    }
+    final extra = nets.length > 3 ? nets.length - 2 : 0;
+    final shown = (extra > 0 ? nets.take(2) : nets).toList().reversed.toList();
+    final slots = shown.length + (extra > 0 ? 1 : 0);
     // Mock geometry: a 16 dp badge on 40 dp avatars, 20 dp on 64 dp pins,
     // 3 dp past the corner, cut out of the avatar by a 2 dp surface ring;
     // more networks fan out to the left.
@@ -594,18 +604,18 @@ class Avatar extends ConsumerWidget {
                     ),
             ),
           ),
-          if (badges && routes.isNotEmpty)
+          if (badges && nets.isNotEmpty)
             Positioned(
               bottom: -3 - ring,
               right: -3 - ring,
               child: SizedBox(
-                width: mark + 2 * ring + (routes.length - 1) * step,
+                width: mark + 2 * ring + (slots - 1) * step,
                 height: mark + 2 * ring,
                 child: Stack(
                   children: [
-                    for (final (i, r) in routes.indexed)
+                    if (extra > 0)
                       Positioned(
-                        right: (routes.length - 1 - i) * step,
+                        left: 0,
                         top: 0,
                         child: Container(
                           padding: const EdgeInsets.all(ring),
@@ -615,11 +625,40 @@ class Avatar extends ConsumerWidget {
                               mark * .35 + ring,
                             ),
                           ),
-                          child: Mark(
-                            r.network,
-                            size: mark,
-                            element: p.id == "theo",
+                          child: Container(
+                            width: mark,
+                            height: mark,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: Theme.of(c)
+                                  .colorScheme
+                                  .surfaceContainerHighest,
+                              borderRadius: BorderRadius.circular(mark * .35),
+                            ),
+                            child: Text(
+                              "+$extra",
+                              style: type(
+                                mark * .55,
+                                FontWeight.w700,
+                                Theme.of(c).colorScheme.onSurface,
+                              ).copyWith(height: 1),
+                            ),
                           ),
+                        ),
+                      ),
+                    for (final (i, n) in shown.indexed)
+                      Positioned(
+                        right: (shown.length - 1 - i) * step,
+                        top: 0,
+                        child: Container(
+                          padding: const EdgeInsets.all(ring),
+                          decoration: BoxDecoration(
+                            color: bg,
+                            borderRadius: BorderRadius.circular(
+                              mark * .35 + ring,
+                            ),
+                          ),
+                          child: Mark(n, size: mark, element: p.id == "theo"),
                         ),
                       ),
                   ],

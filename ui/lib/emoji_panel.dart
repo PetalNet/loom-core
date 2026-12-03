@@ -179,7 +179,7 @@ class _EmojiPanelState extends State<EmojiPanel> {
                       padding: const EdgeInsets.only(bottom: 8),
                       gridDelegate:
                           const SliverGridDelegateWithMaxCrossAxisExtent(
-                            maxCrossAxisExtent: 50,
+                            maxCrossAxisExtent: 52,
                             mainAxisExtent: 38,
                           ),
                       itemCount: list.length,
