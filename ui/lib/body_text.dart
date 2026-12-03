@@ -3,6 +3,7 @@
 // use them for names) become ordinary letters with a weight or slant, and
 // Markdown links become one short tappable link.
 import "package:flutter/gestures.dart";
+import "package:flutter_hooks/flutter_hooks.dart";
 import "package:material_ui/material_ui.dart";
 import "package:url_launcher/url_launcher.dart";
 
@@ -77,6 +78,7 @@ bool isBridgeFallback(String text) {
 }
 
 final _mdLink = RegExp(r"\[([^\]\n]+)\]\((https?://[^)\s]+)\)");
+final _styled = RegExp(r"[\u{1D400}-\u{1D7FF}\u210E]", unicode: true);
 
 /// A link's short form: its domain and path, without "www.", the query or
 /// a trailing slash.
@@ -91,23 +93,56 @@ String shortLink(String url) {
 }
 
 /// [text] for a one-line preview: plain letters, links shortened.
-String previewOf(String text) => unstyled(
-  text.replaceAllMapped(_mdLink, (m) {
-    final label = m[1]!;
-    return label.startsWith("http") ? shortLink(m[2]!) : label;
-  }),
-);
+String previewOf(String text) =>
+    unstyled(text.replaceAllMapped(_mdLink, _label));
+
+String _label(Match m) {
+  final label = m[1]!;
+  return label.startsWith("https://") || label.startsWith("http://")
+      ? shortLink(m[2]!)
+      : label;
+}
+
+/// Interactive version for a mounted message. Recognizers live as long as
+/// their text, including across theme changes, and never belong to previews.
+TextSpan useLinkedBodySpan(
+  String text,
+  TextStyle style, {
+  required Color link,
+}) {
+  final taps = useMemoized(() => <Uri, TapGestureRecognizer>{}, [text]);
+  useEffect(
+    () => () {
+      for (final tap in taps.values) {
+        tap.dispose();
+      }
+    },
+    [taps],
+  );
+  return bodySpan(
+    text,
+    style,
+    link: link,
+    recognizerFor: (uri) => taps.putIfAbsent(
+      uri,
+      () =>
+          TapGestureRecognizer()
+            ..onTap = () =>
+                launchUrl(uri, mode: LaunchMode.externalApplication),
+    ),
+  );
+}
 
 /// [text] as spans in [style]. Mathematical letters keep their weight and
 /// slant in the app's own family; Markdown links show their label (or the
 /// short URL when the label is a URL) in [link] and open on tap when
-/// [tappable]. Bridge fallbacks are muted italics.
+/// [recognizerFor] is supplied. Bridge fallbacks are muted italics.
 TextSpan bodySpan(
   String text,
   TextStyle style, {
   Color? link,
   Color? muted,
-  bool tappable = false,
+  TapGestureRecognizer Function(Uri)? recognizerFor,
 }) {
   if (isBridgeFallback(text)) {
     return TextSpan(
@@ -117,6 +152,9 @@ TextSpan bodySpan(
         color: muted ?? style.color?.withValues(alpha: .6),
       ),
     );
+  }
+  if (!text.contains("[") && !_styled.hasMatch(text)) {
+    return TextSpan(text: text, style: style);
   }
   final spans = <InlineSpan>[];
   void plainRun(String s) {
@@ -153,23 +191,19 @@ TextSpan bodySpan(
   var at = 0;
   for (final m in _mdLink.allMatches(text)) {
     plainRun(text.substring(at, m.start));
-    final url = m[2]!;
-    final label = m[1]!.startsWith("http") ? shortLink(url) : unstyled(m[1]!);
+    final uri = Uri.tryParse(m[2]!);
+    final tap = uri != null && uri.host.isNotEmpty
+        ? recognizerFor?.call(uri)
+        : null;
     spans.add(
       TextSpan(
-        text: label,
+        text: unstyled(_label(m)),
         style: TextStyle(
           color: link,
-          decoration: tappable ? TextDecoration.underline : null,
+          decoration: tap != null ? TextDecoration.underline : null,
           decorationColor: link,
         ),
-        recognizer: tappable
-            ? (TapGestureRecognizer()
-                ..onTap = () => launchUrl(
-                  Uri.parse(url),
-                  mode: LaunchMode.externalApplication,
-                ))
-            : null,
+        recognizer: tap,
       ),
     );
     at = m.end;
