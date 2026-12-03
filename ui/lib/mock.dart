@@ -505,6 +505,17 @@ class MockLoom implements LoomSession, EventAnnotations {
   Future<void> redact({required String roomId, required String itemId}) =>
       edit(roomId: roomId, itemId: itemId, body: "Message removed");
   @override
+  Future<void> hideForMe({
+    required String roomId,
+    required String itemId,
+  }) async {
+    for (final events in _events.values) {
+      events.removeWhere((e) => e.roomId == roomId && e.id == itemId);
+    }
+    _updates.add(null);
+  }
+
+  @override
   Future<void> retry({required String roomId, required String itemId}) async {}
   @override
   Future<void> cancel({required String roomId, required String itemId}) async {}

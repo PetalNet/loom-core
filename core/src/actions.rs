@@ -145,6 +145,42 @@ impl LoomClient {
         Ok(())
     }
 
+    /// Account data holding the "Delete for me" list, synced to every
+    /// device of this account and never sent to the room.
+    const HIDDEN: &'static str = "dev.petalnet.loom.hidden_events";
+
+    pub(crate) async fn load_hidden(&self) {
+        use matrix_sdk::ruma::events::GlobalAccountDataEventType as T;
+        let Ok(Some(raw)) = self.client().account().account_data_raw(T::from(Self::HIDDEN)).await else { return };
+        if let Ok(v) = raw.deserialize_as::<serde_json::Value>()
+            && let Some(ids) = v["events"].as_array()
+        {
+            self.hidden.lock().unwrap().extend(ids.iter().filter_map(|i| i.as_str().map(ToOwned::to_owned)));
+        }
+    }
+
+    /// Hides another person's message on this account only (no redaction).
+    pub async fn hide_for_me(&self, room_id: &str, item_id: &str) -> Result<()> {
+        use matrix_sdk::ruma::{events::GlobalAccountDataEventType as T, serde::Raw};
+        let tl = self.timeline(room_id).await?;
+        let items = tl.items().await;
+        let id = items
+            .iter()
+            .find(|i| i.unique_id().0 == item_id)
+            .and_then(|i| i.as_event())
+            .and_then(|e| e.event_id().map(ToString::to_string))
+            .context("item has no remote event ID")?;
+        self.load_hidden().await;
+        let all: Vec<String> = {
+            let mut h = self.hidden.lock().unwrap();
+            h.insert(id);
+            h.iter().cloned().collect()
+        };
+        let content = Raw::from_json(serde_json::value::to_raw_value(&serde_json::json!({ "events": all }))?);
+        self.client().account().set_account_data_raw(T::from(Self::HIDDEN), content).await.sdk()?;
+        Ok(())
+    }
+
     /// Registers (or with `pushkey` None, removes) this device's HTTP pusher.
     /// With UnifiedPush the pushkey is the distributor's endpoint URL and the
     /// gateway is the distributor's Matrix gateway (`…/_matrix/push/v1/notify`).

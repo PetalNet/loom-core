@@ -16,6 +16,7 @@ import "package:path_provider/path_provider.dart";
 import "package:record/record.dart";
 
 import "attachment_sheet.dart";
+import "message_parts.dart";
 import "openbubbles/reaction_clipper.dart";
 import "providers.dart";
 import "shared_media.dart";
@@ -27,6 +28,9 @@ Color _received(BuildContext c) =>
 
 /// Sheet result for the Edit action; never a reaction key.
 const _edit = "\u0000edit";
+const _reply = "\u0000reply";
+const _delete = "\u0000delete";
+const _hide = "\u0000hide";
 const _reactions = {
   "love": "❤️",
   "like": "👍",
@@ -80,6 +84,16 @@ class _ConversationState extends ConsumerState<Conversation> {
   XFile? photo;
   XFile? document;
   File? voice;
+  bool uploading = false;
+
+  /// The message the composer replies to (reply bar A1).
+  Event? replyTo;
+
+  /// Newest event per room this device sent a read receipt for.
+  final _readUpTo = <String, String>{};
+
+  /// Hidden here at once; the core drops them from later snapshots.
+  final _hidden = <(String, String)>{};
   void insert(String value) {
     final selection = draft.selection;
     final start = selection.isValid ? selection.start : draft.text.length;
@@ -247,6 +261,22 @@ class _ConversationState extends ConsumerState<Conversation> {
     widget.tick();
     setState(() => error = null);
     final target = route;
+    final quoted = replyTo;
+    if (quoted != null) {
+      try {
+        await widget.session.reply(
+          roomId: quoted.roomId,
+          itemId: quoted.id,
+          body: text,
+        );
+        if (!mounted) return;
+        setState(() => replyTo = null);
+        draft.clear();
+      } on Object {
+        if (mounted) setState(() => error = "Reply not sent.");
+      }
+      return;
+    }
     if (await submitText(ref, widget.session, target.roomId, text)) {
       if (!mounted || route != target || draft.text.trim() != text) return;
       draft.clear();
@@ -325,11 +355,28 @@ class _ConversationState extends ConsumerState<Conversation> {
           child: Wrap(
             alignment: WrapAlignment.center,
             children: [
-              if (e.delivery != Delivery.received)
+              ListTile(
+                leading: const Icon(Symbols.reply_rounded),
+                title: const Text("Reply"),
+                onTap: () => Navigator.pop(c, _reply),
+              ),
+              if (e.delivery != Delivery.received && e.media == null)
                 ListTile(
                   leading: const Icon(Symbols.edit_rounded),
                   title: const Text("Edit"),
                   onTap: () => Navigator.pop(c, _edit),
+                ),
+              if (e.delivery != Delivery.received)
+                ListTile(
+                  leading: const Icon(Symbols.delete_rounded),
+                  title: const Text("Delete for everyone"),
+                  onTap: () => Navigator.pop(c, _delete),
+                )
+              else
+                ListTile(
+                  leading: const Icon(Symbols.visibility_off_rounded),
+                  title: const Text("Delete for me"),
+                  onTap: () => Navigator.pop(c, _hide),
                 ),
               for (final key in _reactions.keys)
                 IconButton(
@@ -351,6 +398,37 @@ class _ConversationState extends ConsumerState<Conversation> {
       ),
     );
     if (mounted && picked == _edit) return await edit(e);
+    if (mounted && picked == _reply) {
+      setState(() {
+        replyTo = e;
+        if (route.roomId != e.roomId) {
+          route = widget.person.routes.firstWhere((r) => r.roomId == e.roomId);
+        }
+      });
+      return;
+    }
+    if (mounted && picked == _hide) {
+      setState(() => _hidden.add((e.roomId, e.id)));
+      try {
+        await widget.session.hideForMe(roomId: e.roomId, itemId: e.id);
+      } on Object {
+        if (mounted) {
+          setState(() {
+            _hidden.remove((e.roomId, e.id));
+            error = "Could not delete this message for you.";
+          });
+        }
+      }
+      return;
+    }
+    if (mounted && picked == _delete) {
+      try {
+        await widget.session.redact(roomId: e.roomId, itemId: e.id);
+      } on Object {
+        if (mounted) setState(() => error = "Delete not confirmed.");
+      }
+      return;
+    }
     if (mounted && picked != null) {
       try {
         await widget.session.react(
@@ -399,9 +477,37 @@ class _ConversationState extends ConsumerState<Conversation> {
   Widget build(BuildContext c) {
     final p = widget.person;
     final s = ref.watch(mergedConversationProvider(widget.session, p.id));
-    final list = s.value?.unlock ?? const <Event>[];
+    final list = [
+      for (final Event e in s.value?.unlock ?? const <Event>[])
+        if (!_hidden.contains((e.roomId, e.id))) e,
+    ];
     final command = ref.watch(sendMessage((widget.session, route.roomId)));
-    final sending = command is MutationPending;
+    final sending = command is MutationPending || uploading;
+    final rooms = {
+      for (final r
+          in ref.watch(roomListProvider(widget.session)).value?.unlock ??
+              const <RoomSummary>[])
+        r.id: r,
+    };
+    // Faces only make sense with more than one other reader possible.
+    final group = p.routes.any((r) => rooms[r.roomId]?.isDirect == false);
+    _markRead(list);
+    // Each reader's receipt sits on the newest event they read; show it under
+    // the last of your messages at or before that event, per room.
+    final facesAt = <(String, String), List<ReadReceipt>>{};
+    final lastOwnIn = <String, Event>{};
+    for (final e in list) {
+      if (e.delivery != Delivery.received && e.delivery != Delivery.system) {
+        lastOwnIn[e.roomId] = e;
+      }
+      final own = lastOwnIn[e.roomId];
+      if (own != null && e.readers.isNotEmpty) {
+        (facesAt[(own.roomId, own.id)] ??= []).addAll(e.readers);
+      }
+    }
+    final lastRead = list
+        .where((e) => facesAt.containsKey((e.roomId, e.id)))
+        .lastOrNull;
     return Scaffold(
       backgroundColor: dark(c) ? null : Colors.white,
       appBar: AppBar(
@@ -456,13 +562,6 @@ class _ConversationState extends ConsumerState<Conversation> {
                       ),
                     );
                   }
-                  final lastOwn = list
-                      .where(
-                        (e) =>
-                            e.delivery != Delivery.system &&
-                            e.delivery != Delivery.received,
-                      )
-                      .lastOrNull;
                   return ListView.builder(
                     controller: scroll,
                     reverse: true,
@@ -551,9 +650,11 @@ class _ConversationState extends ConsumerState<Conversation> {
                                 top: reaction != null ? 12 : 0,
                               ),
                               child: GestureDetector(
-                                onTap: () => setState(
-                                  () => expanded = tapped ? null : key,
-                                ),
+                                onTap: e.delivery == Delivery.failed
+                                    ? () => unawaited(retry(e))
+                                    : () => setState(
+                                        () => expanded = tapped ? null : key,
+                                      ),
                                 onLongPress: () => react(e),
                                 child: Stack(
                                   clipBehavior: Clip.none,
@@ -581,26 +682,25 @@ class _ConversationState extends ConsumerState<Conversation> {
                                           horizontal: 13,
                                           vertical: 9,
                                         ),
-                                        color: own ? _sent : _received(c),
-                                        child: Text(
-                                          e.body,
-                                          style: Typography
-                                              .englishLike2021
-                                              .bodyMedium!
-                                              .copyWith(
-                                                fontFamily: textFamily,
-                                                fontSize: 15,
-                                                height:
-                                                    Typography
-                                                        .englishLike2021
-                                                        .bodyMedium!
-                                                        .height! *
-                                                    .85,
-                                                color: own || dark(c)
-                                                    ? Colors.white
-                                                    : Colors.black,
-                                              ),
+                                        decoration: BoxDecoration(
+                                          color: e.delivery == Delivery.failed
+                                              ? null
+                                              : own
+                                              ? _sent
+                                              : _received(c),
+                                          border: e.delivery == Delivery.failed
+                                              ? Border.all(
+                                                  color: Theme.of(
+                                                    c,
+                                                  ).colorScheme.error,
+                                                  width: 1.5,
+                                                )
+                                              : null,
+                                          borderRadius: BorderRadius.circular(
+                                            20,
+                                          ),
                                         ),
+                                        child: _content(c, e, own),
                                       ),
                                     ),
                                     if (reaction != null)
@@ -661,10 +761,15 @@ class _ConversationState extends ConsumerState<Conversation> {
                                 ),
                               ),
                             ),
-                            if (tapped ||
-                                e == lastOwn ||
-                                e.delivery == Delivery.failed ||
-                                e.delivery == Delivery.queued)
+                            if (own && !tapped)
+                              DeliveryLine(
+                                event: e,
+                                readers: facesAt[key] ?? const [],
+                                group: group,
+                                showRead: e == lastRead,
+                                names: (id) => _name(list, id),
+                              ),
+                            if (tapped)
                               Padding(
                                 padding: const EdgeInsets.fromLTRB(
                                   15,
@@ -720,8 +825,8 @@ class _ConversationState extends ConsumerState<Conversation> {
                       ? "Photo draft"
                       : document?.name ?? "Voice draft",
                 ),
-                subtitle: const Text(
-                  "Local only. Media sending is not available.",
+                subtitle: Text(
+                  uploading ? "Sending…" : "Tap send to share it here.",
                 ),
                 trailing: recording
                     ? null
@@ -782,72 +887,142 @@ class _ConversationState extends ConsumerState<Conversation> {
                             ): () =>
                                 unawaited(send()),
                         },
-                        child: TextField(
-                          controller: draft,
-                          readOnly: sending,
-                          maxLines: 14,
-                          minLines: 1,
-                          keyboardType: TextInputType.multiline,
-                          textCapitalization: TextCapitalization.sentences,
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontFamily: textFamily,
-                          ),
-                          decoration: InputDecoration(
-                            hintText: "Message",
-                            filled: false,
-                            isDense: true,
-                            contentPadding: const EdgeInsets.fromLTRB(
-                              16,
-                              14,
-                              4,
-                              14,
-                            ),
-                            enabledBorder: InputBorder.none,
-                            focusedBorder: InputBorder.none,
-                            border: InputBorder.none,
-                            suffixIcon: ValueListenableBuilder(
-                              valueListenable: draft,
-                              builder: (c, v, _) => Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  IconButton(
-                                    tooltip: "Emoji",
-                                    onPressed: sending ? null : emoji,
-                                    icon: const Icon(
-                                      Symbols.sentiment_satisfied_rounded,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (replyTo case final r?)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  14,
+                                  6,
+                                  4,
+                                  0,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      Symbols.reply_rounded,
+                                      size: 16,
+                                      color: muted(c),
                                     ),
-                                  ),
-                                  if (recording)
-                                    IconButton(
-                                      tooltip: "Stop recording",
-                                      onPressed: capturing
-                                          ? null
-                                          : () => media(null),
-                                      icon: const Icon(Symbols.stop_rounded),
-                                    )
-                                  else if (v.text.trim().isNotEmpty)
-                                    IconButton(
-                                      tooltip: "Send message",
-                                      onPressed:
-                                          sending ||
-                                              voice != null ||
-                                              photo != null ||
-                                              document != null
-                                          ? null
-                                          : send,
-                                      icon: Icon(
-                                        Symbols.arrow_circle_up_rounded,
-                                        color: v.text.trim().isEmpty
-                                            ? muted(c)
-                                            : _sent,
-                                        size: 28,
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      r.delivery == Delivery.received
+                                          ? p.name
+                                          : "You",
+                                      style: type(
+                                        13,
+                                        FontWeight.w600,
+                                        Theme.of(c).colorScheme.primary,
                                       ),
                                     ),
-                                ],
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(
+                                        r.media != null ? "Photo" : r.body,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: type(
+                                          13,
+                                          FontWeight.w400,
+                                          muted(c),
+                                        ),
+                                      ),
+                                    ),
+                                    IconButton(
+                                      tooltip: "Cancel reply",
+                                      visualDensity: VisualDensity.compact,
+                                      iconSize: 18,
+                                      onPressed: () =>
+                                          setState(() => replyTo = null),
+                                      icon: const Icon(Symbols.close_rounded),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            TextField(
+                              controller: draft,
+                              readOnly: sending,
+                              maxLines: 14,
+                              minLines: 1,
+                              keyboardType: TextInputType.multiline,
+                              textCapitalization: TextCapitalization.sentences,
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontFamily: textFamily,
+                              ),
+                              decoration: InputDecoration(
+                                hintText: "Message",
+                                filled: false,
+                                isDense: true,
+                                contentPadding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  14,
+                                  4,
+                                  14,
+                                ),
+                                enabledBorder: InputBorder.none,
+                                focusedBorder: InputBorder.none,
+                                border: InputBorder.none,
+                                suffixIcon: ValueListenableBuilder(
+                                  valueListenable: draft,
+                                  builder: (c, v, _) => Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      IconButton(
+                                        tooltip: "Emoji",
+                                        onPressed: sending ? null : emoji,
+                                        icon: const Icon(
+                                          Symbols.sentiment_satisfied_rounded,
+                                        ),
+                                      ),
+                                      if (recording)
+                                        IconButton(
+                                          tooltip: "Stop recording",
+                                          onPressed: capturing
+                                              ? null
+                                              : () => media(null),
+                                          icon: const Icon(
+                                            Symbols.stop_rounded,
+                                          ),
+                                        )
+                                      else if (!recording &&
+                                          (photo != null ||
+                                              document != null ||
+                                              voice != null))
+                                        IconButton(
+                                          tooltip: "Send attachment",
+                                          onPressed: sending ? null : sendDraft,
+                                          icon: const Icon(
+                                            Symbols.arrow_circle_up_rounded,
+                                            color: _sent,
+                                            size: 28,
+                                          ),
+                                        )
+                                      else if (v.text.trim().isNotEmpty)
+                                        IconButton(
+                                          tooltip: "Send message",
+                                          onPressed:
+                                              sending ||
+                                                  voice != null ||
+                                                  photo != null ||
+                                                  document != null
+                                              ? null
+                                              : send,
+                                          icon: Icon(
+                                            Symbols.arrow_circle_up_rounded,
+                                            color: v.text.trim().isEmpty
+                                                ? muted(c)
+                                                : _sent,
+                                            size: 28,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
                               ),
                             ),
-                          ),
+                          ],
                         ),
                       ),
                     ),
@@ -859,6 +1034,132 @@ class _ConversationState extends ConsumerState<Conversation> {
         ),
       ),
     );
+  }
+
+  /// Bubble body: the quoted reply, then media or text. A failed message is
+  /// an outline, so its text takes the error colour.
+  Widget _content(BuildContext c, Event e, bool own) {
+    final scheme = Theme.of(c).colorScheme;
+    final ink = e.delivery == Delivery.failed
+        ? scheme.error
+        : own || dark(c)
+        ? Colors.white
+        : Colors.black;
+    final text = Text(
+      e.body,
+      style: Typography.englishLike2021.bodyMedium!.copyWith(
+        fontFamily: textFamily,
+        fontSize: 15,
+        height: Typography.englishLike2021.bodyMedium!.height! * .85,
+        color: ink,
+      ),
+    );
+    final media = e.media;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (e.reply case final q?) ReplyQuoteView(quote: q, color: ink),
+        if (media != null) ...[
+          ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: MediaView(session: widget.session, media: media),
+          ),
+          if (media.caption case final cap? when cap.trim().isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(cap, style: text.style),
+          ],
+        ] else
+          text,
+      ],
+    );
+  }
+
+  /// Re-sends with the original transaction ID; never a second copy.
+  Future<void> retry(Event e) async {
+    widget.tick();
+    try {
+      await widget.session.retry(roomId: e.roomId, itemId: e.id);
+    } on Object {
+      if (mounted) setState(() => error = "Retry failed.");
+    }
+  }
+
+  /// Sends a read receipt when a room's newest event changes while open.
+  void _markRead(List<Event> list) {
+    for (final r in widget.person.routes) {
+      final newest = list.where((e) => e.roomId == r.roomId).lastOrNull;
+      if (newest == null || _readUpTo[r.roomId] == newest.id) continue;
+      _readUpTo[r.roomId] = newest.id;
+      unawaited(
+        widget.session.markRead(roomId: r.roomId).catchError((Object _) {}),
+      );
+    }
+  }
+
+  /// A reader's display name from their messages in this chat, else the
+  /// Matrix ID's localpart.
+  String _name(List<Event> list, String userId) =>
+      widget.person.routes.length == 1 && widget.person.kind == Kind.chats
+      ? widget.person.name
+      : userId.split(":").first.replaceFirst("@", "");
+
+  /// Sends the photo, file or voice draft through the core's send queue.
+  Future<void> sendDraft() async {
+    final path = photo?.path ?? document?.path ?? voice?.path;
+    if (path == null || uploading) return;
+    widget.tick();
+    setState(() {
+      uploading = true;
+      error = null;
+    });
+    try {
+      final bytes = await File(path).readAsBytes();
+      final name = path.split("/").last;
+      final ext = name.split(".").last.toLowerCase();
+      final mime = switch (ext) {
+        "jpg" || "jpeg" => "image/jpeg",
+        "png" => "image/png",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "heic" => "image/heic",
+        "m4a" => "audio/mp4",
+        "pdf" => "application/pdf",
+        _ => "application/octet-stream",
+      };
+      int? w;
+      int? h;
+      if (mime.startsWith("image/")) {
+        try {
+          final img = await decodeImageFromList(bytes);
+          (w, h) = (img.width, img.height);
+          img.dispose();
+        } on Object {
+          // Size is optional metadata.
+        }
+      }
+      final caption = draft.text.trim();
+      await widget.session.sendMedia(
+        roomId: route.roomId,
+        bytes: bytes,
+        filename: name,
+        mimetype: mime,
+        caption: caption.isEmpty ? null : caption,
+        width: w,
+        height: h,
+      );
+      await clearVoice();
+      if (!mounted) return;
+      draft.clear();
+      setState(() {
+        photo = null;
+        document = null;
+      });
+    } on Object {
+      if (mounted) setState(() => error = "Attachment not sent.");
+    } finally {
+      if (mounted) setState(() => uploading = false);
+    }
   }
 
   Widget _stamp(String label, String time, [String? network]) => Text.rich(
@@ -894,7 +1195,9 @@ class _ConversationState extends ConsumerState<Conversation> {
       ..add(DiagnosticsProperty<bool>("capturing", capturing))
       ..add(DiagnosticsProperty<XFile?>("photo", photo))
       ..add(DiagnosticsProperty<XFile?>("document", document))
-      ..add(DiagnosticsProperty<File?>("voice", voice));
+      ..add(DiagnosticsProperty<File?>("voice", voice))
+      ..add(DiagnosticsProperty<bool>("uploading", uploading))
+      ..add(DiagnosticsProperty<Event?>("replyTo", replyTo));
   }
 }
 

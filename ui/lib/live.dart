@@ -115,6 +115,9 @@ class LiveSession implements LoomSession {
   Future<void> redact({required String roomId, required String itemId}) =>
       _act(roomId, itemId, const rust.TimelineAction.redact());
   @override
+  Future<void> hideForMe({required String roomId, required String itemId}) =>
+      handle.hideForMe(roomId: roomId, itemId: itemId);
+  @override
   Future<void> retry({required String roomId, required String itemId}) =>
       _act(roomId, itemId, const rust.TimelineAction.retry());
   @override

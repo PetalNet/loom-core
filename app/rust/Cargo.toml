@@ -30,3 +30,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }
 # wasm-opt -O takes ~8 min on the 35 MB module; -O1 keeps most of the size win.
 [package.metadata.wasm-pack.profile.release]
 wasm-opt = ["-O1"]
+
+# Same Beeper /sync fix as core/Cargo.toml.
+[patch.crates-io]
+ruma-client-api = { path = "../../core/vendor/ruma-client-api" }

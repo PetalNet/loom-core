@@ -131,6 +131,15 @@ async fn run() -> Result<()> {
                         println!("[act] redact {:?}", c.item_action(&room, &del, A::Redact { reason: None }).await);
                     }
                 }
+                if let Some(body) = flag("--hide") {
+                    tokio::time::sleep(Duration::from_secs(3)).await;
+                    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+                    c.subscribe_timeline(&room, move |items| { let _ = tx.send(items); }).await?;
+                    let items = rx.recv().await.unwrap_or_default();
+                    if let Some(i) = items.iter().rev().find(|i| i.body == body) {
+                        println!("[hide] {:?}", c.hide_for_me(&room, &i.id).await);
+                    }
+                }
                 if args.iter().any(|a| a == "--read") {
                     tokio::time::sleep(Duration::from_secs(3)).await;
                     println!("[read] {:?}", c.mark_read(&room).await);

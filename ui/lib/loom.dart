@@ -31,6 +31,10 @@ abstract interface class LoomSession {
     required String body,
   });
 
+  /// "Delete for me": hides a message on this account's devices only; the
+  /// list lives in account data and nothing is sent to the room.
+  Future<void> hideForMe({required String roomId, required String itemId});
+
   /// Removes a sent message (redaction) for everyone.
   Future<void> redact({required String roomId, required String itemId});
 

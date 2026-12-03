@@ -360,6 +360,12 @@ impl LoomSession {
         on_rt(async move { c.media_bytes(&source, thumb).await }).await
     }
 
+    /// "Delete for me": hides a message on this account's devices only.
+    pub async fn hide_for_me(&self, room_id: String, item_id: String) -> Result<()> {
+        let c = self.inner.clone();
+        on_rt(async move { c.hide_for_me(&room_id, &item_id).await }).await
+    }
+
     /// Registers this device's pusher; `gateway` None removes it.
     pub async fn set_pusher(
         &self,

@@ -194,6 +194,8 @@ pub struct LoomClient {
     changes: tokio::sync::watch::Sender<u64>,
     syncing: std::sync::atomic::AtomicBool,
     timelines: Mutex<HashMap<OwnedRoomId, Arc<Timeline>>>,
+    /// "Delete for me": event IDs hidden on this account's devices only.
+    pub(crate) hidden: Arc<Mutex<std::collections::HashSet<String>>>,
     tasks: Mutex<Vec<JoinHandle<()>>>,
 }
 
@@ -287,6 +289,7 @@ impl LoomClient {
             changes: tokio::sync::watch::channel(0).0,
             syncing: Default::default(),
             timelines: Mutex::new(HashMap::new()),
+            hidden: Default::default(),
             tasks: Mutex::new(Vec::new()),
         }
     }
@@ -513,7 +516,12 @@ impl LoomClient {
         let mut fetched = std::collections::HashSet::new();
         let me = self.client.user_id().map(ToOwned::to_owned);
         fetch_replies(&tl, &items, &mut fetched);
-        on_items(items.iter().filter_map(|i| entry(i, me.as_deref())).collect());
+        self.load_hidden().await;
+        let hidden = self.hidden.clone();
+        let visible = move |e: &TimelineEntry| {
+            e.event_id.as_ref().is_none_or(|id| !hidden.lock().unwrap().contains(id))
+        };
+        on_items(items.iter().filter_map(|i| entry(i, me.as_deref())).filter(&visible).collect());
         self.spawn(async move {
             futures_util::pin_mut!(stream);
             while let Some(diffs) = stream.next().await {
@@ -521,7 +529,7 @@ impl LoomClient {
                     d.apply(&mut items);
                 }
                 fetch_replies(&tl, &items, &mut fetched);
-                on_items(items.iter().filter_map(|i| entry(i, me.as_deref())).collect());
+                on_items(items.iter().filter_map(|i| entry(i, me.as_deref())).filter(&visible).collect());
             }
         });
         Ok(())
