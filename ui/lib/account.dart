@@ -19,69 +19,73 @@ class SettingsPage extends ConsumerWidget {
       body: SafeArea(
         top: false,
         child: ListView(
+          padding: const EdgeInsets.only(bottom: 8),
           children: [
-            const Section("Account"),
-            ListTile(
-              leading: const CircleAvatar(child: Icon(Symbols.person_rounded)),
-              title: Text(
+            SettingsGroup("Account", [
+              SettingsRow(
                 session is LiveSession
                     ? session.userId().split(":").first
                     : "Avery Lane",
+                detail: session.userId(),
+                leading: CircleAvatar(
+                  radius: 18,
+                  backgroundColor: Theme.of(c).colorScheme.primaryContainer,
+                  child: const Icon(Symbols.person_rounded, size: 20),
+                ),
               ),
-              subtitle: Text(session.userId()),
-            ),
-            ListTile(
-              leading: const Icon(Symbols.verified_user_rounded),
-              title: const Text("Device verification"),
-              subtitle: const Text("Device, key backup and recovery"),
-              trailing: const Icon(Symbols.chevron_right_rounded, size: 20),
-              onTap: () => go<void>(c, VerificationPage(session: session)),
-            ),
-            if (session is! LiveSession)
-              ListTile(
-                leading: const Icon(Symbols.login_rounded),
-                title: const Text("Preview sign-in"),
-                subtitle: const Text("Beeper email code"),
-                trailing: const Icon(Symbols.chevron_right_rounded, size: 20),
-                onTap: () async {
-                  final s = await go<LoomSession>(c, const LoginPage());
-                  if (s != null && c.mounted) {
-                    ref.read(accountProvider.notifier).replace(s);
-                  }
+              SettingsRow(
+                "Device verification",
+                detail: "Device, key backup and recovery",
+                onTap: () => go<void>(c, VerificationPage(session: session)),
+              ),
+              if (session is! LiveSession)
+                SettingsRow(
+                  "Preview sign-in",
+                  detail: "Beeper email code",
+                  onTap: () async {
+                    final s = await go<LoomSession>(c, const LoginPage());
+                    if (s != null && c.mounted) {
+                      ref.read(accountProvider.notifier).replace(s);
+                    }
+                  },
+                ),
+            ]),
+            SettingsGroup("Preferences", [
+              SettingsRow(
+                "Dark appearance",
+                value: prefs.night,
+                onChanged: (v) => actions.themeMode(night: v),
+              ),
+              SettingsRow(
+                "Haptic feedback",
+                value: prefs.haptics,
+                onChanged: (v) {
+                  actions
+                    ..tactile(haptics: v)
+                    ..tick();
                 },
               ),
-            const Section("Preferences"),
-            SwitchListTile(
-              secondary: const Icon(Symbols.dark_mode_rounded),
-              title: const Text("Dark appearance"),
-              value: prefs.night,
-              onChanged: (v) => actions.themeMode(night: v),
+            ]),
+            SettingsGroup(
+              session is LiveSession ? "Networks" : "Preview networks",
+              [
+                for (final n
+                    in session is LiveSession
+                        ? [Network.matrix]
+                        : Network.values)
+                  SettingsRow(
+                    n.label,
+                    leading: Mark(n, size: 28),
+                    onTap: () => go<void>(c, NetworkPage(n)),
+                  ),
+              ],
             ),
-            SwitchListTile(
-              secondary: const Icon(Symbols.vibration_rounded),
-              title: const Text("Haptic feedback"),
-              value: prefs.haptics,
-              onChanged: (v) {
-                actions
-                  ..tactile(haptics: v)
-                  ..tick();
-              },
-            ),
-            Section(session is LiveSession ? "Networks" : "Preview networks"),
-            for (final n
-                in session is LiveSession ? [Network.matrix] : Network.values)
-              ListTile(
-                leading: Mark(n, size: 32),
-                title: Text(n.label),
-                trailing: const Icon(Symbols.chevron_right_rounded, size: 20),
-                onTap: () => go<void>(c, NetworkPage(n)),
-              ),
             const SizedBox(height: 12),
             Padding(
               padding: const EdgeInsets.all(20),
               child: Text(
                 session is LiveSession
-                    ? "Loom for Android"
+                    ? (kIsWeb ? "Loom for web" : "Loom for Android")
                     : "Loom  /  UI preview",
                 style: type(12, FontWeight.w500, muted(c)),
               ),
