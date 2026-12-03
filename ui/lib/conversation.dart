@@ -111,7 +111,7 @@ class _ConversationState extends ConsumerState<Conversation> {
   /// Unread count across this person's rooms when the chat opened; the
   /// jump-up pill shows until it is used or the first unread is reached.
   int unreadAtOpen = 0;
-  final GlobalKey firstUnread = GlobalKey();
+  GlobalKey? firstUnread;
   bool scrolledUp = false;
   bool freshBelow = false;
 
@@ -187,7 +187,7 @@ class _ConversationState extends ConsumerState<Conversation> {
   /// The list is lazy and reversed, so page up until the first unread is
   /// built, then bring it into view.
   Future<void> jumpToUnread(int length) async {
-    for (var i = 0; i < 200 && firstUnread.currentContext == null; i++) {
+    for (var i = 0; i < 200 && firstUnread?.currentContext == null; i++) {
       if (!scroll.hasClients) return;
       final p = scroll.position;
       if (p.pixels >= p.maxScrollExtent) break;
@@ -196,7 +196,7 @@ class _ConversationState extends ConsumerState<Conversation> {
       );
       await WidgetsBinding.instance.endOfFrame;
     }
-    final target = firstUnread.currentContext;
+    final target = firstUnread?.currentContext;
     if (target != null && target.mounted && mounted) {
       await Scrollable.ensureVisible(
         target,
@@ -207,40 +207,45 @@ class _ConversationState extends ConsumerState<Conversation> {
     if (mounted) setState(() => unreadAtOpen = 0);
   }
 
-  /// Tapping a quote: page up until the original is built, bring it into
-  /// view and flash it.
-  Future<void> jumpToEvent(String eventId) async {
-    final e = _shown.where((e) => e.eventId == eventId).firstOrNull;
-    if (e == null) return;
+  /// The original may be on either side of the tapped row in a merged chat.
+  Future<void> jumpToEvent(Event e, {required bool older}) async {
+    if (!scroll.hasClients) return;
+    final seq = ++_jumpSeq;
     final key = (e.roomId, e.id);
-    setState(() => _jumpTarget = key);
-    await WidgetsBinding.instance.endOfFrame;
-    for (var i = 0; i < 200 && _jumpKey.currentContext == null; i++) {
-      if (!scroll.hasClients) return;
+    final row = _rows[key]!;
+    final start = scroll.offset;
+    if (_flash != null) setState(() => _flash = null);
+    for (
+      var i = 0;
+      i < 200 && row.currentContext == null && _rows.containsKey(key);
+      i++
+    ) {
       final p = scroll.position;
-      if (p.pixels >= p.maxScrollExtent) break;
-      scroll.jumpTo(
-        math.min(p.pixels + p.viewportDimension, p.maxScrollExtent),
+      final step = older ? p.viewportDimension : -p.viewportDimension;
+      final next = (p.pixels + step).clamp(
+        p.minScrollExtent,
+        p.maxScrollExtent,
       );
+      if (next == p.pixels) break;
+      scroll.jumpTo(next);
       await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || seq != _jumpSeq || !scroll.hasClients) return;
     }
-    final target = _jumpKey.currentContext;
-    if (target != null && target.mounted && mounted) {
-      await Scrollable.ensureVisible(
-        target,
-        alignment: .5,
-        duration: motion(target),
-      );
+    final target = row.currentContext;
+    if (target == null || !target.mounted) {
+      final p = scroll.position;
+      scroll.jumpTo(start.clamp(p.minScrollExtent, p.maxScrollExtent));
+      return;
     }
-    if (!mounted) return;
+    await Scrollable.ensureVisible(
+      target,
+      alignment: .5,
+      duration: motion(target),
+    );
+    if (!mounted || seq != _jumpSeq || !target.mounted) return;
     setState(() => _flash = key);
     await Future<void>.delayed(const Duration(milliseconds: 1200));
-    if (mounted && _flash == key) {
-      setState(() {
-        _flash = null;
-        _jumpTarget = null;
-      });
-    }
+    if (mounted && seq == _jumpSeq) setState(() => _flash = null);
   }
 
   (String, String)? expanded;
@@ -269,11 +274,9 @@ class _ConversationState extends ConsumerState<Conversation> {
     queueDraft();
   }
 
-  /// The item a tapped quote jumps to, and the one flashing after a jump.
-  (String, String)? _jumpTarget;
+  int _jumpSeq = 0;
   (String, String)? _flash;
-  final GlobalKey _jumpKey = GlobalKey();
-  List<Event> _shown = const [];
+  Map<(String, String), GlobalKey> _rows = {};
 
   /// Newest event per room this device sent a read receipt for.
   final _readUpTo = <String, String>{};
@@ -834,7 +837,20 @@ class _ConversationState extends ConsumerState<Conversation> {
     final lastRead = list
         .where((e) => facesAt.containsKey((e.roomId, e.id)))
         .lastOrNull;
-    _shown = list;
+    _rows = {
+      for (final e in list)
+        if (e.delivery != Delivery.system)
+          (e.roomId, e.id): _rows[(e.roomId, e.id)] ?? GlobalKey(),
+    };
+    final unread = unreadAtOpen > 0 && unreadAtOpen <= list.length
+        ? list[list.length - unreadAtOpen]
+        : null;
+    firstUnread = unread == null ? null : _rows[(unread.roomId, unread.id)];
+    final originals = {
+      for (final (i, e) in list.indexed)
+        if (e.eventId != null && e.delivery != Delivery.system)
+          (e.roomId, e.eventId): i,
+    };
     // Chats threads (locked 00:39, 00:41): a quoted reply joins its original
     // with the gutter line; each item knows whether the line enters from
     // above and leaves below it.
@@ -1073,6 +1089,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                               }
                               final own = e.delivery != Delivery.received;
                               final key = (e.roomId, e.id);
+                              final original = originals[(e.roomId, e.reply?.eventId)];
                               // Who wrote what (stock2 5-7, Beeper): the
                               // name above the first bubble of a run, the
                               // face beside its last.
@@ -1102,12 +1119,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                                       _ => "Sent",
                                     };
                               return Padding(
-                                key: _jumpTarget == key
-                                    ? _jumpKey
-                                    : unreadAtOpen > 0 &&
-                                          i == list.length - unreadAtOpen
-                                    ? firstUnread
-                                    : ValueKey(key),
+                                key: _rows[key],
                                 // Runs sit 2 dp apart, runs 8 dp.
                                 padding: EdgeInsets.only(
                                   top: prev == null
@@ -1277,6 +1289,16 @@ class _ConversationState extends ConsumerState<Conversation> {
                                                               c,
                                                               e,
                                                               own,
+                                                        original == null
+                                                            ? null
+                                                            : () => unawaited(
+                                                                jumpToEvent(
+                                                                  list[original],
+                                                                  older:
+                                                                      original <
+                                                                      i,
+                                                                ),
+                                                              ),
                                                             ),
                                                           ),
                                                         ),
@@ -1784,7 +1806,7 @@ class _ConversationState extends ConsumerState<Conversation> {
       e.media != null &&
       MediaView.isTile(e.media!);
 
-  Widget _content(BuildContext c, Event e, bool own) {
+  Widget _content(BuildContext c, Event e, bool own, VoidCallback? openQuote) {
     final scheme = Theme.of(c).colorScheme;
     final ink = e.delivery == Delivery.failed
         ? scheme.error
@@ -1803,9 +1825,9 @@ class _ConversationState extends ConsumerState<Conversation> {
           ReplyQuoteView(
             quote: q,
             color: ink,
-            hue: nameHue(q.sender ?? q.senderName ?? ""),
+            hue: own ? ink : nameHue(q.sender ?? q.senderName ?? ""),
             own: q.sender == widget.session.userId(),
-            onTap: () => unawaited(jumpToEvent(q.eventId)),
+            onTap: openQuote,
           ),
         if (media != null && _isTile(e)) ...[
           MediaView(
