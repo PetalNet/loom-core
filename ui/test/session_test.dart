@@ -221,7 +221,7 @@ void main() {
       check(radius.bottomRight.x).equals(i == 2 || i == 6 ? 6 : 20);
     }
     // Opening metadata inserts a footer into the otherwise flush 2–3 pair.
-    for (final r in [20, 6]) {
+    for (final r in <double>[20, 6]) {
       await tester.tap(find.text("fixture 2"));
       await tester.pumpAndSettle();
       check(corners(2).bottomRight.x).equals(r);
