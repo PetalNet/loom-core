@@ -37,8 +37,8 @@ const List<(Category?, IconData, String)> _tabs = [
 
 const double _row = 38;
 
-/// 10 top + 44 search + 10 + 44 categories + 6 + four rows + 12 bottom.
-const double _height = 10 + 44 + 10 + 44 + 6 + 4 * _row + 12;
+/// Keyboard-height panels (emoji, attach): 10 top + 44 search + 10 + 44 categories + 6 + four rows + 12 bottom.
+const double panelHeight = 10 + 44 + 10 + 44 + 6 + 4 * _row + 12;
 
 /// Recently picked, newest first; shared by every panel in this session.
 final _recent = <String>["❤️", "😂", "👍", "😮", "😢", "🙏"];
@@ -89,7 +89,7 @@ class _EmojiPanelState extends State<EmojiPanel> {
         // Fixed like a keyboard: search, categories, then exactly four rows
         // of seven (stock1, 3); the grid scrolls inside. At desktop width
         // the panel keeps the mock's phone width.
-        height: _height,
+        height: panelHeight,
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 384),

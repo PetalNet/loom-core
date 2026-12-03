@@ -11,6 +11,7 @@ import "package:loom_ui_shell/conversation.dart";
 import "package:loom_ui_shell/main.dart" show LoomApp;
 import "package:loom_ui_shell/mock.dart";
 import "package:loom_ui_shell/providers.dart";
+import "package:loom_ui_shell/select_text.dart";
 import "package:loom_ui_shell/style.dart";
 import "package:shared_preferences/shared_preferences.dart";
 
@@ -515,6 +516,42 @@ void ageTests() {
     await expectLater(
       find.byKey(const Key("badges")),
       matchesGoldenFile("goldens/avatar_badges.png"),
+    );
+  });
+
+  testWidgets("selection uses primary handles and wash (smartcopy2)", (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 2;
+    tester.view.physicalSize = const Size(824, 900);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: const Key("app"),
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: theme(night: true),
+          home: SelectTextPage(
+            body: "After dinner we walk to the Pageant, doors at 9.",
+            sender: "Ava",
+            time: DateTime(2026, 12, 3, 9, 38),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final field = find.byType(TextField);
+    await tester.longPressAt(tester.getTopLeft(field) + const Offset(30, 12));
+    await tester.pumpAndSettle();
+    final t = tester.widget<TextField>(field).controller!.selection;
+    check(t.isCollapsed).isFalse();
+    final scheme = theme(night: true).colorScheme;
+    check(
+      theme(night: true).textSelectionTheme.selectionHandleColor,
+    ).equals(scheme.primary);
+    await expectLater(
+      find.byKey(const Key("app")),
+      matchesGoldenFile("goldens/selection_handles.png"),
     );
   });
 }

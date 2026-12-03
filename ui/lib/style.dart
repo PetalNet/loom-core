@@ -124,6 +124,12 @@ ThemeData theme({required bool night}) {
         textStyle: type(15, FontWeight.w600),
       ),
     ),
+    // Selection as in smartcopy2: a primary wash and primary handles.
+    textSelectionTheme: TextSelectionThemeData(
+      cursorColor: scheme.primary,
+      selectionColor: scheme.primary.withValues(alpha: .35),
+      selectionHandleColor: scheme.primary,
+    ),
     switchTheme: const SwitchThemeData(
       thumbIcon: WidgetStatePropertyAll(null),
       trackOutlineWidth: WidgetStatePropertyAll(1.5),

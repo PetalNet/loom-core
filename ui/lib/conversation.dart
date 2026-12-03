@@ -15,7 +15,7 @@ import "package:path_provider/path_provider.dart";
 import "package:record/record.dart";
 
 import "ago.dart";
-import "attachment_sheet.dart";
+import "attach_panel.dart";
 import "confirm.dart";
 import "emoji_panel.dart";
 import "message_menu.dart";
@@ -172,7 +172,15 @@ class _ConversationState extends ConsumerState<Conversation> {
   final recorder = AudioRecorder();
   bool recording = false;
   bool capturing = false;
-  XFile? photo;
+
+  /// Picked photos waiting in the composer for a caption, in pick order.
+  final picks = <XFile>[];
+
+  /// Web and desktop: photos browsed in this chat, newest first.
+  final library = <XFile>[];
+
+  /// The attach panel (stock2b, 5) in the keyboard's place.
+  bool attaching = false;
   XFile? document;
   File? voice;
   bool uploading = false;
@@ -213,6 +221,7 @@ class _ConversationState extends ConsumerState<Conversation> {
       field.unfocus();
       setState(() {
         panel = true;
+        attaching = false;
         reactTo = null;
       });
     }
@@ -236,32 +245,65 @@ class _ConversationState extends ConsumerState<Conversation> {
     }
   }
 
-  Future<void> attach() async {
-    FocusScope.of(context).unfocus();
-    final choice = await showModalBottomSheet<AttachmentChoice>(
-      context: context,
-      barrierColor: dark(context) ? Colors.transparent : null,
-      isScrollControlled: true,
-      clipBehavior: Clip.antiAlias,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (_) => const AttachmentSheet(),
-    );
-    if (!mounted || choice == null) return;
-    switch (choice.action) {
-      case "Photo":
-        setState(() => photo = XFile(choice.path!));
-      case "Browse":
-        await media(ImageSource.gallery);
+  /// The add button opens the attach panel; with the panel open it is the
+  /// keyboard button that closes it (stock2b, 5).
+  void attach() {
+    widget.tick();
+    if (attaching) {
+      setState(() => attaching = false);
+      field.requestFocus();
+    } else {
+      field.unfocus();
+      setState(() {
+        attaching = true;
+        panel = false;
+        error = null;
+      });
+    }
+  }
+
+  void togglePick(XFile x) => setState(() {
+    final i = picks.indexWhere((p) => p.path == x.path);
+    if (i >= 0) {
+      picks.removeAt(i);
+    } else {
+      picks.add(x);
+    }
+  });
+
+  /// Adds newly chosen photos to the grid and picks them.
+  void addPhotos(List<XFile> files) => setState(() {
+    library.insertAll(0, files);
+    picks.addAll(files);
+  });
+
+  Future<void> browse() async {
+    try {
+      final files = await ImagePicker().pickMultiImage();
+      if (mounted && files.isNotEmpty) addPhotos(files);
+    } on Object {
+      if (mounted) setState(() => error = "Could not open these photos.");
+    }
+  }
+
+  Future<void> attachAction(String action) async {
+    switch (action) {
       case "Camera":
-        await media(ImageSource.camera);
-      case "Voice":
-        await media(null);
+        try {
+          final f = await ImagePicker().pickImage(source: ImageSource.camera);
+          if (mounted && f != null) addPhotos([f]);
+        } on Object {
+          if (mounted) setState(() => error = "Could not open the camera.");
+        }
       case "File":
         try {
           final picked = await openFile();
-          if (mounted && picked != null) setState(() => document = picked);
+          if (mounted && picked != null) {
+            setState(() {
+              document = picked;
+              attaching = false;
+            });
+          }
         } on Object {
           if (mounted) setState(() => error = "Could not open this file.");
         }
@@ -289,11 +331,6 @@ class _ConversationState extends ConsumerState<Conversation> {
           ),
         );
         if (mounted && handle != null) insert(handle);
-      default:
-        setState(
-          () =>
-              error = "${choice.action} is not supported by this session yet.",
-        );
     }
   }
 
@@ -306,7 +343,7 @@ class _ConversationState extends ConsumerState<Conversation> {
     try {
       if (source != null) {
         final f = await ImagePicker().pickImage(source: source);
-        if (mounted && f != null) setState(() => photo = f);
+        if (mounted && f != null) addPhotos([f]);
       } else if (recording) {
         await recorder.stop();
         if (mounted) setState(() => recording = false);
@@ -413,34 +450,6 @@ class _ConversationState extends ConsumerState<Conversation> {
     setState(() => route = r);
   }
 
-  Future<void> routes() async {
-    widget.tick();
-    final picked = await showModalBottomSheet<Endpoint>(
-      context: context,
-      showDragHandle: true,
-      builder: (c) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-              child: Text("Send via", style: type(24, FontWeight.w500)),
-            ),
-            for (final r in widget.person.routes)
-              ListTile(
-                leading: Mark(r.network, size: 36),
-                title: Text(r.network.label),
-                subtitle: Text(r.handle),
-                trailing: r == route ? const Icon(Symbols.check_rounded) : null,
-                onTap: () => Navigator.pop(c, r),
-              ),
-          ],
-        ),
-      ),
-    );
-    if (mounted && picked != null) setState(() => route = picked);
-  }
-
   /// Long-press on a bubble: the locked menu (longpress3). Delete asks first
   /// with the locked confirm dialog (confirm2, L1).
   Future<void> react(Event e, BuildContext bubble) async {
@@ -493,6 +502,7 @@ class _ConversationState extends ConsumerState<Conversation> {
         field.unfocus();
         setState(() {
           panel = true;
+          attaching = false;
           reactTo = e;
         });
       case MessageAction.edit:
@@ -537,6 +547,8 @@ class _ConversationState extends ConsumerState<Conversation> {
       editing = e;
       replyTo = null;
       panel = false;
+      attaching = false;
+      picks.clear();
       draft.value = TextEditingValue(
         text: e.body,
         selection: TextSelection.collapsed(offset: e.body.length),
@@ -996,26 +1008,15 @@ class _ConversationState extends ConsumerState<Conversation> {
               Text(
                 error ?? "Send not confirmed. Check the conversation before trying again.",
               ),
-            if (photo != null || voice != null || document != null)
+            if (voice != null || document != null)
               ListTile(
-                leading: photo == null
-                    ? Icon(
-                        document == null
-                            ? Symbols.mic_rounded
-                            : Symbols.description_rounded,
-                      )
-                    : Image.file(
-                        File(photo!.path),
-                        width: 40,
-                        height: 40,
-                        fit: BoxFit.cover,
-                      ),
+                leading: Icon(
+                  document == null
+                      ? Symbols.mic_rounded
+                      : Symbols.description_rounded,
+                ),
                 title: Text(
-                  recording
-                      ? "Recording…"
-                      : photo != null
-                      ? "Photo draft"
-                      : document?.name ?? "Voice draft",
+                  recording ? "Recording…" : document?.name ?? "Voice draft",
                 ),
                 subtitle: Text(
                   uploading ? "Sending…" : "Tap send to share it here.",
@@ -1027,10 +1028,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                         onPressed: () async {
                           await clearVoice();
                           if (mounted) {
-                            setState(() {
-                              photo = null;
-                              document = null;
-                            });
+                            setState(() => document = null);
                           }
                         },
                         icon: const Icon(Symbols.close_rounded),
@@ -1039,7 +1037,10 @@ class _ConversationState extends ConsumerState<Conversation> {
             _SendLabel(
               routes: order(list),
               current: route,
-              onTap: routes,
+              last: {
+                for (final e in list)
+                  if (e.delivery != Delivery.system) e.roomId: e.time,
+              },
               onPick: pickRoute,
             ),
             // Composer per the mocks: add_circle, a 48 dp surfaceContainer
@@ -1054,17 +1055,23 @@ class _ConversationState extends ConsumerState<Conversation> {
                   SizedBox(
                     height: 48,
                     child: IconButton(
-                      tooltip: "Attachments",
-                      color: Theme.of(c).colorScheme.onSurfaceVariant,
+                      tooltip: attaching ? "Keyboard" : "Attachments",
+                      color: attaching
+                          ? Theme.of(c).colorScheme.primary
+                          : Theme.of(c).colorScheme.onSurfaceVariant,
                       onPressed:
                           sending ||
                               capturing ||
                               voice != null ||
-                              photo != null ||
                               document != null
                           ? null
                           : attach,
-                      icon: const Icon(Symbols.add_circle_rounded, size: 24),
+                      icon: Icon(
+                        attaching
+                            ? Symbols.keyboard_rounded
+                            : Symbols.add_circle_rounded,
+                        size: 24,
+                      ),
                     ),
                   ),
                   const SizedBox(width: 4),
@@ -1086,8 +1093,9 @@ class _ConversationState extends ConsumerState<Conversation> {
                               defaultTargetPlatform == TargetPlatform.windows)
                             const SingleActivator(
                               LogicalKeyboardKey.enter,
-                            ): () =>
-                                unawaited(send()),
+                            ): () => unawaited(
+                              picks.isNotEmpty ? sendDraft() : send(),
+                            ),
                           const SingleActivator(LogicalKeyboardKey.escape): () {
                             if (editing != null) cancelEdit();
                           },
@@ -1095,6 +1103,75 @@ class _ConversationState extends ConsumerState<Conversation> {
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
+                            // Picked photos grow the top of the field; ×
+                            // drops one (stock2b, 5).
+                            if (picks.isNotEmpty)
+                              SizedBox(
+                                height: 76,
+                                child: ListView(
+                                  scrollDirection: Axis.horizontal,
+                                  padding: const EdgeInsets.fromLTRB(
+                                    12,
+                                    12,
+                                    12,
+                                    0,
+                                  ),
+                                  children: [
+                                    for (final x in picks)
+                                      Padding(
+                                        padding: const EdgeInsets.only(
+                                          right: 8,
+                                        ),
+                                        child: Stack(
+                                          clipBehavior: Clip.none,
+                                          children: [
+                                            ClipRRect(
+                                              borderRadius:
+                                                  BorderRadius.circular(10),
+                                              child: pickThumb(x, size: 64),
+                                            ),
+                                            Positioned(
+                                              top: -4,
+                                              right: -4,
+                                              child: Material(
+                                                color:
+                                                    Theme.of(
+                                                          c,
+                                                        )
+                                                        .colorScheme
+                                                        .surfaceContainerHighest,
+                                                shape: const CircleBorder(),
+                                                child: InkWell(
+                                                  customBorder:
+                                                      const CircleBorder(),
+                                                  onTap: uploading
+                                                      ? null
+                                                      : () => togglePick(x),
+                                                  child: Tooltip(
+                                                    message: "Remove photo",
+                                                    child: Padding(
+                                                      padding:
+                                                          const EdgeInsets.all(
+                                                            3,
+                                                          ),
+                                                      child: Icon(
+                                                        Symbols.close_rounded,
+                                                        size: 14,
+                                                        color: Theme.of(
+                                                          c,
+                                                        ).colorScheme.onSurface,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
                             if (editing ?? replyTo case final r?)
                               Padding(
                                 padding: const EdgeInsets.fromLTRB(16, 8, 4, 0),
@@ -1150,7 +1227,10 @@ class _ConversationState extends ConsumerState<Conversation> {
                             TextField(
                               controller: draft,
                               focusNode: field,
-                              onTap: () => setState(() => panel = false),
+                              onTap: () => setState(() {
+                                panel = false;
+                                attaching = false;
+                              }),
                               readOnly: sending,
                               maxLines: 14,
                               minLines: 1,
@@ -1162,7 +1242,9 @@ class _ConversationState extends ConsumerState<Conversation> {
                                 Theme.of(c).colorScheme.onSurface,
                               ),
                               decoration: InputDecoration(
-                                hintText: "Message",
+                                hintText: picks.isNotEmpty
+                                    ? "Add a caption"
+                                    : "Message",
                                 hintStyle: type(15, FontWeight.w400, muted(c)),
                                 filled: false,
                                 isDense: true,
@@ -1207,7 +1289,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                             )
                           : typed ||
                                 kIsWeb ||
-                                photo != null ||
+                                picks.isNotEmpty ||
                                 document != null ||
                                 voice != null
                           ? (
@@ -1215,7 +1297,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                               Symbols.arrow_upward_rounded,
                               sending
                                   ? null
-                                  : photo != null ||
+                                  : picks.isNotEmpty ||
                                         document != null ||
                                         voice != null
                                   ? sendDraft
@@ -1249,6 +1331,14 @@ class _ConversationState extends ConsumerState<Conversation> {
               ),
             ),
             if (panel) EmojiPanel(onPick: (e) => unawaited(pickEmoji(e))),
+            if (attaching)
+              AttachPanel(
+                picks: picks,
+                library: library,
+                onToggle: togglePick,
+                onBrowse: () => unawaited(browse()),
+                onAction: (a) => unawaited(attachAction(a)),
+              ),
           ],
         ),
       ),
@@ -1318,56 +1408,70 @@ class _ConversationState extends ConsumerState<Conversation> {
       ? widget.person.name
       : userId.split(":").first.replaceFirst("@", "");
 
-  /// Sends the photo, file or voice draft through the core's send queue.
+  /// Sends the picked photos (the caption rides on the first), or the file
+  /// or voice draft, through the core's send queue. Bytes come from the
+  /// XFile so this works with the web's blob URLs too.
   Future<void> sendDraft() async {
-    final path = photo?.path ?? document?.path ?? voice?.path;
-    if (path == null || uploading) return;
+    final files = [
+      ...picks,
+      ?document,
+      if (voice case final v?) XFile(v.path),
+    ];
+    if (files.isEmpty || uploading) return;
     widget.tick();
     setState(() {
       uploading = true;
       error = null;
     });
+    var caption = draft.text.trim();
     try {
-      final bytes = await File(path).readAsBytes();
-      final name = path.split("/").last;
-      final ext = name.split(".").last.toLowerCase();
-      final mime = switch (ext) {
-        "jpg" || "jpeg" => "image/jpeg",
-        "png" => "image/png",
-        "gif" => "image/gif",
-        "webp" => "image/webp",
-        "heic" => "image/heic",
-        "m4a" => "audio/mp4",
-        "pdf" => "application/pdf",
-        _ => "application/octet-stream",
-      };
-      int? w;
-      int? h;
-      if (mime.startsWith("image/")) {
-        try {
-          final img = await decodeImageFromList(bytes);
-          (w, h) = (img.width, img.height);
-          img.dispose();
-        } on Object {
-          // Size is optional metadata.
+      for (final x in files) {
+        final bytes = await x.readAsBytes();
+        final name = x.name.isNotEmpty ? x.name : x.path.split("/").last;
+        final ext = name.split(".").last.toLowerCase();
+        final mime =
+            x.mimeType ??
+            switch (ext) {
+              "jpg" || "jpeg" => "image/jpeg",
+              "png" => "image/png",
+              "gif" => "image/gif",
+              "webp" => "image/webp",
+              "heic" => "image/heic",
+              "m4a" => "audio/mp4",
+              "pdf" => "application/pdf",
+              _ => "application/octet-stream",
+            };
+        int? w;
+        int? h;
+        if (mime.startsWith("image/")) {
+          try {
+            final img = await decodeImageFromList(bytes);
+            (w, h) = (img.width, img.height);
+            img.dispose();
+          } on Object {
+            // Size is optional metadata.
+          }
         }
+        await widget.session.sendMedia(
+          roomId: route.roomId,
+          bytes: bytes,
+          filename: name,
+          mimetype: mime,
+          caption: caption.isEmpty ? null : caption,
+          width: w,
+          height: h,
+        );
+        caption = "";
+        // A sent photo leaves the field at once, so a later failure
+        // retries only what is left.
+        if (mounted) setState(() => picks.remove(x));
       }
-      final caption = draft.text.trim();
-      await widget.session.sendMedia(
-        roomId: route.roomId,
-        bytes: bytes,
-        filename: name,
-        mimetype: mime,
-        caption: caption.isEmpty ? null : caption,
-        width: w,
-        height: h,
-      );
       await clearVoice();
       if (!mounted) return;
       draft.clear();
       setState(() {
-        photo = null;
         document = null;
+        attaching = false;
       });
     } on Object {
       if (mounted) setState(() => error = "Attachment not sent.");
@@ -1407,7 +1511,9 @@ class _ConversationState extends ConsumerState<Conversation> {
       ..add(DiagnosticsProperty<AudioRecorder>("recorder", recorder))
       ..add(DiagnosticsProperty<bool>("recording", recording))
       ..add(DiagnosticsProperty<bool>("capturing", capturing))
-      ..add(DiagnosticsProperty<XFile?>("photo", photo))
+      ..add(IterableProperty<XFile>("picks", picks))
+      ..add(IterableProperty<XFile>("library", library))
+      ..add(DiagnosticsProperty<bool>("attaching", attaching))
       ..add(DiagnosticsProperty<XFile?>("document", document))
       ..add(DiagnosticsProperty<File?>("voice", voice))
       ..add(DiagnosticsProperty<bool>("panel", panel))
@@ -1661,23 +1767,27 @@ class _NetworkChips extends StatelessWidget {
 }
 
 /// D4 label above the composer: the logo and the network name in its brand
-/// colour. Tap opens the Send via sheet; a horizontal swipe steps through the
-/// chips; press, hold and slide up picks from a list that grows out of the
-/// label (locked 22:14, "YES THAT"), with the current network under the
-/// thumb. Releasing off the list cancels.
+/// colour. Press, hold and slide up picks from a list that grows out of the
+/// label (hold3, locked 22:14, "YES THAT"), with the current network under
+/// the thumb; releasing off the list cancels. A tap opens the same list and
+/// leaves it open to click, which is the Send via sheet on desktop and web;
+/// a horizontal swipe steps through the chips.
 class _SendLabel extends HookWidget {
   const new({
     required this.routes,
     required this.current,
-    required this.onTap,
+    required this.last,
     required this.onPick,
   });
   final List<Endpoint> routes;
   final Endpoint current;
-  final VoidCallback onTap;
+
+  /// Newest message time per room, for each row's second line.
+  final Map<String, DateTime> last;
   final ValueChanged<Endpoint> onPick;
 
-  static const _row = 44.0;
+  static const _row = 52.0;
+  static const _width = 230.0;
 
   @override
   Widget build(BuildContext c) {
@@ -1685,6 +1795,15 @@ class _SendLabel extends HookWidget {
     final link = useMemoized(LayerLink.new);
     final hover = useState<int?>(null);
     final drag = useState<double>(0);
+    // Opened by a tap: stays until a row is picked or a tap outside.
+    final sticky = useState(false);
+    void close() {
+      portal.hide();
+      hover.value = null;
+      sticky.value = false;
+    }
+
+    final s = Theme.of(c).colorScheme;
     // Most recent nearest the thumb: the list reads upward from the label.
     final stack = [current, ...routes.where((r) => r != current)];
     void step(int by) {
@@ -1714,60 +1833,82 @@ class _SendLabel extends HookWidget {
           link: link,
           child: OverlayPortal(
             controller: portal,
-            overlayChildBuilder: (_) => CompositedTransformFollower(
-              link: link,
-              targetAnchor: Alignment.bottomLeft,
-              followerAnchor: Alignment.bottomLeft,
-              offset: const Offset(-12, 6),
-              child: Align(
-                alignment: Alignment.bottomLeft,
-                child: Material(
-                  color: Theme.of(c).colorScheme.surfaceContainerHigh,
-                  borderRadius: BorderRadius.circular(18),
-                  elevation: 0,
-                  child: SizedBox(
-                    width: 220,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        for (final (i, r) in stack.indexed.toList().reversed)
-                          Container(
-                            height: _row,
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            decoration: BoxDecoration(
-                              color: hover.value == i
-                                  ? Theme.of(c).colorScheme.secondaryContainer
-                                  : null,
-                              borderRadius: BorderRadius.circular(18),
-                            ),
-                            child: Row(
-                              children: [
-                                Mark(r.network, size: 20),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    r.network.label,
-                                    style: type(
-                                      14,
-                                      FontWeight.w600,
-                                      ink(r.network),
-                                    ),
+            overlayChildBuilder: (_) => Stack(
+              children: [
+                if (sticky.value)
+                  Positioned.fill(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: close,
+                    ),
+                  ),
+                CompositedTransformFollower(
+                  link: link,
+                  targetAnchor: Alignment.bottomLeft,
+                  followerAnchor: Alignment.bottomLeft,
+                  offset: const Offset(-12, 4),
+                  child: Align(
+                    alignment: Alignment.bottomLeft,
+                    child: Material(
+                      color: s.surfaceContainerHigh,
+                      borderRadius: BorderRadius.circular(20),
+                      elevation: 3,
+                      shadowColor: Colors.black,
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: SizedBox(
+                          width: _width,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              for (final (i, r)
+                                  in stack.indexed.toList().reversed)
+                                _SendRow(
+                                  route: r,
+                                  last: last[r.roomId],
+                                  current: r == current,
+                                  lit: hover.value == i,
+                                  onTap: sticky.value
+                                      ? () {
+                                          close();
+                                          if (r != current) onPick(r);
+                                        }
+                                      : null,
+                                  onHover: sticky.value
+                                      ? (on) => hover.value = on ? i : null
+                                      : null,
+                                ),
+                              // The label stays visible under the list.
+                              SizedBox(
+                                height: 28,
+                                child: Padding(
+                                  padding: const EdgeInsets.only(left: 8),
+                                  child: Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: label,
                                   ),
                                 ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
-                      ],
+                        ),
+                      ),
                     ),
                   ),
                 ),
-              ),
+              ],
             ),
             child: Tooltip(
               message: "Send via ${current.network.label}",
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: onTap,
+                onTap: routes.length < 2
+                    ? null
+                    : () {
+                        sticky.value = true;
+                        hover.value = null;
+                        portal.show();
+                      },
                 onHorizontalDragStart: (_) => drag.value = 0,
                 onHorizontalDragUpdate: (d) => drag.value += d.delta.dx,
                 onHorizontalDragEnd: (_) {
@@ -1775,16 +1916,18 @@ class _SendLabel extends HookWidget {
                 },
                 onLongPressStart: (_) {
                   if (routes.length < 2) return;
+                  sticky.value = false;
                   hover.value = 0;
                   portal.show();
                   unawaited(HapticFeedback.selectionClick());
                 },
                 onLongPressMoveUpdate: (d) {
                   if (!portal.isShowing) return;
-                  final up = -d.localOffsetFromOrigin.dy;
+                  // The label row sits under the list, so rows start above it.
+                  final up = -d.localOffsetFromOrigin.dy - 14;
                   final i = (up / _row).floor();
                   final next =
-                      d.localOffsetFromOrigin.dx.abs() > 220 ||
+                      d.localOffsetFromOrigin.dx.abs() > _width ||
                           i < 0 ||
                           i >= stack.length
                       ? null
@@ -1817,7 +1960,94 @@ class _SendLabel extends HookWidget {
     properties
       ..add(IterableProperty<Endpoint>("routes", routes))
       ..add(DiagnosticsProperty<Endpoint>("current", current))
-      ..add(ObjectFlagProperty<VoidCallback>.has("onTap", onTap))
+      ..add(DiagnosticsProperty<Map<String, DateTime>>("last", last))
       ..add(ObjectFlagProperty<ValueChanged<Endpoint>>.has("onPick", onPick));
+  }
+}
+
+/// One network in the Send via list (hold3): the mark, the network name and
+/// when its last message was, lit under the thumb or pointer.
+class _SendRow extends StatelessWidget {
+  const new({
+    required this.route,
+    required this.last,
+    required this.current,
+    required this.lit,
+    required this.onTap,
+    required this.onHover,
+  });
+  final Endpoint route;
+  final DateTime? last;
+  final bool current;
+  final bool lit;
+  final VoidCallback? onTap;
+  final ValueChanged<bool>? onHover;
+
+  @override
+  Widget build(BuildContext c) {
+    final s = Theme.of(c).colorScheme;
+    return Material(
+      color: lit ? s.secondaryContainer : Colors.transparent,
+      borderRadius: BorderRadius.circular(16),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        onHover: onHover,
+        child: SizedBox(
+          height: _SendLabel._row,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              spacing: 12,
+              children: [
+                Mark(route.network, size: 26),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        route.network.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: type(
+                          15,
+                          lit ? FontWeight.w600 : FontWeight.w500,
+                          lit ? s.onSecondaryContainer : s.onSurface,
+                        ),
+                      ),
+                      if (last case final t?)
+                        DefaultTextStyle.merge(
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          child: Ago(
+                            t,
+                            prefix: "Last message ",
+                            style: type(12, FontWeight.w400, muted(c)),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                if (current)
+                  Icon(Symbols.check_rounded, size: 18, color: s.primary),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(DiagnosticsProperty<Endpoint>("route", route))
+      ..add(DiagnosticsProperty<DateTime?>("last", last))
+      ..add(DiagnosticsProperty<bool>("current", current))
+      ..add(DiagnosticsProperty<bool>("lit", lit))
+      ..add(ObjectFlagProperty<VoidCallback?>.has("onTap", onTap))
+      ..add(ObjectFlagProperty<ValueChanged<bool>?>.has("onHover", onHover));
   }
 }

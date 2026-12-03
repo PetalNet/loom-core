@@ -118,25 +118,60 @@ class Inbox extends HookConsumerWidget {
     }
 
     return Scaffold(
+      // Search (stock1, 3 search pill): one 48 dp pill holding back, the
+      // field and the account button, in place of a stock AppBar.
       appBar: search
           ? AppBar(
-              title: TextField(
-                autofocus: true,
-                onChanged: (v) => query.value = v,
-                decoration: const InputDecoration(
-                  hintText: "Search conversations",
-                  border: InputBorder.none,
+              automaticallyImplyLeading: false,
+              toolbarHeight: 68,
+              titleSpacing: 12,
+              title: Container(
+                height: 48,
+                decoration: BoxDecoration(
+                  color: Theme.of(c).colorScheme.surfaceContainerHigh,
+                  borderRadius: BorderRadius.circular(24),
+                ),
+                child: Row(
+                  children: [
+                    IconButton(
+                      tooltip: "Back",
+                      onPressed: () => Navigator.maybePop(c),
+                      icon: const Icon(Symbols.arrow_back_rounded, size: 22),
+                    ),
+                    Expanded(
+                      child: TextField(
+                        autofocus: true,
+                        onChanged: (v) => query.value = v,
+                        style: type(
+                          16,
+                          FontWeight.w400,
+                          Theme.of(c).colorScheme.onSurface,
+                        ),
+                        decoration: const InputDecoration(
+                          hintText: "Search conversations",
+                          filled: false,
+                          isDense: true,
+                          contentPadding: EdgeInsets.symmetric(vertical: 12),
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                        ),
+                      ),
+                    ),
+                    // Not mocked yet: the toolbar has no avatar (o.png), so
+                    // account and settings sit in the search pill.
+                    IconButton(
+                      tooltip: "Account and Settings",
+                      onPressed: () =>
+                          go<void>(c, SettingsPage(session: session)),
+                      icon: const Icon(
+                        Symbols.account_circle_rounded,
+                        size: 22,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              // Not mocked yet: the toolbar has no avatar (o.png), so account
-              // and settings sit here as a plain placeholder.
-              actions: [
-                IconButton(
-                  tooltip: "Account and Settings",
-                  onPressed: () => go<void>(c, SettingsPage(session: session)),
-                  icon: const Icon(Symbols.account_circle_rounded),
-                ),
-              ],
             )
           : null,
       body: SafeArea(
@@ -153,10 +188,20 @@ class Inbox extends HookConsumerWidget {
                         spacing: 8,
                         children: [
                           for (final f in ["All", "Archive", "Low"])
+                            // Segmented like stock3's choices: tonal
+                            // stadiums, no outlines.
                             ChoiceChip(
                               label: Text(f),
                               selected: filter.value == f,
                               showCheckmark: false,
+                              side: BorderSide.none,
+                              shape: const StadiumBorder(),
+                              backgroundColor: Theme.of(
+                                c,
+                              ).colorScheme.surfaceContainerHigh,
+                              selectedColor: Theme.of(
+                                c,
+                              ).colorScheme.secondaryContainer,
                               onSelected: (_) => filter.value = f,
                             ),
                         ],

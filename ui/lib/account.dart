@@ -265,18 +265,48 @@ class _VerificationState extends State<VerificationPage> {
             );
           }
           if (!s.hasData) {
-            return const Center(child: CircularProgressIndicator());
+            return const KnotLoader();
           }
           final data = s.requireData;
           final live = widget.session is LiveSession;
+          final cs = Theme.of(c).colorScheme;
+          // Fields inside a tonal card sit one tone up from it.
+          InputDecoration field(String hint, {String? errorText}) =>
+              InputDecoration(
+                hintText: hint,
+                errorText: errorText,
+                fillColor: cs.surfaceContainerHighest,
+              );
+          Widget body(List<Widget> children) => Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 12,
+              children: children,
+            ),
+          );
+          // stock3: the "before the prompt" header, grouped tonal cards,
+          // pill fields and stadium buttons.
           return ListView(
-            padding: const EdgeInsets.all(20),
+            padding: const EdgeInsets.only(bottom: 24),
             children: [
-              Icon(
-                data.deviceVerified
-                    ? Symbols.verified_user_rounded
-                    : Symbols.shield_rounded,
-                size: 64,
+              const SizedBox(height: 12),
+              Center(
+                child: Container(
+                  width: 104,
+                  height: 104,
+                  decoration: BoxDecoration(
+                    color: cs.surfaceContainerHigh,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    data.deviceVerified
+                        ? Symbols.verified_user_rounded
+                        : Symbols.shield_rounded,
+                    size: 48,
+                    color: data.deviceVerified ? cs.primary : cs.onSurface,
+                  ),
+                ),
               ),
               const SizedBox(height: 16),
               Text(
@@ -286,113 +316,134 @@ class _VerificationState extends State<VerificationPage> {
                           : "Device not verified")
                     : "Preview device",
                 textAlign: TextAlign.center,
-                style: type(24, FontWeight.w600),
+                style: type(24, FontWeight.w500, cs.onSurface),
               ),
-              const Section("Encryption"),
-              for (final row in [
-                ("Device", data.deviceId),
-                ("Key backup", data.backup),
-                ("Recovery", data.recovery),
-              ])
-                ListTile(
-                  title: Text(row.$1),
-                  subtitle: Text(
-                    row.$2,
-                    style: row.$1 == "Device" ? figures : null,
-                  ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(32, 6, 32, 0),
+                child: Text(
+                  data.deviceVerified
+                      ? "Your other sessions trust this one, so it can read "
+                            "encrypted chats."
+                      : "Verify this session to read your encrypted chats.",
+                  textAlign: TextAlign.center,
+                  style: type(14, FontWeight.w400, cs.onSurfaceVariant),
                 ),
+              ),
+              SettingsGroup("Encryption", [
+                SettingsRow("Device", detail: data.deviceId),
+                SettingsRow("Key backup", detail: data.backup),
+                SettingsRow("Recovery", detail: data.recovery),
+              ]),
               if (live) ...[
-                const Section("Verify with another device"),
-                if (flow == null)
-                  TextField(
-                    controller: deviceField,
-                    style: figures,
-                    enabled: !busy,
-                    autocorrect: false,
-                    decoration: const InputDecoration(
-                      labelText: "Other device ID",
-                    ),
-                  ),
-                if (verificationError != null) Text(verificationError!),
-                if (flow == null)
-                  TextButton(
-                    onPressed: busy ? null : verify,
-                    child: const Text("Request verification"),
-                  )
-                else ...[
-                  Text('Verification: ${comparison?.state ?? "requested"}'),
-                  if (comparison?.decimals case final numbers?
-                      when numbers.length == 3) ...[
-                    const Text(
-                      "Compare all three numbers on the other device.",
-                    ),
-                    SelectableText(
-                      numbers.join("   "),
-                      style: type(24).merge(figures),
+                SettingsGroup("Verify with another device", [
+                  body([
+                    if (flow == null) ...[
+                      TextField(
+                        controller: deviceField,
+                        style: figures,
+                        enabled: !busy,
+                        autocorrect: false,
+                        decoration: field(
+                          "Other device ID",
+                          errorText: verificationError,
+                        ),
+                      ),
+                      FilledButton.tonal(
+                        onPressed: busy ? null : verify,
+                        child: const Text("Request verification"),
+                      ),
+                    ] else ...[
+                      Text(
+                        'Verification: ${comparison?.state ?? "requested"}',
+                        style: type(15, FontWeight.w500, cs.onSurface),
+                      ),
+                      if (verificationError != null)
+                        Text(
+                          verificationError!,
+                          style: type(13, FontWeight.w400, cs.error),
+                        ),
+                      if (comparison?.decimals case final numbers?
+                          when numbers.length == 3) ...[
+                        Text(
+                          "Compare all three numbers on the other device.",
+                          style: type(14, FontWeight.w400, cs.onSurfaceVariant),
+                        ),
+                        SelectableText(
+                          numbers.join("   "),
+                          textAlign: TextAlign.center,
+                          style: type(24).merge(figures),
+                        ),
+                        FilledButton(
+                          onPressed: busy
+                              ? null
+                              : () => verify(VerificationAction.confirmMatch),
+                          child: const Text("All three match"),
+                        ),
+                      ],
+                      if (comparison?.state == "ready")
+                        FilledButton.tonal(
+                          onPressed: busy
+                              ? null
+                              : () => verify(VerificationAction.start),
+                          child: const Text("Start comparison"),
+                        ),
+                      if (comparison?.state == "sas" &&
+                          comparison?.decimals == null)
+                        FilledButton.tonal(
+                          onPressed: busy
+                              ? null
+                              : () => verify(VerificationAction.acceptSas),
+                          child: const Text("Accept comparison"),
+                        ),
+                      if (!["cancelled", "done"].contains(comparison?.state))
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            TextButton(
+                              onPressed: busy ? null : verify,
+                              child: const Text("Refresh"),
+                            ),
+                            TextButton(
+                              onPressed: busy
+                                  ? null
+                                  : () => verify(VerificationAction.cancel),
+                              child: const Text("Cancel"),
+                            ),
+                          ],
+                        )
+                      else
+                        FilledButton.tonal(
+                          onPressed: () => setState(() {
+                            flow = null;
+                            comparison = null;
+                          }),
+                          child: const Text("Verify another device"),
+                        ),
+                    ],
+                  ]),
+                ]),
+                SettingsGroup("Recover encrypted history", [
+                  body([
+                    TextField(
+                      controller: keyField,
+                      style: figures,
+                      enabled: !busy,
+                      obscureText: true,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      decoration: field("Recovery key", errorText: error),
                     ),
                     FilledButton(
-                      onPressed: busy
-                          ? null
-                          : () => verify(VerificationAction.confirmMatch),
-                      child: const Text("All three match"),
+                      onPressed: busy ? null : recover,
+                      child: Text(busy ? "Recovering…" : "Recover keys"),
                     ),
-                  ],
-                  if (comparison?.state == "ready")
-                    TextButton(
-                      onPressed: busy
-                          ? null
-                          : () => verify(VerificationAction.start),
-                      child: const Text("Start comparison"),
-                    ),
-                  if (comparison?.state == "sas" &&
-                      comparison?.decimals == null)
-                    TextButton(
-                      onPressed: busy
-                          ? null
-                          : () => verify(VerificationAction.acceptSas),
-                      child: const Text("Accept comparison"),
-                    ),
-                  if (!["cancelled", "done"].contains(comparison?.state)) ...[
-                    TextButton(
-                      onPressed: busy ? null : verify,
-                      child: const Text("Refresh status"),
-                    ),
-                    TextButton(
-                      onPressed: busy
-                          ? null
-                          : () => verify(VerificationAction.cancel),
-                      child: const Text("Cancel verification"),
-                    ),
-                  ] else
-                    TextButton(
-                      onPressed: () => setState(() {
-                        flow = null;
-                        comparison = null;
-                      }),
-                      child: const Text("Verify another device"),
-                    ),
-                ],
-                const Section("Recover encrypted history"),
-                TextField(
-                  controller: keyField,
-                  style: figures,
-                  enabled: !busy,
-                  obscureText: true,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  decoration: InputDecoration(
-                    labelText: "Recovery key",
-                    errorText: error,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                FilledButton(
-                  onPressed: busy ? null : recover,
-                  child: Text(busy ? "Recovering…" : "Recover keys"),
-                ),
+                  ]),
+                ]),
               ] else
-                const Text(
-                  "No encrypted account is connected in offline preview.",
+                const EmptyState(
+                  Symbols.cloud_off_rounded,
+                  "No encrypted account",
+                  "Sign in with a Matrix account to verify this device.",
                 ),
             ],
           );
