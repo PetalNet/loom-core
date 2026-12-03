@@ -3,13 +3,16 @@ import "package:material_ui/material_ui.dart";
 
 /// Clamps the rendered lines, including soft wraps, at the bubble's width.
 class ExpandableBody extends StatefulWidget {
-  const new(this.span, {super.key});
+  const new(this.span, {this.actionColor, super.key});
   final TextSpan span;
+  final Color? actionColor;
 
   @override
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
     super.debugFillProperties(properties);
-    properties.add(DiagnosticsProperty<TextSpan>("span", span));
+    properties
+      ..add(DiagnosticsProperty<TextSpan>("span", span))
+      ..add(ColorProperty("actionColor", actionColor));
   }
 
   @override
@@ -22,16 +25,26 @@ class _ExpandableBodyState extends State<ExpandableBody> {
 
   void toggle() {
     final scrollable = Scrollable.maybeOf(context, axis: Axis.vertical);
-    final before = (context.findRenderObject()! as RenderBox)
-        .localToGlobal(Offset.zero)
+    final body = context.findRenderObject()! as RenderBox;
+    final top = body.localToGlobal(Offset.zero).dy;
+    // When the first line has scrolled out of view, keep the tapped
+    // collapse control in place instead of restoring an offscreen line.
+    final viewport = scrollable?.context.findRenderObject();
+    final anchorBottom =
+        _expanded &&
+        viewport is RenderBox &&
+        top < viewport.localToGlobal(Offset.zero).dy;
+    double anchor(RenderBox box) => box
+        .localToGlobal(
+          anchorBottom ? box.size.bottomLeft(Offset.zero) : Offset.zero,
+        )
         .dy;
+    final before = anchor(body);
     setState(() => _expanded = !_expanded);
     if (scrollable == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !scrollable.mounted) return;
-      final after = (context.findRenderObject()! as RenderBox)
-          .localToGlobal(Offset.zero)
-          .dy;
+      final after = anchor(context.findRenderObject()! as RenderBox);
       final p = scrollable.position;
       // The reversed chat lays out from the bottom. Keep the first line at
       // its original screen position as the rest unfolds below it.
@@ -73,6 +86,7 @@ class _ExpandableBodyState extends State<ExpandableBody> {
           text,
           TextButton(
             onPressed: toggle,
+            style: TextButton.styleFrom(foregroundColor: widget.actionColor),
             child: Text(_expanded ? "Show less" : "Show more"),
           ),
         ],

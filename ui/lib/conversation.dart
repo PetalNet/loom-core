@@ -1811,6 +1811,7 @@ class _ConversationState extends ConsumerState<Conversation> {
               link: own ? ink : scheme.primary,
               tappable: true,
             ),
+            actionColor: own ? ink : scheme.primary,
             key: ValueKey((e.roomId, e.id)),
           ),
       ],
