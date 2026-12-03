@@ -1,4 +1,7 @@
+import "dart:async";
+
 import "package:flutter/foundation.dart";
+import "package:flutter_hooks/flutter_hooks.dart";
 import "package:flutter_svg/flutter_svg.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:material_symbols_icons/symbols.dart";
@@ -82,7 +85,179 @@ ThemeData theme({required bool night}) {
       backgroundColor: scheme.surface,
       surfaceTintColor: Colors.transparent,
     ),
+    // Stock widgets take the locked mocks' shapes (stock1–3): menus in the
+    // long-press menu's surface, pill fields like the composer, pill buttons.
+    popupMenuTheme: PopupMenuThemeData(
+      color: scheme.surfaceContainerHigh,
+      surfaceTintColor: Colors.transparent,
+      elevation: 3,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      menuPadding: const EdgeInsets.all(6),
+      textStyle: type(14, FontWeight.w400, scheme.onSurface),
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: scheme.surfaceContainer,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+      hintStyle: type(15, FontWeight.w400, scheme.onSurfaceVariant),
+      floatingLabelBehavior: FloatingLabelBehavior.never,
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(24),
+        borderSide: BorderSide.none,
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(24),
+        borderSide: BorderSide(color: scheme.primary, width: 1.5),
+      ),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(64, 48),
+        shape: const StadiumBorder(),
+        textStyle: type(15, FontWeight.w600),
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        minimumSize: const Size(64, 48),
+        shape: const StadiumBorder(),
+        textStyle: type(15, FontWeight.w600),
+      ),
+    ),
+    switchTheme: const SwitchThemeData(
+      thumbIcon: WidgetStatePropertyAll(null),
+      trackOutlineWidth: WidgetStatePropertyAll(1.5),
+    ),
   );
+}
+
+/// Empty state (stock3, 10): a 96 dp tonal circle with an icon, a title
+/// saying what the screen is, and one line saying how to fill it.
+class EmptyState extends StatelessWidget {
+  const new(this.icon, this.title, this.line, {super.key});
+  final IconData icon;
+  final String title;
+  final String line;
+
+  @override
+  Widget build(BuildContext c) {
+    final s = Theme.of(c).colorScheme;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 320),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 96,
+                height: 96,
+                decoration: BoxDecoration(
+                  color: s.surfaceContainerHigh,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, size: 40, color: s.onSurfaceVariant),
+              ),
+              const SizedBox(height: 24),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: type(22, FontWeight.w500, s.onSurface),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                line,
+                textAlign: TextAlign.center,
+                style: type(
+                  14,
+                  FontWeight.w400,
+                  s.onSurfaceVariant,
+                ).copyWith(height: 21 / 14),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(DiagnosticsProperty<IconData>("icon", icon))
+      ..add(StringProperty("title", title))
+      ..add(StringProperty("line", line));
+  }
+}
+
+/// Loading (stock1, 1): the Loom knot instead of a spinner, breathing; a bar
+/// and a label only when there is a real count to show.
+class KnotLoader extends HookWidget {
+  const new({this.done, this.total, this.label, super.key});
+  final int? done;
+  final int? total;
+  final String? label;
+
+  @override
+  Widget build(BuildContext c) {
+    final s = Theme.of(c).colorScheme;
+    final still = MediaQuery.disableAnimationsOf(c);
+    final pulse = useAnimationController(
+      duration: const Duration(milliseconds: 1400),
+    );
+    useEffect(() {
+      if (!still) pulse.repeat(reverse: true);
+      return null;
+    }, [still]);
+    final counted = done != null && total != null && total! > 0;
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          FadeTransition(
+            opacity: Tween<double>(begin: .55, end: 1).animate(pulse),
+            child: SvgPicture.asset(
+              "assets/loom-logo.svg",
+              width: 72,
+              height: 72,
+              semanticsLabel: "Loading",
+            ),
+          ),
+          if (counted) ...[
+            const SizedBox(height: 28),
+            SizedBox(
+              width: 140,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(2),
+                child: LinearProgressIndicator(
+                  value: done! / total!,
+                  minHeight: 4,
+                  color: s.primary,
+                  backgroundColor: s.surfaceContainerHigh,
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              label ?? "Syncing $done of $total chats",
+              style: type(13, FontWeight.w400, s.onSurfaceVariant),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(IntProperty("done", done))
+      ..add(IntProperty("total", total))
+      ..add(StringProperty("label", label));
+  }
 }
 
 TextStyle type(

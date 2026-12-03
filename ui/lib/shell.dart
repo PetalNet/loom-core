@@ -84,11 +84,10 @@ class Shell extends HookConsumerWidget {
           ),
           Expanded(
             child: person == null
-                ? Center(
-                    child: Text(
-                      "Pick a conversation",
-                      style: type(15, FontWeight.w400, muted(context)),
-                    ),
+                ? const EmptyState(
+                    Symbols.forum_rounded,
+                    "No chat open",
+                    "Pick a chat on the left, or start one with +.",
                   )
                 : Navigator(
                     key: ValueKey(selected),

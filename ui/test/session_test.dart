@@ -433,7 +433,8 @@ void ageTests() {
     },
   );
   test("bridge bodies decode HTML entities once", () {
-    check(plain("Janet &lt;j@x.com&gt; &amp; co")).equals("Janet <j@x.com> & co");
+    check(plain("Janet &lt;j@x.com&gt; &amp; co"))
+        .equals("Janet <j@x.com> & co");
     // A literal "&lt;" typed by someone arrives as "&amp;lt;" and must stay.
     check(plain("type &amp;lt; here")).equals("type &lt; here");
     check(plain("no entities")).equals("no entities");
