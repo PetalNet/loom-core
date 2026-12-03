@@ -37,8 +37,21 @@ class LiveSession implements LoomSession {
           dataDir: await _dir,
           request: request,
           code: code,
+          deviceName: _device,
         ),
       );
+
+  static String get _device => kIsWeb ? "Loom (web)" : "Loom";
+
+  /// The homeserver and login flows for [user] (a full Matrix ID wins) or
+  /// else [homeserver], found through `.well-known`.
+  static Future<rust.LoginServer> discover({
+    required String user,
+    String homeserver = "",
+  }) async {
+    await _init;
+    return await rust.discoverLogin(user: user, homeserver: homeserver);
+  }
 
   /// `m.login.password` on any homeserver; the user may be a localpart or a
   /// full Matrix ID.
@@ -52,7 +65,7 @@ class LiveSession implements LoomSession {
       homeserver: homeserver,
       user: user,
       password: password,
-      deviceName: kIsWeb ? "Loom (web)" : "Loom",
+      deviceName: _device,
     ),
   );
 

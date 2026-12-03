@@ -9,6 +9,7 @@ import "package:material_ui/material_ui.dart";
 
 import "loom.dart";
 import "providers.dart";
+import "splash.dart";
 
 export "package:flutter/foundation.dart"
     show
@@ -716,12 +717,8 @@ class Brand extends StatelessWidget {
   Widget build(BuildContext c) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
-      Icon(
-        Symbols.graphic_eq_rounded,
-        size: 24,
-        color: Theme.of(c).colorScheme.primary,
-      ),
-      const SizedBox(width: 8),
+      const Knot(size: 28),
+      const SizedBox(width: 10),
       Text("Loom", style: type(22, FontWeight.w600)),
     ],
   );

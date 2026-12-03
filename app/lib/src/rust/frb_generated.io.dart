@@ -147,6 +147,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<Typer> dco_decode_list_typer(dynamic raw);
 
   @protected
+  LoginServer dco_decode_login_server(dynamic raw);
+
+  @protected
   MediaInfo dco_decode_media_info(dynamic raw);
 
   @protected
@@ -368,6 +371,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<Typer> sse_decode_list_typer(SseDeserializer deserializer);
+
+  @protected
+  LoginServer sse_decode_login_server(SseDeserializer deserializer);
 
   @protected
   MediaInfo sse_decode_media_info(SseDeserializer deserializer);
@@ -646,6 +652,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_typer(List<Typer> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_login_server(LoginServer self, SseSerializer serializer);
 
   @protected
   void sse_encode_media_info(MediaInfo self, SseSerializer serializer);

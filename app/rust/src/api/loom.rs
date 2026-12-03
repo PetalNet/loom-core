@@ -189,11 +189,26 @@ pub async fn beeper_request_code(email: String) -> Result<String> {
     on_rt(async move { beeper::request_email_code(&email).await }).await
 }
 
-pub async fn beeper_login(data_dir: String, request: String, code: String) -> Result<LoomSession> {
+pub async fn beeper_login(data_dir: String, request: String, code: String, device_name: String) -> Result<LoomSession> {
     on_rt(async move {
         let jwt = beeper::submit_code(&request, &code).await?;
-        let c = LoomClient::login_jwt(&data_dir, beeper::HOMESERVER, &jwt, "Loom (Android)").await?;
+        let c = LoomClient::login_jwt(&data_dir, beeper::HOMESERVER, &jwt, &device_name).await?;
         Ok(session(&data_dir, c))
+    })
+    .await
+}
+
+/// Where a sign-in goes. See `loom_core::discover_login`.
+pub struct LoginServer {
+    pub homeserver: String,
+    pub password: bool,
+    pub beeper: bool,
+}
+
+pub async fn discover_login(user: String, homeserver: String) -> Result<LoginServer> {
+    on_rt(async move {
+        let s = loom_core::discover_login(&user, &homeserver).await?;
+        Ok(LoginServer { homeserver: s.homeserver, password: s.password, beeper: s.beeper })
     })
     .await
 }

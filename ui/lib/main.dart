@@ -17,6 +17,7 @@ Future<void> main(List<String> args) async {
   await initPush();
   // UnifiedPush starts the engine headless to deliver a push; no UI then.
   if (args.contains("--unifiedpush-bg")) return;
+  await precacheKnot();
   final settings = await SharedPreferences.getInstance();
   runApp(
     ProviderScope(

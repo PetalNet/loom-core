@@ -339,6 +339,42 @@ async fn build_client(data_dir: &Path, store: &str, homeserver: &str) -> Result<
         .await.sdk()?)
 }
 
+/// Where an account signs in, found before asking for a password.
+pub struct LoginServer {
+    /// The homeserver's client URL.
+    pub homeserver: String,
+    /// It offers `m.login.password`.
+    pub password: bool,
+    /// It is Beeper's, whose clients sign in with an emailed code.
+    pub beeper: bool,
+}
+
+/// Resolves the homeserver for a sign-in: a full Matrix ID's server name
+/// wins over the typed homeserver, and either may be a server name (looked up
+/// through `.well-known/matrix/client`) or a URL. Then reads its login flows.
+pub async fn discover_login(user: &str, homeserver: &str) -> Result<LoginServer> {
+    let user = user.trim();
+    let server = match user.strip_prefix('@').and_then(|u| u.split_once(':')) {
+        Some((_, server)) if !server.is_empty() => server.to_owned(),
+        _ => homeserver.trim().trim_end_matches('/').to_owned(),
+    };
+    if server.is_empty() {
+        anyhow::bail!("no homeserver");
+    }
+    let builder = Client::builder().server_name_or_homeserver_url(&server);
+    #[cfg(not(target_family = "wasm"))]
+    let builder = builder.disable_built_in_root_certificates().add_root_certificates(root_certs());
+    let client = builder.build().await.sdk().context("discovery")?;
+    let flows = client.matrix_auth().get_login_types().await.sdk().context("login flows")?;
+    use matrix_sdk::ruma::api::client::session::get_login_types::v3::LoginType;
+    let homeserver = client.homeserver().to_string();
+    Ok(LoginServer {
+        beeper: client.homeserver().host_str() == Some("matrix.beeper.com"),
+        password: flows.flows.iter().any(|f| matches!(f, LoginType::Password(_))),
+        homeserver,
+    })
+}
+
 impl LoomClient {
     fn new(client: Client, data_dir: PathBuf) -> Self {
         Self {

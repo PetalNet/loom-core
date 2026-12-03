@@ -1,3 +1,5 @@
+import "dart:async";
+
 import "package:flutter/services.dart";
 import "package:flutter_hooks/flutter_hooks.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
@@ -473,9 +475,55 @@ class _VerificationState extends State<VerificationPage> {
   }
 }
 
-/// Sign-in. Live: Matrix password on any homeserver (the default, and the
-/// only one that works in a browser) or Beeper's emailed code. Preview: the
-/// Beeper code screen with the fixed code 123456, no email sent.
+/// The sign-in steps that can fail, each with its own fallback text.
+enum SignInStep { password, requestCode, code }
+
+/// Short text for a failed sign-in, in the composer-error style. The core's
+/// error (anyhow chains, HTTP bodies) never reaches the screen; it goes to
+/// the debug log instead.
+String signInError(Object e, SignInStep step) {
+  final s = e.toString().toLowerCase();
+  bool any(List<String> words) => words.any(s.contains);
+  if (any(["m_forbidden", "invalid username or password"])) {
+    return step == SignInStep.code ? "Wrong or expired code" : "Wrong password";
+  }
+  if (s.contains("m_user_deactivated")) return "This account is deactivated";
+  if (any(["m_limit_exceeded", "429"])) {
+    return "Too many tries. Wait a minute and try again.";
+  }
+  if (any(["m_unrecognized", "unknown login type", "unsupported login"])) {
+    return "This server needs a different sign-in";
+  }
+  if (s.contains("no homeserver")) {
+    return "Enter your full Matrix ID, like @you:example.org";
+  }
+  if (any([
+    "discovery",
+    "login flows",
+    "error sending request",
+    "failed to fetch",
+    "networkerror",
+    "dns",
+    "connect",
+    "timed out",
+    "timeout",
+    "invalid server name",
+    "well-known",
+    "builder error",
+  ])) {
+    return "Can't reach that server";
+  }
+  return switch (step) {
+    SignInStep.code when s.contains("http 4") => "Wrong or expired code",
+    SignInStep.requestCode => "Couldn't send a code. Try again.",
+    _ => "Couldn't sign in. Try again.",
+  };
+}
+
+/// Sign-in. Live: a full Matrix ID finds its homeserver through
+/// `.well-known` and its login flows; Beeper accounts sign in with Beeper's
+/// emailed code (as Beeper's own clients do), other servers with a password.
+/// Preview: the Beeper code screen with the fixed code 123456, no email sent.
 class LoginPage extends HookWidget {
   const new({
     super.key,
@@ -489,12 +537,10 @@ class LoginPage extends HookWidget {
   final ValueChanged<LoomSession>? onSession;
   final VoidCallback? onPreview;
 
-  static const homeserver = "https://mx.petalcat.dev";
-
   @override
   Widget build(BuildContext c) {
     final beeper = useState(!live);
-    final server = useTextEditingController(text: homeserver);
+    final server = useTextEditingController();
     final user = useTextEditingController();
     final password = useTextEditingController();
     final email = useTextEditingController();
@@ -502,7 +548,45 @@ class LoginPage extends HookWidget {
     final request = useState<String?>(null);
     final error = useState<String?>(null);
     final busy = useState(false);
+    final note = useState<String?>(null);
     final verify = beeper.value && request.value != null;
+
+    /// Looks up the server behind the typed account. A full Matrix ID
+    /// overrides the homeserver field. While typing ([auto]), Beeper
+    /// switches to its email code; a password the user chose stays.
+    Future<bool> discover({bool auto = false}) async {
+      final found = await LiveSession.discover(
+        user: user.text,
+        homeserver: server.text,
+      );
+      if (!c.mounted) return false;
+      server.text = found.homeserver.replaceFirst(RegExp(r"/$"), "");
+      if (auto && found.beeper && !beeper.value) {
+        beeper.value = true;
+        note.value = "Beeper accounts sign in with a code sent to your email.";
+        return false;
+      }
+      if (!found.password) {
+        throw const FormatException("This server needs a different sign-in");
+      }
+      return true;
+    }
+
+    // Typing a full Matrix ID fills in the homeserver after a short pause.
+    final typed = useValueListenable(user).text.trim();
+    useEffect(() {
+      if (!live || !RegExp(r"^@[^:\s]+:[^\s]+\.[^\s]+$").hasMatch(typed)) {
+        return null;
+      }
+      final t = Timer(const Duration(milliseconds: 600), () async {
+        try {
+          await discover(auto: true);
+        } on Object catch (e) {
+          debugPrint("discovery failed: $e");
+        }
+      });
+      return t.cancel;
+    }, [typed]);
 
     void done(LoomSession session) {
       if (!c.mounted) return;
@@ -517,11 +601,17 @@ class LoginPage extends HookWidget {
       if (busy.value) return;
       error.value = null;
       busy.value = true;
+      final step = !beeper.value
+          ? SignInStep.password
+          : request.value == null
+          ? SignInStep.requestCode
+          : SignInStep.code;
       try {
         if (!beeper.value) {
           if (user.text.trim().isEmpty || password.text.isEmpty) {
             throw const FormatException("Enter your username and password.");
           }
+          if (!await discover()) return;
           done(
             await LiveSession.password(
               homeserver: server.text.trim(),
@@ -557,13 +647,7 @@ class LoginPage extends HookWidget {
         if (c.mounted) error.value = e.message;
       } on Object catch (e) {
         debugPrint("sign-in failed: $e");
-        if (c.mounted) {
-          error.value = !beeper.value
-              ? "Could not sign in: ${e.toString().split("\n").first}"
-              : request.value == null
-              ? "Could not request a code. Check your connection."
-              : "Could not sign in. Check the code and try again.";
-        }
+        if (c.mounted) error.value = signInError(e, step);
       } finally {
         if (c.mounted) busy.value = false;
       }
@@ -594,10 +678,7 @@ class LoginPage extends HookWidget {
             autofillHints: autofill,
             textInputAction: last ? TextInputAction.done : TextInputAction.next,
             onSubmitted: last ? (_) => proceed() : null,
-            decoration: InputDecoration(
-              hintText: hint,
-              errorText: last ? error.value : null,
-            ),
+            decoration: InputDecoration(hintText: hint),
           ),
         ],
       ),
@@ -642,17 +723,17 @@ class LoginPage extends HookWidget {
                   const SizedBox(height: 32),
                   if (!beeper.value) ...[
                     field(
-                      "Homeserver",
-                      server,
-                      hint: homeserver,
-                      keyboard: TextInputType.url,
-                      autofill: const [AutofillHints.url],
+                      "Matrix ID",
+                      user,
+                      hint: "@you:example.org",
+                      autofill: const [AutofillHints.username],
                     ),
                     field(
-                      "Username",
-                      user,
-                      hint: "you or @you:mx.petalcat.dev",
-                      autofill: const [AutofillHints.username],
+                      "Homeserver",
+                      server,
+                      hint: "Found from your Matrix ID",
+                      keyboard: TextInputType.url,
+                      autofill: const [AutofillHints.url],
                     ),
                     field(
                       "Password",
@@ -683,6 +764,38 @@ class LoginPage extends HookWidget {
                       keyboard: TextInputType.emailAddress,
                       autofill: const [AutofillHints.email],
                     ),
+                  if (error.value case final message?)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 16),
+                      child: Row(
+                        spacing: 6,
+                        children: [
+                          Icon(
+                            Symbols.error_rounded,
+                            size: 16,
+                            color: Theme.of(c).colorScheme.error,
+                          ),
+                          Flexible(
+                            child: Text(
+                              message,
+                              style: type(
+                                13,
+                                FontWeight.w500,
+                                Theme.of(c).colorScheme.error,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  else if (beeper.value && note.value != null && !verify)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 16),
+                      child: Text(
+                        note.value!,
+                        style: type(13, FontWeight.w400, muted(c)),
+                      ),
+                    ),
                   FilledButton(
                     onPressed: busy.value ? null : proceed,
                     style: FilledButton.styleFrom(
@@ -710,13 +823,14 @@ class LoginPage extends HookWidget {
                       },
                       child: const Text("Change email"),
                     ),
-                  if (live && !kIsWeb)
+                  if (live && !verify)
                     TextButton(
                       onPressed: busy.value
                           ? null
                           : () {
                               beeper.value = !beeper.value;
                               error.value = null;
+                              note.value = null;
                             },
                       child: Text(
                         beeper.value

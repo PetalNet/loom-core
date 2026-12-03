@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1004080864;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 2019236713;
 
 // Section: executor
 
@@ -1676,13 +1676,18 @@ fn wire__crate__api__loom__beeper_login_impl(
             let api_data_dir = <String>::sse_decode(&mut deserializer);
             let api_request = <String>::sse_decode(&mut deserializer);
             let api_code = <String>::sse_decode(&mut deserializer);
+            let api_device_name = <String>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok =
-                            crate::api::loom::beeper_login(api_data_dir, api_request, api_code)
-                                .await?;
+                        let output_ok = crate::api::loom::beeper_login(
+                            api_data_dir,
+                            api_request,
+                            api_code,
+                            api_device_name,
+                        )
+                        .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -1719,6 +1724,44 @@ fn wire__crate__api__loom__beeper_request_code_impl(
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
                         let output_ok = crate::api::loom::beeper_request_code(api_email).await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__loom__discover_login_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "discover_login",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_user = <String>::sse_decode(&mut deserializer);
+            let api_homeserver = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || async move {
+                        let output_ok =
+                            crate::api::loom::discover_login(api_user, api_homeserver).await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -2116,6 +2159,20 @@ impl SseDecode for Vec<crate::api::loom::Typer> {
             ans_.push(<crate::api::loom::Typer>::sse_decode(deserializer));
         }
         return ans_;
+    }
+}
+
+impl SseDecode for crate::api::loom::LoginServer {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_homeserver = <String>::sse_decode(deserializer);
+        let mut var_password = <bool>::sse_decode(deserializer);
+        let mut var_beeper = <bool>::sse_decode(deserializer);
+        return crate::api::loom::LoginServer {
+            homeserver: var_homeserver,
+            password: var_password,
+            beeper: var_beeper,
+        };
     }
 }
 
@@ -2659,8 +2716,9 @@ fn pde_ffi_dispatcher_primary_impl(
         ),
         27 => wire__crate__api__loom__beeper_login_impl(port, ptr, rust_vec_len, data_len),
         28 => wire__crate__api__loom__beeper_request_code_impl(port, ptr, rust_vec_len, data_len),
-        30 => wire__crate__api__loom__password_login_impl(port, ptr, rust_vec_len, data_len),
-        31 => wire__crate__api__loom__restore_session_impl(port, ptr, rust_vec_len, data_len),
+        29 => wire__crate__api__loom__discover_login_impl(port, ptr, rust_vec_len, data_len),
+        31 => wire__crate__api__loom__password_login_impl(port, ptr, rust_vec_len, data_len),
+        32 => wire__crate__api__loom__restore_session_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -2674,7 +2732,7 @@ fn pde_ffi_dispatcher_sync_impl(
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
         24 => wire__crate__api__loom__LoomSession_user_id_impl(ptr, rust_vec_len, data_len),
-        29 => wire__crate__api__loom__init_app_impl(ptr, rust_vec_len, data_len),
+        30 => wire__crate__api__loom__init_app_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -2736,6 +2794,25 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::loom::E2eeStatus>
     for crate::api::loom::E2eeStatus
 {
     fn into_into_dart(self) -> crate::api::loom::E2eeStatus {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::loom::LoginServer {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.homeserver.into_into_dart().into_dart(),
+            self.password.into_into_dart().into_dart(),
+            self.beeper.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::loom::LoginServer {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::loom::LoginServer>
+    for crate::api::loom::LoginServer
+{
+    fn into_into_dart(self) -> crate::api::loom::LoginServer {
         self
     }
 }
@@ -3244,6 +3321,15 @@ impl SseEncode for Vec<crate::api::loom::Typer> {
         for item in self {
             <crate::api::loom::Typer>::sse_encode(item, serializer);
         }
+    }
+}
+
+impl SseEncode for crate::api::loom::LoginServer {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.homeserver, serializer);
+        <bool>::sse_encode(self.password, serializer);
+        <bool>::sse_encode(self.beeper, serializer);
     }
 }
 

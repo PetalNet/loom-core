@@ -69,7 +69,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 1004080864;
+  int get rustContentHash => 2019236713;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -232,9 +232,15 @@ abstract class RustLibApi extends BaseApi {
     required String dataDir,
     required String request,
     required String code,
+    required String deviceName,
   });
 
   Future<String> crateApiLoomBeeperRequestCode({required String email});
+
+  Future<LoginServer> crateApiLoomDiscoverLogin({
+    required String user,
+    required String homeserver,
+  });
 
   void crateApiLoomInitApp();
 
@@ -1329,6 +1335,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required String dataDir,
     required String request,
     required String code,
+    required String deviceName,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -1337,6 +1344,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(dataDir, serializer);
           sse_encode_String(request, serializer);
           sse_encode_String(code, serializer);
+          sse_encode_String(deviceName, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1350,7 +1358,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiLoomBeeperLoginConstMeta,
-        argValues: [dataDir, request, code],
+        argValues: [dataDir, request, code, deviceName],
         apiImpl: this,
       ),
     );
@@ -1358,7 +1366,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateApiLoomBeeperLoginConstMeta => const TaskConstMeta(
     debugName: "beeper_login",
-    argNames: ["dataDir", "request", "code"],
+    argNames: ["dataDir", "request", "code", "deviceName"],
   );
 
   @override
@@ -1393,12 +1401,46 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<LoginServer> crateApiLoomDiscoverLogin({
+    required String user,
+    required String homeserver,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(user, serializer);
+          sse_encode_String(homeserver, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 29,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_login_server,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiLoomDiscoverLoginConstMeta,
+        argValues: [user, homeserver],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiLoomDiscoverLoginConstMeta => const TaskConstMeta(
+    debugName: "discover_login",
+    argNames: ["user", "homeserver"],
+  );
+
+  @override
   void crateApiLoomInitApp() {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 29)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 30)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -1434,7 +1476,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 30,
+            funcId: 31,
             port: port_,
           );
         },
@@ -1465,7 +1507,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 31,
+            funcId: 32,
             port: port_,
           );
         },
@@ -1743,6 +1785,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   List<Typer> dco_decode_list_typer(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_typer).toList();
+  }
+
+  @protected
+  LoginServer dco_decode_login_server(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return LoginServer(
+      homeserver: dco_decode_String(arr[0]),
+      password: dco_decode_bool(arr[1]),
+      beeper: dco_decode_bool(arr[2]),
+    );
   }
 
   @protected
@@ -2380,6 +2435,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       ans_.add(sse_decode_typer(deserializer));
     }
     return ans_;
+  }
+
+  @protected
+  LoginServer sse_decode_login_server(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_homeserver = sse_decode_String(deserializer);
+    var var_password = sse_decode_bool(deserializer);
+    var var_beeper = sse_decode_bool(deserializer);
+    return LoginServer(
+      homeserver: var_homeserver,
+      password: var_password,
+      beeper: var_beeper,
+    );
   }
 
   @protected
@@ -3162,6 +3230,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     for (final item in self) {
       sse_encode_typer(item, serializer);
     }
+  }
+
+  @protected
+  void sse_encode_login_server(LoginServer self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.homeserver, serializer);
+    sse_encode_bool(self.password, serializer);
+    sse_encode_bool(self.beeper, serializer);
   }
 
   @protected

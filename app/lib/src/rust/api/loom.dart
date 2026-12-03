@@ -18,10 +18,20 @@ Future<LoomSession> beeperLogin({
   required String dataDir,
   required String request,
   required String code,
+  required String deviceName,
 }) => RustLib.instance.api.crateApiLoomBeeperLogin(
   dataDir: dataDir,
   request: request,
   code: code,
+  deviceName: deviceName,
+);
+
+Future<LoginServer> discoverLogin({
+  required String user,
+  required String homeserver,
+}) => RustLib.instance.api.crateApiLoomDiscoverLogin(
+  user: user,
+  homeserver: homeserver,
 );
 
 /// Matrix password login (m.login.password) against any homeserver URL.
@@ -200,6 +210,31 @@ class E2eeStatus {
           backup == other.backup &&
           crossSigningComplete == other.crossSigningComplete &&
           deviceVerified == other.deviceVerified;
+}
+
+/// Where a sign-in goes. See `loom_core::discover_login`.
+class LoginServer {
+  final String homeserver;
+  final bool password;
+  final bool beeper;
+
+  const LoginServer({
+    required this.homeserver,
+    required this.password,
+    required this.beeper,
+  });
+
+  @override
+  int get hashCode => homeserver.hashCode ^ password.hashCode ^ beeper.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LoginServer &&
+          runtimeType == other.runtimeType &&
+          homeserver == other.homeserver &&
+          password == other.password &&
+          beeper == other.beeper;
 }
 
 /// `source` is opaque JSON: hand it back to `LoomSession.mediaBytes`.
