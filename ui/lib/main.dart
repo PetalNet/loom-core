@@ -16,7 +16,6 @@ import "push.dart";
 import "shell.dart";
 import "splash.dart";
 import "style.dart";
-import "verify_sheet.dart";
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -159,12 +158,9 @@ class _Started extends HookConsumerWidget {
     return AnimatedSwitcher(
       duration: motion(c),
       child: shown.value
-          ? IncomingVerification(
+          ? VerifyGate(
               session: session,
-              child: VerifyGate(
-                session: session,
-                child: Shell(session: session, room: room),
-              ),
+              child: Shell(session: session, room: room),
             )
           : Splash(
               status: switch (status.value) {
