@@ -1,7 +1,16 @@
 import "package:emoji_picker_flutter/emoji_picker_flutter.dart"
     show Category, defaultEmojiSet;
 
+import "emoji_aliases.g.dart";
 import "style.dart";
+
+Iterable<MapEntry<String, String>> shortcodeMatches(String prefix) sync* {
+  final exact = emojiAliases[prefix];
+  if (exact != null) yield MapEntry(prefix, exact);
+  yield* emojiAliases.entries.where(
+    (a) => a.key != prefix && a.key.startsWith(prefix),
+  );
+}
 
 /// The locked emoji picker (stock1, phone 3): a panel in the keyboard's place
 /// under the composer, so the chat and the draft stay visible. A search pill,
@@ -9,8 +18,9 @@ import "style.dart";
 /// with Noto Color Emoji. Only the emoji data comes from emoji_picker_flutter
 /// (MIT); the picker itself is Loom's.
 class EmojiPanel extends StatefulWidget {
-  const new({required this.onPick, super.key});
+  const new({required this.onPick, this.popover = false, super.key});
   final ValueChanged<String> onPick;
+  final bool popover;
 
   @override
   State<EmojiPanel> createState() => _EmojiPanelState();
@@ -18,9 +28,9 @@ class EmojiPanel extends StatefulWidget {
   @override
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
     super.debugFillProperties(properties);
-    properties.add(
-      ObjectFlagProperty<ValueChanged<String>>.has("onPick", onPick),
-    );
+    properties
+      ..add(ObjectFlagProperty<ValueChanged<String>>.has("onPick", onPick))
+      ..add(DiagnosticsProperty<bool>("popover", popover));
   }
 }
 
@@ -39,6 +49,7 @@ const double _row = 38;
 
 /// Keyboard-height panels (emoji, attach): 10 top + 44 search + 10 + 44 categories + 6 + four rows + 12 bottom.
 const double panelHeight = 10 + 44 + 10 + 44 + 6 + 4 * _row + 12;
+const emojiPopoverSize = Size(352, panelHeight + 3 * _row);
 
 /// Recently picked, newest first; shared by every panel in this session.
 final _recent = <String>["❤️", "😂", "👍", "😮", "😢", "🙏"];
@@ -56,11 +67,13 @@ class _EmojiPanelState extends State<EmojiPanel> {
   List<String> get shown {
     final q = search.text.trim().toLowerCase();
     if (q.isNotEmpty) {
-      return [
+      final alias = q.replaceAll(RegExp(r"^:|:$"), "");
+      return {
+        if (alias.isNotEmpty) ...shortcodeMatches(alias).map((a) => a.value),
         for (final set in defaultEmojiSet)
           for (final e in set.emoji)
             if (e.name.toLowerCase().contains(q)) e.emoji,
-      ];
+      }.toList();
     }
     final cat = _tabs[tab].$1;
     if (cat == null) return _recent;
@@ -89,7 +102,7 @@ class _EmojiPanelState extends State<EmojiPanel> {
         // Fixed like a keyboard: search, categories, then exactly four rows
         // of seven (stock1, 3); the grid scrolls inside. At desktop width
         // the panel keeps the mock's phone width.
-        height: panelHeight,
+        height: widget.popover ? emojiPopoverSize.height : panelHeight,
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 384),
@@ -183,11 +196,10 @@ class _EmojiPanelState extends State<EmojiPanel> {
                   Expanded(
                     child: GridView.builder(
                       padding: EdgeInsets.zero,
-                      gridDelegate:
-                          const SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: 7,
-                            mainAxisExtent: _row,
-                          ),
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: widget.popover ? 8 : 7,
+                        mainAxisExtent: _row,
+                      ),
                       itemCount: list.length,
                       itemBuilder: (c, i) => InkWell(
                         customBorder: const CircleBorder(),
@@ -195,7 +207,11 @@ class _EmojiPanelState extends State<EmojiPanel> {
                         child: Center(
                           child: Text(
                             list[i],
-                            style: const TextStyle(fontSize: 26, height: 1),
+                            style: const TextStyle(
+                              fontFamily: emojiFamily,
+                              fontSize: 26,
+                              height: 1,
+                            ),
                           ),
                         ),
                       ),
