@@ -7,6 +7,9 @@ edition = "2024"
 crate-type = ["cdylib", "staticlib"]
 
 [dependencies]
+# The web build is single-threaded wasm (see ui/README.md), so FRB's worker pool
+# can't start there. Keep every #[frb] function async or sync; a "normal"
+# function would run on that pool and panic in the browser.
 flutter_rust_bridge = "=2.13.0"
 loom-core = { path = "../../core" }
 anyhow = "1"
@@ -23,3 +26,7 @@ strip = "debuginfo"
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }
+
+# wasm-opt -O takes ~8 min on the 35 MB module; -O1 keeps most of the size win.
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = ["-O1"]

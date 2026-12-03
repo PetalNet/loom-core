@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'loom.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `on_rt`
+// These functions are ignored because they are not marked as `pub`: `on_rt`, `session`
 
 Future<String> beeperRequestCode({required String email}) =>
     RustLib.instance.api.crateApiLoomBeeperRequestCode(email: email);
@@ -22,6 +22,21 @@ Future<LoomSession> beeperLogin({
   dataDir: dataDir,
   request: request,
   code: code,
+);
+
+/// Matrix password login (m.login.password) against any homeserver URL.
+Future<LoomSession> passwordLogin({
+  required String dataDir,
+  required String homeserver,
+  required String user,
+  required String password,
+  required String deviceName,
+}) => RustLib.instance.api.crateApiLoomPasswordLogin(
+  dataDir: dataDir,
+  homeserver: homeserver,
+  user: user,
+  password: password,
+  deviceName: deviceName,
 );
 
 Future<LoomSession?> restoreSession({required String dataDir}) =>

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use flutter_rust_bridge::frb;
-use loom_core::{LoomClient, beeper, runtime};
+use loom_core::{LoomClient, beeper};
 
 use crate::frb_generated::StreamSink;
 
@@ -44,13 +44,54 @@ pub struct E2eeStatus {
 }
 
 /// Runs `fut` on the core runtime (matrix-sdk needs tokio).
+#[cfg(not(target_family = "wasm"))]
 async fn on_rt<T: Send + 'static>(fut: impl Future<Output = Result<T>> + Send + 'static) -> Result<T> {
-    runtime().spawn(fut).await?
+    loom_core::runtime().spawn(fut).await?
+}
+
+/// The browser has one thread: FRB already polls this on its event loop.
+#[cfg(target_family = "wasm")]
+async fn on_rt<T>(fut: impl Future<Output = Result<T>>) -> Result<T> {
+    fut.await
 }
 
 #[frb(opaque)]
 pub struct LoomSession {
-    inner: Arc<LoomClient>,
+    inner: Arc<Shared>,
+}
+
+#[cfg(not(target_family = "wasm"))]
+type Shared = LoomClient;
+
+#[cfg(all(target_family = "wasm", target_feature = "atomics"))]
+compile_error!("The Loom session bridge requires single-threaded wasm without atomics");
+
+/// On the web, matrix-sdk's client is not `Send`/`Sync`, but FRB opaques must
+/// be. Every call into it is an `async fn` (polled by FRB with `spawn_local`
+/// on the page's event loop) or a `#[frb(sync)]` call from that same thread,
+/// and Dart releases the handle there too, so it never crosses a thread.
+#[cfg(target_family = "wasm")]
+struct Shared(LoomClient);
+
+#[cfg(target_family = "wasm")]
+unsafe impl Send for Shared {}
+#[cfg(target_family = "wasm")]
+unsafe impl Sync for Shared {}
+
+#[cfg(target_family = "wasm")]
+impl std::ops::Deref for Shared {
+    type Target = LoomClient;
+    fn deref(&self) -> &LoomClient {
+        &self.0
+    }
+}
+
+fn session(c: LoomClient) -> LoomSession {
+    #[cfg(not(target_family = "wasm"))]
+    let shared = c;
+    #[cfg(target_family = "wasm")]
+    let shared = Shared(c);
+    LoomSession { inner: Arc::new(shared) }
 }
 
 pub async fn beeper_request_code(email: String) -> Result<String> {
@@ -61,7 +102,22 @@ pub async fn beeper_login(data_dir: String, request: String, code: String) -> Re
     on_rt(async move {
         let jwt = beeper::submit_code(&request, &code).await?;
         let c = LoomClient::login_jwt(&data_dir, beeper::HOMESERVER, &jwt, "Loom spike (Android)").await?;
-        Ok(LoomSession { inner: Arc::new(c) })
+        Ok(session(c))
+    })
+    .await
+}
+
+/// Matrix password login (m.login.password) against any homeserver URL.
+pub async fn password_login(
+    data_dir: String,
+    homeserver: String,
+    user: String,
+    password: String,
+    device_name: String,
+) -> Result<LoomSession> {
+    on_rt(async move {
+        let c = LoomClient::login_password(&data_dir, &homeserver, &user, &password, &device_name).await?;
+        Ok(session(c))
     })
     .await
 }
@@ -70,7 +126,7 @@ pub async fn restore_session(data_dir: String) -> Result<Option<LoomSession>> {
     on_rt(async move {
         Ok(LoomClient::restore(&data_dir)
             .await?
-            .map(|c| LoomSession { inner: Arc::new(c) }))
+            .map(session))
     })
     .await
 }
@@ -262,17 +318,22 @@ pub struct VerificationSnapshot {
     pub decimals: Option<Vec<u16>>,
 }
 
-#[frb(init)]
+/// Sync: it only installs logging, and the web build has no FRB worker pool.
+#[frb(init, sync)]
 pub fn init_app() {
     flutter_rust_bridge::setup_default_user_utils();
+    #[cfg(not(target_family = "wasm"))]
     use tracing_subscriber::{EnvFilter, prelude::*};
+    #[cfg(not(target_family = "wasm"))]
     let filter = EnvFilter::new("loom_core=info,matrix_sdk::sliding_sync=info,warn");
     #[cfg(target_os = "android")]
     let _ = tracing_subscriber::registry()
         .with(paranoid_android::layer("loom"))
         .with(filter)
         .try_init();
-    #[cfg(not(target_os = "android"))]
+    // Not on wasm: stdout goes nowhere there, and the fmt layer's timestamps
+    // call std::time, which panics on wasm32-unknown-unknown.
+    #[cfg(not(any(target_os = "android", target_family = "wasm")))]
     let _ = tracing_subscriber::registry()
         .with(tracing_subscriber::fmt::layer())
         .with(filter)
