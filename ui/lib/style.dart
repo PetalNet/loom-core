@@ -524,12 +524,17 @@ class Avatar extends ConsumerWidget {
     this.size = 48,
     this.badges = true,
     this.active,
+    this.photoSource,
     super.key,
   });
   final Contact p;
   final double size;
   final bool badges;
   final String? active;
+
+  /// A media source to show when the room itself has no avatar, such as a
+  /// DM partner's avatar taken from their messages.
+  final String? photoSource;
   @override
   Widget build(BuildContext c, WidgetRef ref) {
     final photo = const {
@@ -581,10 +586,12 @@ class Avatar extends ConsumerWidget {
         ? null
         : ref.watch(roomListProvider(session)).value;
     final ids = {for (final r in p.routes) r.roomId};
-    final source = rooms
-        ?.where((r) => ids.contains(r.id) && r.avatar != null)
-        .firstOrNull
-        ?.avatar;
+    final source =
+        rooms
+            ?.where((r) => ids.contains(r.id) && r.avatar != null)
+            .firstOrNull
+            ?.avatar ??
+        photoSource;
     final mark = size >= 56 ? 20.0 : 14.0;
     final ring = size >= 56 ? 2.0 : 1.5;
     final step = mark * .75;
@@ -695,6 +702,7 @@ class Avatar extends ConsumerWidget {
       ..add(DiagnosticsProperty<Contact>("p", p))
       ..add(DoubleProperty("size", size))
       ..add(DiagnosticsProperty<bool>("badges", badges))
+      ..add(StringProperty("photoSource", photoSource))
       ..add(StringProperty("active", active));
   }
 }

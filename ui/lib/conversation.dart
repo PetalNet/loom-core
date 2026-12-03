@@ -781,7 +781,17 @@ class _ConversationState extends ConsumerState<Conversation> {
           children: [
             Hero(
               tag: p.id,
-              child: Avatar(p, size: 40, active: route.roomId),
+              // A Matrix-native DM wears no badge (Parker, 12-03).
+              child: Avatar(
+                p,
+                size: 40,
+                active: route.roomId,
+                // Rooms often lack an avatar while the partner has one.
+                photoSource: group ? null : heard?.senderAvatar,
+                badges:
+                    !(p.routes.length == 1 &&
+                        p.routes.single.network == Network.matrix),
+              ),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -1267,15 +1277,17 @@ class _ConversationState extends ConsumerState<Conversation> {
                         icon: const Icon(Symbols.close_rounded),
                       ),
               ),
-            _SendLabel(
-              routes: order(list),
-              current: route,
-              last: {
-                for (final e in list)
-                  if (e.delivery != Delivery.system) e.roomId: e.time,
-              },
-              onPick: pickRoute,
-            ),
+            // One network needs no "Send via" label.
+            if (p.routes.length > 1)
+              _SendLabel(
+                routes: order(list),
+                current: route,
+                last: {
+                  for (final e in list)
+                    if (e.delivery != Delivery.system) e.roomId: e.time,
+                },
+                onPick: pickRoute,
+              ),
             // Composer per the mocks: add_circle, a 48 dp surfaceContainer
             // field with the emoji button, and a separate 48 dp
             // primaryContainer circle (mic when empty on devices that can
