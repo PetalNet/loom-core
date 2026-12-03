@@ -865,6 +865,7 @@ class _ConversationState extends ConsumerState<Conversation> {
     };
     // Faces only make sense with more than one other reader possible.
     final group = p.routes.any((r) => rooms[r.roomId]?.isDirect == false);
+    final direct = p.routes.every((r) => rooms[r.roomId]?.isDirect == true);
     _markRead(list);
     // Each reader's receipt sits on the newest event they read; show it under
     // the last of your messages at or before that event, per room.
@@ -950,9 +951,9 @@ class _ConversationState extends ConsumerState<Conversation> {
                 size: 40,
                 active: route.roomId,
                 // Rooms often lack an avatar while the partner has one.
-                photoSource: group ? null : heard?.senderAvatar,
+                photoSource: direct ? heard?.senderAvatar : null,
                 badges:
-                    !(p.routes.length == 1 &&
+                    !(direct && p.routes.length == 1 &&
                         p.routes.single.network == Network.matrix),
               ),
             ),
