@@ -400,6 +400,61 @@ class SwipeToReply extends HookWidget {
   }
 }
 
+class _ReplyDrag extends HorizontalDragGestureRecognizer {
+  late double _sign;
+
+  @override
+  bool hasSufficientGlobalDistanceToAccept(
+    PointerDeviceKind kind,
+    double? slop,
+  ) {
+    if (!super.hasSufficientGlobalDistanceToAccept(kind, slop)) return false;
+    if (globalDistanceMoved * _sign > 0) return true;
+    resolve(GestureDisposition.rejected);
+    return false;
+  }
+}
+
+typedef ReplyLine = ({bool into, bool onward, bool hook});
+
+/// One gutter lane, in timeline order. Extend a drawn thread at any of
+/// its hooked bubbles, never at a row it only passes behind. When two
+/// unrelated spans compete for the lane, keep the first completed span;
+/// the other reply can still navigate via its quote.
+List<ReplyLine> nearbyReplyLines(List<Event> events) {
+  final lines = List.filled(events.length, (
+    into: false,
+    onward: false,
+    hook: false,
+  ));
+  var start = 0;
+  var end = -1;
+  for (var b = 0; b < events.length; b++) {
+    final event = events[b];
+    final original = event.reply?.eventId;
+    if (original == null || event.delivery == Delivery.system) continue;
+    for (var a = b - 1; a >= 0 && b - a <= 6; a--) {
+      if (events[a].delivery == Delivery.system) break;
+      if (events[a].eventId != original || events[a].roomId != event.roomId) {
+        continue;
+      }
+      if (a <= end && (a < start || !lines[a].hook)) break;
+      if (a > end) start = a;
+      end = b;
+      for (var k = a; k <= b; k++) {
+        final old = lines[k];
+        lines[k] = (
+          into: old.into || k > a,
+          onward: old.onward || k < b,
+          hook: old.hook || k == a || k == b,
+        );
+      }
+      break;
+    }
+  }
+  return lines;
+}
+
 /// The Chats thread line (locked 00:39): a 2.75 dp gutter stroke in the
 /// outline-variant colour joining a quoted reply to its original. [into]
 /// means the line enters from the item above, [onward] that it leaves
@@ -411,6 +466,7 @@ class ThreadLine extends HookWidget {
   const new({
     required this.into,
     required this.onward,
+    required this.hook,
     required this.x,
     required this.reach,
     required this.gap,
@@ -419,12 +475,11 @@ class ThreadLine extends HookWidget {
   });
   final bool into;
   final bool onward;
+  final bool hook;
   final double x;
   final double reach;
   final double gap;
-
-  /// Attach the key to the bubble, excluding the day, sender and receipts.
-  final Widget Function(Key? bubbleKey) buildRow;
+  final Widget Function(Key bubbleKey) buildRow;
 
   @override
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
@@ -432,50 +487,39 @@ class ThreadLine extends HookWidget {
     properties
       ..add(DiagnosticsProperty<bool>("into", into))
       ..add(DiagnosticsProperty<bool>("onward", onward))
+      ..add(DiagnosticsProperty<bool>("hook", hook))
+      ..add(ObjectFlagProperty<Widget Function(Key)>.has("buildRow", buildRow))
       ..add(DoubleProperty("x", x))
       ..add(DoubleProperty("reach", reach))
-      ..add(ObjectFlagProperty<Widget Function(Key?)>.has("buildRow", buildRow))
       ..add(DoubleProperty("gap", gap));
   }
 
   @override
   Widget build(BuildContext c) {
     final key = useMemoized(GlobalKey.new);
-    final center = useMemoized(
-      () => () {
-        // The key can still point to a deactivated bubble during paint.
-        final anchor = key.currentContext;
-        final bubble = anchor is RenderObjectElement && anchor.mounted
-            ? anchor.renderObject
-            : null;
-        final row = c.findRenderObject();
-        if (bubble is! RenderBox ||
-            !bubble.attached ||
-            !bubble.hasSize ||
-            row is! RenderBox ||
-            !row.attached) {
-          return null;
-        }
-        return bubble
-            .localToGlobal(bubble.size.center(Offset.zero), ancestor: row)
-            .dy;
-      },
-    );
-    final child = buildRow(key);
-    if (!into && !onward) return child;
+    final center = useMemoized(() => () {
+      final anchor = key.currentContext;
+      final bubble = anchor is RenderObjectElement && anchor.mounted ? anchor.renderObject : null;
+      final row = c.findRenderObject();
+      if (bubble is! RenderBox || !bubble.attached || !bubble.hasSize || row is! RenderBox || !row.attached) return null;
+      return bubble.localToGlobal(bubble.size.center(Offset.zero), ancestor: row).dy;
+    });
     return CustomPaint(
-      painter: _ThreadPainter(
-        into: into,
-        onward: onward,
-        x: x,
-        reach: reach,
-        gap: gap,
-        color: Theme.of(c).colorScheme.outlineVariant,
-        rtl: Directionality.of(c) == TextDirection.rtl,
-        bubbleCenter: into != onward ? center : null,
-      ),
-      child: child,
-    );
+    painter: !into && !onward
+        ? null
+        : _ThreadPainter(
+            into: into,
+            onward: onward,
+            hook: hook,
+            bubbleCenter: hook ? center : null,
+            x: x,
+            reach: reach,
+            gap: gap,
+            color: Theme.of(c).colorScheme.outlineVariant,
+            rtl: Directionality.of(c) == TextDirection.rtl,
+          ),
+    child: buildRow(key),
+  );
   }
 }
 
@@ -483,28 +527,30 @@ class _ThreadPainter extends CustomPainter {
   const new({
     required this.into,
     required this.onward,
+    required this.hook,
+    required this.bubbleCenter,
     required this.x,
     required this.reach,
     required this.gap,
     required this.color,
     required this.rtl,
-    required this.bubbleCenter,
   });
   final bool into;
   final bool onward;
+  final bool hook;
   final bool rtl;
+  final double? Function()? bubbleCenter;
   final double x;
   final double reach;
   final double gap;
   final Color color;
-  final double? Function()? bubbleCenter;
 
   @override
   void paint(Canvas canvas, Size size) {
     final px = rtl ? size.width - x : x;
     final dir = rtl ? -1.0 : 1.0;
     final mid = bubbleCenter?.call() ?? size.height / 2;
-    const r = 12.0;
+    final r = math.min<double>(12, math.min(mid, size.height - mid));
     final paint = Paint()
       ..color = color
       ..strokeWidth = 2.75
@@ -521,6 +567,11 @@ class _ThreadPainter extends CustomPainter {
     }
     if (onward) {
       path.lineTo(px, size.height);
+      if (into && hook) {
+        path
+          ..moveTo(px, mid - r)
+          ..quadraticBezierTo(px, mid, px + dir * reach, mid);
+      }
     } else {
       // Ends at the reply: hook toward its bubble.
       path
@@ -534,27 +585,13 @@ class _ThreadPainter extends CustomPainter {
   bool shouldRepaint(_ThreadPainter o) =>
       o.into != into ||
       o.onward != onward ||
+      o.hook != hook ||
+      o.bubbleCenter != bubbleCenter ||
       o.x != x ||
       o.reach != reach ||
       o.gap != gap ||
-      o.bubbleCenter != bubbleCenter ||
       o.color != color ||
       o.rtl != rtl;
-}
-
-class _ReplyDrag extends HorizontalDragGestureRecognizer {
-  late double _sign;
-
-  @override
-  bool hasSufficientGlobalDistanceToAccept(
-    PointerDeviceKind kind,
-    double? slop,
-  ) {
-    if (!super.hasSufficientGlobalDistanceToAccept(kind, slop)) return false;
-    if (globalDistanceMoved * _sign > 0) return true;
-    resolve(GestureDisposition.rejected);
-    return false;
-  }
 }
 
 /// The line under your message, per msgstates2: "Sending…" with a clock while
