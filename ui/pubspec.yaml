@@ -69,11 +69,16 @@ flutter:
     - family: IBM Plex Mono
       fonts:
         - asset: assets/IBMPlexMono-Regular.ttf
+    - family: Loom Reaction Emoji
+      fonts:
+        - asset: assets/NotoColorEmoji-Tapbacks.ttf
   assets:
+    - assets/NotoColorEmoji-OFL.txt
     - assets/SchibstedGrotesk-OFL.txt
     - assets/IBMPlexMono-OFL.txt
     - assets/avatars/
     - assets/media/
+    - third_party/gemoji/LICENSE
     - third_party/openbubbles/LICENSE
     - third_party/openbubbles/NOTICE
     - third_party/openbubbles/assets/
