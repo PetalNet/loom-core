@@ -215,6 +215,9 @@ pub struct LoomClient {
     /// Bumped after every sync response; room list subscribers recompute.
     changes: tokio::sync::watch::Sender<u64>,
     syncing: std::sync::atomic::AtomicBool,
+    /// Held around every /sync so the loop and push catch-ups never overlap
+    /// (overlapping responses decrypt to-device events twice).
+    sync_lock: Arc<tokio::sync::Mutex<()>>,
     timelines: Mutex<HashMap<OwnedRoomId, Arc<Timeline>>>,
     /// "Delete for me": event IDs hidden on this account's devices only.
     pub(crate) hidden: Arc<Mutex<std::collections::HashSet<String>>>,
@@ -313,6 +316,7 @@ impl LoomClient {
             data_dir,
             changes: tokio::sync::watch::channel(0).0,
             syncing: Default::default(),
+            sync_lock: Default::default(),
             timelines: Mutex::new(HashMap::new()),
             hidden: Default::default(),
             resent: Default::default(),
@@ -424,16 +428,30 @@ impl LoomClient {
         }
         let client = self.client.clone();
         let changes = self.changes.clone();
+        let lock = self.sync_lock.clone();
         on_state("running".to_owned());
         self.spawn(async move {
             let settings = SyncSettings::default().timeout(std::time::Duration::from_secs(30));
             let mut failing = false;
             let mut backoff = 1;
             loop {
-                match client.sync_once(settings.clone()).await {
+                let res = {
+                    let _g = lock.lock().await;
+                    client.sync_once(settings.clone()).await
+                };
+                match res {
                     Ok(_) => {
+                        // A network error disables only that room's queue;
+                        // the server is reachable again, so resume it (same
+                        // transaction IDs, so nothing is sent twice).
                         if !client.send_queue().is_enabled() {
                             client.send_queue().set_enabled(true).await;
+                        }
+                        for room in client.joined_rooms() {
+                            let q = room.send_queue();
+                            if !q.is_enabled() {
+                                q.set_enabled(true);
+                            }
                         }
                         if failing {
                             failing = false;
@@ -460,12 +478,19 @@ impl LoomClient {
     /// Runs one short sync when no sync loop is running, such as when a push
     /// arrives while the app is closed, so room keys and the event are known.
     pub async fn catch_up(&self) -> Result<()> {
-        if !self.syncing.load(std::sync::atomic::Ordering::SeqCst) {
-            self.client
-                .sync_once(SyncSettings::default().timeout(std::time::Duration::ZERO))
-                .await
-                .sdk()?;
+        if self.syncing.load(std::sync::atomic::Ordering::SeqCst) {
+            return Ok(());
         }
+        // When another sync holds the lock, waiting for it is enough: it
+        // fetches the same events.
+        let Ok(_g) = self.sync_lock.try_lock() else {
+            drop(self.sync_lock.lock().await);
+            return Ok(());
+        };
+        self.client
+            .sync_once(SyncSettings::default().timeout(std::time::Duration::ZERO))
+            .await
+            .sdk()?;
         Ok(())
     }
 
@@ -672,7 +697,20 @@ fn content_text(c: &TimelineItemContent) -> (String, String) {
         },
         TimelineItemContent::MembershipChange(m) => (
             "state".into(),
-            format!("{} {:?}", m.display_name().unwrap_or_else(|| m.user_id().to_string()), m.change()),
+            {
+                use matrix_sdk_ui::timeline::MembershipChange as C;
+                let who = m.display_name().unwrap_or_else(|| m.user_id().to_string());
+                let what = match m.change() {
+                    Some(C::Joined | C::InvitationAccepted | C::KnockAccepted) => "joined",
+                    Some(C::Left) => "left",
+                    Some(C::Invited) => "was invited",
+                    Some(C::Kicked | C::KickedAndBanned) => "was removed",
+                    Some(C::Banned) => "was banned",
+                    Some(C::InvitationRejected | C::InvitationRevoked) => "declined",
+                    _ => "updated membership",
+                };
+                format!("{who} {what}")
+            },
         ),
         TimelineItemContent::ProfileChange(_) => ("state".into(), "profile changed".into()),
         TimelineItemContent::OtherState(s) => ("state".into(), format!("{:?}", s.content().event_type())),
@@ -899,7 +937,13 @@ pub(crate) async fn bridge_bots(room: &matrix_sdk::Room) -> std::collections::Ha
     let mut bots = std::collections::HashSet::new();
     for kind in ["m.bridge", "uk.half-shot.bridge"] {
         for e in raw_state(room, kind).await {
-            if let Some(b) = e["content"]["bridgebot"].as_str() {
+            // mautrix sends m.bridge as the bot or, in DMs, as the ghost; both
+            // live on the bridge's server. A member elsewhere can't name a bot.
+            let server = |u: &str| u.split_once(':').map(|(_, s)| s.to_owned());
+            if let Some(b) = e["content"]["bridgebot"].as_str()
+                && server(b).is_some()
+                && server(b) == e["sender"].as_str().and_then(server)
+            {
                 bots.insert(b.to_owned());
             }
         }

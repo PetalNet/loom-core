@@ -98,12 +98,24 @@ impl LoomClient {
                     return Ok(true);
                 }
                 let target = remote()?;
-                let msg = event.content().as_message().context("only messages can be re-sent")?.clone();
+                ensure!(event.content().as_message().is_some(), "only messages can be re-sent");
+                // The copy keeps the original content (reply relation,
+                // mentions, media) and carries mautrix's retry marker, so
+                // every device and every restart sees it was re-sent.
+                let raw = event.original_json().context("no original event")?;
+                let mut content: serde_json::Value = raw.get_field("content")?.context("no content")?;
+                content[crate::bridged::RETRY] =
+                    serde_json::json!({"original_event_id": target.as_str(), "retry_count": 1});
                 self.bridge_retry(room_id, target.as_str(), |b| b.event(target.as_str())).await?;
-                tl.send(matrix_sdk::ruma::events::room::message::RoomMessageEventContent::new(msg.msgtype().clone()).into())
+                self.room(room_id)?
+                    .send_queue()
+                    .send_raw(matrix_sdk::ruma::serde::Raw::new(&content)?.cast_unchecked(), "m.room.message".to_owned())
                     .await
                     .sdk()?;
-                self.hide_event(target.to_string()).await?;
+                // The marker already records the re-send; hiding is cosmetic.
+                if let Err(e) = self.hide_event(target.to_string()).await {
+                    tracing::warn!("hide re-sent original: {e}");
+                }
                 Ok(true)
             }
             ItemAction::RetryReaction(key) => {
@@ -170,6 +182,7 @@ impl LoomClient {
             Some("FAIL_PERMANENT") => anyhow::bail!("the bridge rejected this permanently"),
             _ => anyhow::bail!("nothing to retry"),
         }
+        anyhow::ensure!(!b.retried(failed_event), "already re-sent");
         anyhow::ensure!(self.resent.lock().unwrap().insert(failed_event.to_owned()), "already re-sent");
         Ok(())
     }
@@ -283,6 +296,19 @@ impl LoomClient {
         let ids = PusherIds::new(pushkey.to_owned(), app_id.to_owned());
         let Some(gateway) = gateway else {
             return Ok(self.client().pusher().delete(ids).await.sdk()?);
+        };
+        // UnifiedPush gateway discovery: the distributor's own Matrix gateway
+        // answers GET with {"unifiedpush":{"gateway":"matrix"}}; otherwise
+        // use the public one.
+        let ok = async {
+            let v: serde_json::Value = reqwest::get(gateway).await.ok()?.json().await.ok()?;
+            (v["unifiedpush"]["gateway"] == "matrix").then_some(())
+        };
+        let gateway = if ok.await.is_some() {
+            gateway
+        } else {
+            tracing::warn!("{gateway} is not a Matrix push gateway; using the public one");
+            "https://matrix.gateway.unifiedpush.org/_matrix/push/v1/notify"
         };
         let mut data = HttpPusherData::new(gateway.to_owned());
         data.format = Some(PushFormat::EventIdOnly);

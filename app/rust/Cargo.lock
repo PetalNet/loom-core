@@ -3275,6 +3275,7 @@ dependencies = [
  "flutter_rust_bridge",
  "loom-core",
  "paranoid-android",
+ "tokio",
  "tracing",
  "tracing-subscriber",
 ]

@@ -19,8 +19,12 @@ class LiveSession implements LoomSession {
   static Future<String> get _dir async =>
       kIsWeb ? "loom" : "${(await getApplicationSupportDirectory()).path}/loom";
 
+  // The app and UnifiedPush callbacks restore concurrently; FRB may only
+  // initialise once.
+  static final Future<void> _init = RustLib.init();
+
   static Future<LiveSession?> restore() async {
-    await RustLib.init();
+    await _init;
     final session = await rust.restoreSession(dataDir: await _dir);
     return session == null ? null : LiveSession(session);
   }

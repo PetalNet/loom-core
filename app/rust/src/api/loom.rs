@@ -198,7 +198,11 @@ pub async fn restore_session(data_dir: String) -> Result<Option<LoomSession>> {
     if let Some(s) = current(&data_dir) {
         return Ok(Some(s));
     }
+    // One restore at a time: a burst of pushes must not open the crypto
+    // store twice.
+    static RESTORE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     on_rt(async move {
+        let _g = RESTORE.lock().await;
         if let Some(s) = current(&data_dir) {
             return Ok(Some(s));
         }

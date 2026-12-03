@@ -12,6 +12,8 @@ use matrix_sdk::deserialized_responses::TimelineEvent;
 use serde_json::Value;
 
 pub const MSS: &str = "com.beeper.message_send_status";
+/// mautrix's marker on a re-sent copy: `{original_event_id, retry_count}`.
+pub const RETRY: &str = "com.beeper.message_send_retry";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct BridgeStatus {
@@ -33,6 +35,9 @@ pub struct Bridged {
     /// target → our newest edit / redaction event.
     edit: HashMap<String, String>,
     redaction: HashMap<String, String>,
+    /// Failed events this account already re-sent, from the
+    /// `com.beeper.message_send_retry` marker on the copy.
+    retried: HashSet<String>,
 }
 
 impl Bridged {
@@ -47,6 +52,11 @@ impl Bridged {
             let sender = v["sender"].as_str().unwrap_or_default();
             let c = &v["content"];
             let Some(id) = v["event_id"].as_str() else { continue };
+            if sender == me
+                && let Some(o) = c[RETRY]["original_event_id"].as_str()
+            {
+                b.retried.insert(o.to_owned());
+            }
             match v["type"].as_str().unwrap_or_default() {
                 MSS if bots.contains(sender) => {
                     if let (Some(target), Some(status)) =
@@ -95,6 +105,11 @@ impl Bridged {
     }
     pub fn redaction_event(&self, target: &str) -> Option<&str> {
         self.redaction.get(target).map(String::as_str)
+    }
+
+    /// Whether a copy of `id` was already sent, from any device.
+    pub fn retried(&self, id: &str) -> bool {
+        self.retried.contains(id)
     }
 
     pub fn event(&self, id: &str) -> Option<&BridgeStatus> {
@@ -175,6 +190,17 @@ mod tests {
         assert_eq!((edit.status.as_str(), edit.message.as_deref()), ("FAIL_PERMANENT", Some("boom")));
         assert_eq!(b.redaction("$old").unwrap().status, "SUCCESS");
         assert!(Bridged::new(ME, &HashSet::new(), &events).event("$msg").is_none());
+    }
+
+    #[test]
+    fn a_resent_copy_marks_its_original_for_every_device() {
+        let bots = HashSet::from([BOT.to_owned()]);
+        let copy = |sender: &str, id: &str| ev(serde_json::json!({"type": "m.room.message", "sender": sender, "event_id": id, "origin_server_ts": 2,
+            "content": {"body": "x", "msgtype": "m.text", RETRY: {"original_event_id": "$orig", "retry_count": 1}}}));
+        let b = Bridged::new(ME, &bots, &[mss("$orig", "FAIL_RETRIABLE", BOT), copy(ME, "$copy")]);
+        assert!(b.retried("$orig") && !b.retried("$copy"));
+        // Someone else's marker doesn't block our retry.
+        assert!(!Bridged::new(ME, &bots, &[copy("@other:x", "$c2")]).retried("$orig"));
     }
 
     #[test]
