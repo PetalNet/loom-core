@@ -11,6 +11,7 @@ import "account.dart";
 import "ago.dart";
 import "chat_menu.dart";
 import "conversation.dart";
+import "debug.dart";
 import "live.dart";
 import "mock.dart";
 import "photo.dart";
@@ -994,30 +995,49 @@ class _FillProgress extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext c, WidgetRef ref) {
-    final rooms = ref.watch(roomListProvider(session)).value;
     final s = session;
-    // History decryption has no stream; poll it while this is on screen.
+    final rooms = ref.watch(roomListProvider(session)).value?.length ?? 0;
+    // Every room without a preview, eight at a time, each given up after
+    // 15 s in the core; again as more rooms arrive. The count is a hint: the
+    // list works throughout.
+    useEffect(() {
+      if (s is LiveSession && rooms > 0) unawaited(s.handle.fillPreviews());
+      return null;
+    }, [s, rooms]);
+    // Neither the preview fill nor history decryption has a stream; poll
+    // them while this is on screen.
     final tick = useState(0);
     useEffect(() {
       if (s is! LiveSession) return null;
-      final t = Timer.periodic(
-        const Duration(seconds: 1),
-        (_) => tick.value++,
-      );
+      var logged = "";
+      final t = Timer.periodic(const Duration(seconds: 1), (_) {
+        tick.value++;
+        if (!verbose) return;
+        final p = s.handle.fillProgress();
+        final state = "${p.done}/${p.total} ${p.stale} ${p.timedOut}";
+        if (state == logged) return;
+        logged = state;
+        trace(
+          "previews ${p.done}/${p.total} after ${p.ms} ms; "
+          "pending >10 s: ${p.stale}; timed out: ${p.timedOut}",
+        );
+      });
       return t.cancel;
     }, [s]);
-    final history = s is LiveSession
-        ? s.handle.historyProgress()
-        : const <int>[];
-    final chats = [...?rooms?.where((r) => !r.isSpace)];
-    final filled = chats.where((r) => (r.lastMessage ?? "").isNotEmpty).length;
+    if (s is! LiveSession) return const SizedBox.shrink();
+    final history = s.handle.historyProgress();
+    final fill = s.handle.fillProgress();
     final (done, total, label) = history.length == 2
         ? (
             history[0],
             history[1],
             "Decrypting history… ${history[0]} of ${history[1]} chats",
           )
-        : (filled, chats.length, "Syncing $filled of ${chats.length} chats");
+        : (
+            fill.done,
+            fill.total,
+            "Loading previews… ${fill.done} of ${fill.total}",
+          );
     if (total == 0 || done >= total) return const SizedBox.shrink();
     final cs = Theme.of(c).colorScheme;
     return Padding(

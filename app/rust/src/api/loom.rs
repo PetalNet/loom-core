@@ -129,6 +129,16 @@ pub struct TimelineEntry {
     pub geo_uri: Option<String>,
 }
 
+/// Room list preview fill: rooms done and to fill, ms since it started, and
+/// rooms pending past 10 s or given up on (shown with `?debug=1`).
+pub struct FillProgress {
+    pub done: u32,
+    pub total: u32,
+    pub ms: u64,
+    pub stale: Vec<String>,
+    pub timed_out: Vec<String>,
+}
+
 pub struct E2eeStatus {
     pub device_id: String,
     pub recovery: String,
@@ -542,6 +552,24 @@ impl LoomSession {
     pub async fn own_avatar(&self) -> Result<Option<String>> {
         let c = self.inner.clone();
         Ok(on_rt(async move { Ok::<_, anyhow::Error>(c.own_avatar().await) }).await?)
+    }
+
+    /// Fills the preview of every room without one, eight at a time, each
+    /// given up after 15 s.
+    pub async fn fill_previews(&self) {
+        let c = self.inner.clone();
+        on_rt(async move {
+            c.fill_previews().await;
+            anyhow::Ok(())
+        })
+        .await
+        .ok();
+    }
+
+    #[frb(sync)]
+    pub fn fill_progress(&self) -> FillProgress {
+        let p = self.inner.fill_progress();
+        FillProgress { done: p.done, total: p.total, ms: p.ms, stale: p.stale, timed_out: p.timed_out }
     }
 
     /// Chats done and total while recovery decrypts history; empty when idle.

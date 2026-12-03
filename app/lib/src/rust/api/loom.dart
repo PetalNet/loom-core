@@ -59,6 +59,12 @@ abstract class LoomSession implements RustOpaqueInterface {
   /// Fetches the newest events of a room the list has no preview for.
   Future<void> fillPreview({required String roomId});
 
+  /// Fills the preview of every room without one, eight at a time, each
+  /// given up after 15 s.
+  Future<void> fillPreviews();
+
+  FillProgress fillProgress();
+
   /// "Delete for me": hides a message on this account's devices only.
   Future<void> hideForMe({required String roomId, required String itemId});
 
@@ -222,6 +228,43 @@ class E2eeStatus {
           backup == other.backup &&
           crossSigningComplete == other.crossSigningComplete &&
           deviceVerified == other.deviceVerified;
+}
+
+/// Room list preview fill: rooms done and to fill, ms since it started, and
+/// rooms pending past 10 s or given up on (shown with `?debug=1`).
+class FillProgress {
+  final int done;
+  final int total;
+  final BigInt ms;
+  final List<String> stale;
+  final List<String> timedOut;
+
+  const FillProgress({
+    required this.done,
+    required this.total,
+    required this.ms,
+    required this.stale,
+    required this.timedOut,
+  });
+
+  @override
+  int get hashCode =>
+      done.hashCode ^
+      total.hashCode ^
+      ms.hashCode ^
+      stale.hashCode ^
+      timedOut.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FillProgress &&
+          runtimeType == other.runtimeType &&
+          done == other.done &&
+          total == other.total &&
+          ms == other.ms &&
+          stale == other.stale &&
+          timedOut == other.timedOut;
 }
 
 /// Where a sign-in goes. See `loom_core::discover_login`.
