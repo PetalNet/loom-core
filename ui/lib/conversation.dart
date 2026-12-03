@@ -603,16 +603,36 @@ class _ConversationState extends ConsumerState<Conversation> {
               const <Event>[])
         if (_viewable(e.media) && !_hidden.contains((e.roomId, e.id))) e,
     ];
+    // Groups name and show the actual sender, as their bubbles do.
+    final rooms = ref.read(roomListProvider(widget.session)).value?.unlock;
+    final group = p.routes.any(
+      (r) => rooms?.any((x) => x.id == r.roomId && !x.isDirect) ?? false,
+    );
     return Lightbox.open(
       context,
       session: widget.session,
       items: photos.isEmpty ? [at] : photos,
       at: at,
-      sender: (e) => e.delivery == Delivery.received ? p.name : "You",
+      sender: (e) => e.delivery != Delivery.received
+          ? "You"
+          : group
+          ? _senderLabel(e)
+          : p.name,
       // Your own photos use the account placeholder from Settings until
       // Loom loads your profile picture.
       avatar: (e) => e.delivery == Delivery.received
-          ? Avatar(p, size: 32, badges: false)
+          ? group
+                ? SizedBox.square(
+                    dimension: 32,
+                    child: FittedBox(
+                      child: _SenderFace(
+                        session: widget.session,
+                        name: _senderLabel(e),
+                        avatar: e.senderAvatar,
+                      ),
+                    ),
+                  )
+                : Avatar(p, size: 32, badges: false)
           : CircleAvatar(
               radius: 16,
               backgroundColor: Theme.of(context).colorScheme.primaryContainer,

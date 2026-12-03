@@ -54,6 +54,32 @@ class MediaView extends HookWidget {
       [media.source],
     );
     final data = useFuture(bytes);
+    // A video with no poster (most clients send none) is a dark tile with
+    // a play mark; it still opens the lightbox.
+    if (!_visual && (media.mimetype ?? "").startsWith("video/")) {
+      return GestureDetector(
+        onTap: onOpen,
+        child: Container(
+          width: width,
+          height: width / aspect,
+          color: Colors.black,
+          alignment: Alignment.center,
+          child: Container(
+            width: 44,
+            height: 44,
+            decoration: const BoxDecoration(
+              color: Color(0x33ffffff),
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Symbols.play_arrow_rounded,
+              color: Colors.white,
+              size: 28,
+            ),
+          ),
+        ),
+      );
+    }
     if (!_visual) {
       return Row(
         mainAxisSize: MainAxisSize.min,
