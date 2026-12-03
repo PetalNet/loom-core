@@ -30,13 +30,12 @@ class Inbox extends HookConsumerWidget {
     void open(Contact p, {String? room}) {
       if (session is MockLoom) read.value = read.value.add(p.id);
       ref.read(preferencesProvider.notifier).tick();
-      if (isWide(c)) {
-        ref.read(selectedChatProvider.notifier).open((
-          personId: p.id,
-          roomId: room,
-        ));
-        return;
-      }
+      // Phones select too, so widening the window keeps this chat open.
+      ref.read(selectedChatProvider.notifier).open((
+        personId: p.id,
+        roomId: room,
+      ));
+      if (isWide(c)) return;
       unawaited(
         go<void>(
           c,

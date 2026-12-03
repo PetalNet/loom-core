@@ -24,7 +24,21 @@ class Shell extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final width = useState<double>(384);
     final sidebarNav = useMemoized(GlobalKey<NavigatorState>.new);
-    if (!isWide(context)) return Inbox(session: session);
+    final expanded = isWide(context);
+    final self = ModalRoute.of(context);
+    // Widening the window folds pages the phone UI pushed above the shell back
+    // into it: the open chat is already the selection, so it shows in the pane.
+    useEffect(() {
+      if (expanded) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (context.mounted) {
+            Navigator.of(context).popUntil((r) => r == self || r.isFirst);
+          }
+        });
+      }
+      return null;
+    }, [expanded]);
+    if (!expanded) return Inbox(session: session);
     final base = Theme.of(context);
     final tonal = base.colorScheme.surfaceContainerLow;
     final selected = ref.watch(selectedChatProvider);
