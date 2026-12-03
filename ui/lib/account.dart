@@ -4,6 +4,7 @@ import "package:flutter/services.dart";
 import "package:flutter_hooks/flutter_hooks.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
 
+import "debug.dart";
 import "live.dart";
 import "mock.dart" show beeperLogin, beeperRequestCode;
 import "photo.dart";
@@ -478,7 +479,7 @@ class LoginPage extends HookWidget {
         try {
           await discover(auto: true);
         } on Object catch (e) {
-          debugPrint("discovery failed: $e");
+          trace("discovery failed: $e");
         }
       });
       return t.cancel;
@@ -542,7 +543,7 @@ class LoginPage extends HookWidget {
       } on FormatException catch (e) {
         if (c.mounted) error.value = e.message;
       } on Object catch (e) {
-        debugPrint("sign-in failed: $e");
+        trace("sign-in failed: $e");
         if (c.mounted) error.value = signInError(e, step);
       } finally {
         if (c.mounted) busy.value = false;

@@ -4,6 +4,7 @@ import "dart:collection";
 import "package:flutter/foundation.dart" show Uint8List;
 import "package:flutter_hooks/flutter_hooks.dart";
 
+import "debug.dart";
 import "style.dart";
 
 /// At most this many avatar downloads at once; the rest wait their turn,
@@ -82,7 +83,7 @@ class MatrixPhoto extends HookWidget {
               _photos[key] = b;
               if (alive) got.value = b;
             })
-            .catchError((Object e) => debugPrint("avatar: $e")),
+            .catchError((Object e) => trace("avatar: $e")),
       );
       return () => alive = false;
     }, [key]);

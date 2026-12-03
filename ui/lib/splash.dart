@@ -3,6 +3,7 @@ import "dart:math" as math;
 import "package:flutter_hooks/flutter_hooks.dart";
 import "package:flutter_svg/flutter_svg.dart";
 
+import "debug.dart";
 import "style.dart";
 
 /// Splash D, "Ring Spinner", from Parker's July mockups
@@ -168,7 +169,7 @@ Future<void> precacheKnot() async {
       null,
     );
   } on Object catch (e) {
-    debugPrint("knot precache failed: $e");
+    trace("knot precache failed: $e");
   }
 }
 

@@ -15,9 +15,6 @@
   <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
   <title>Loom</title>
   <link rel="manifest" href="manifest.json">
-  <!-- The splash's text font; Flutter reuses the same files from cache. -->
-  <link rel="preload" href="assets/assets/SchibstedGrotesk-Bold.ttf" as="font" type="font/ttf" crossorigin>
-  <link rel="preload" href="assets/assets/SchibstedGrotesk-Regular.ttf" as="font" type="font/ttf" crossorigin>
   <!-- Splash D, "Ring Spinner", from Parker's July mockups
        (PetalNet/loom-ui _reference/loom-mocks/curated/mockups/loading-screens.html),
        with the breathing Loom knot instead of the placeholder tile. The knot is
@@ -158,6 +155,21 @@
     <div class="status">Starting…</div>
   </div>
   <script>
+    // The versioned glue is a classic script with a top-level lexical binding.
+    // Load it once, but retry a failed wasm fetch without redeclaring that binding.
+    window.loomLoadCore = async (root) => {
+      if (!window.wasm_bindgen) {
+        await new Promise((resolve, reject) => {
+          const script = document.createElement('script');
+          script.onload = resolve;
+          script.onerror = () => reject(new Error('Could not load the Loom core script'));
+          script.src = root + '.js';
+          document.head.append(script);
+        });
+        window.wasm_bindgen = wasm_bindgen;
+      }
+      await window.wasm_bindgen({module_or_path: root + '_bg.wasm'});
+    };
     // Phase-lock each animation to the wall clock, as lib/splash.dart does.
     for (const [sel, ms] of [[".arc", 1200], ["svg", 2800], [".status", 2000]]) {
       document.querySelector("#splash " + sel).style.animationDelay = -(Date.now() % ms) + "ms";

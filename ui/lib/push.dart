@@ -13,6 +13,7 @@ import "package:loom_spike/src/rust/api/loom.dart" as rust;
 import "package:shared_preferences/shared_preferences.dart";
 import "package:unifiedpush/unifiedpush.dart";
 
+import "debug.dart";
 import "live.dart";
 
 bool get pushSupported =>
@@ -38,7 +39,7 @@ Future<void> initPush() async {
   await UnifiedPush.initialize(
     onNewEndpoint: (endpoint, _) => unawaited(_register(endpoint.url)),
     onRegistrationFailed: (reason, _) =>
-        debugPrint("UnifiedPush registration failed: $reason"),
+        trace("UnifiedPush registration failed: $reason"),
     onUnregistered: (_) => unawaited(_unregister()),
     onMessage: (message, _) => unawaited(_onMessage(message.content)),
   );

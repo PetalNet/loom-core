@@ -4,15 +4,37 @@ import "dart:async";
 
 import "package:flutter/foundation.dart";
 
+import "package:loom_spike/loom_bridge.dart";
 import "package:loom_spike/src/rust/api/loom.dart" as rust;
-import "package:loom_spike/src/rust/frb_generated.dart";
 import "package:path_provider/path_provider.dart";
 
 import "loom.dart";
+import "saved_identity.dart"
+    if (dart.library.js_interop) "saved_identity_web.dart";
 
 class LiveSession implements LoomSession {
-  new(this.handle);
-  final rust.LoomSession handle;
+  new(rust.LoomSession session)
+    : resolved = session,
+      ready = Future.syncValue(session),
+      _user = session.userId();
+  new _restoring(this._user) {
+    _paint = Completer<void>();
+    ready = _paint!.future.then((_) => _restoreHandle()).then((session) {
+      if (session == null || session.userId() != _user) {
+        throw StateError("Saved account changed during restore");
+      }
+      return resolved = session;
+    });
+  }
+  rust.LoomSession? resolved;
+  Completer<void>? _paint;
+  void resumeAfterPaint() {
+    _paint?.complete();
+    _paint = null;
+  }
+
+  late final Future<rust.LoomSession> ready;
+  final String _user;
 
   /// Native: the app-private support directory. Web: the prefix of the
   /// localStorage session record and the IndexedDB store names.
@@ -20,17 +42,32 @@ class LiveSession implements LoomSession {
       kIsWeb ? "loom" : "${(await getApplicationSupportDirectory()).path}/loom";
 
   // The app and UnifiedPush callbacks restore concurrently; FRB may only
-  // initialise once.
-  static final Future<void> _init = RustLib.init();
+  // initialise once. A failed fetch must not poison every subsequent login.
+  static Future<void>? _initializing;
+  static Future<void> get _init =>
+      _initializing ??= initLoomBridge().catchError(
+        (Object e, StackTrace stack) {
+          _initializing = null;
+          Error.throwWithStackTrace(e, stack);
+        },
+      );
+
+  static Future<rust.LoomSession?> _restoreHandle() async {
+    await _init;
+    return await rust.restoreSession(dataDir: await _dir);
+  }
 
   static Future<LiveSession?> restore() async {
-    await _init;
-    final session = await rust.restoreSession(dataDir: await _dir);
+    if (savedUserId() case final user?) return LiveSession._restoring(user);
+    final session = await _restoreHandle();
     return session == null ? null : LiveSession(session);
   }
 
-  static Future<String> requestCode(String email) =>
-      rust.beeperRequestCode(email: email);
+  static Future<String> requestCode(String email) async {
+    await _init;
+    return await rust.beeperRequestCode(email: email);
+  }
+
   static Future<LiveSession> login(String request, String code) async =>
       LiveSession(
         await rust.beeperLogin(
@@ -70,36 +107,48 @@ class LiveSession implements LoomSession {
   );
 
   @override
-  String userId() => handle.userId();
+  String userId() => _user;
   @override
-  Stream<String> startSync() => handle.startSync();
+  Stream<String> startSync() async* {
+    yield* (await ready).startSync();
+  }
+
   @override
-  Stream<List<RoomSummary>> rooms() => handle.rooms();
+  Stream<List<RoomSummary>> rooms() async* {
+    yield* (await ready).rooms();
+  }
+
   @override
-  Stream<List<TimelineEntry>> timeline({required String roomId}) =>
-      handle.timeline(roomId: roomId);
+  Stream<List<TimelineEntry>> timeline({required String roomId}) async* {
+    yield* (await ready).timeline(roomId: roomId);
+  }
+
   @override
-  Future<bool> paginateBack({required String roomId, required int count}) =>
-      handle.paginateBack(roomId: roomId, count: count);
+  Future<bool> paginateBack({
+    required String roomId,
+    required int count,
+  }) => ready.then((h) => h.paginateBack(roomId: roomId, count: count));
   @override
   Future<void> fillPreview({required String roomId}) =>
-      handle.fillPreview(roomId: roomId);
+      ready.then((h) => h.fillPreview(roomId: roomId));
   @override
   Future<void> sendText({required String roomId, required String body}) =>
-      handle.sendText(roomId: roomId, body: body);
+      ready.then((h) => h.sendText(roomId: roomId, body: body));
   @override
   Future<void> sendLocation({
     required String roomId,
     required String body,
     required String geoUri,
-  }) => handle.sendLocation(roomId: roomId, body: body, geoUri: geoUri);
+  }) => ready.then(
+    (h) => h.sendLocation(roomId: roomId, body: body, geoUri: geoUri),
+  );
   @override
   Future<void> react({
     required String roomId,
     required String itemId,
     required String key,
   }) async {
-    await handle.timelineAction(
+    await (await ready).timelineAction(
       roomId: roomId,
       itemId: itemId,
       action: rust.TimelineAction.reaction(key: key),
@@ -112,7 +161,7 @@ class LiveSession implements LoomSession {
     required String itemId,
     required String body,
   }) async {
-    await handle.timelineAction(
+    await (await ready).timelineAction(
       roomId: roomId,
       itemId: itemId,
       action: rust.TimelineAction.edit(body: body),
@@ -121,36 +170,47 @@ class LiveSession implements LoomSession {
 
   @override
   Future<void> recover({required String recoveryKey}) =>
-      handle.recover(recoveryKey: recoveryKey);
+      ready.then((h) => h.recover(recoveryKey: recoveryKey));
   @override
-  Future<E2eeStatus> e2EeStatus() => handle.e2EeStatus();
+  Future<E2eeStatus> e2EeStatus() => ready.then((h) => h.e2EeStatus());
   @override
-  Future<String?> ownAvatar() => handle.ownAvatar();
+  Future<String?> ownAvatar() => ready.then((h) => h.ownAvatar());
 
-  Future<void> _act(String roomId, String itemId, rust.TimelineAction a) =>
-      handle.timelineAction(roomId: roomId, itemId: itemId, action: a);
+  Future<void> _act(
+    String roomId,
+    String itemId,
+    rust.TimelineAction a,
+  ) async => await (await ready).timelineAction(
+    roomId: roomId,
+    itemId: itemId,
+    action: a,
+  );
 
   @override
   Future<void> markRead({required String roomId}) =>
-      handle.markRead(roomId: roomId);
+      ready.then((h) => h.markRead(roomId: roomId));
   @override
   Future<void> setFavourite({required String roomId, required bool on}) =>
-      handle.setFavourite(roomId: roomId, on_: on);
+      ready.then((h) => h.setFavourite(roomId: roomId, on_: on));
   @override
-  Future<void> setLowPriority({required String roomId, required bool on}) =>
-      handle.setLowPriority(roomId: roomId, on_: on);
+  Future<void> setLowPriority({
+    required String roomId,
+    required bool on,
+  }) => ready.then((h) => h.setLowPriority(roomId: roomId, on_: on));
   @override
   Future<void> setArchived({required String roomId, required bool on}) =>
-      handle.setArchived(roomId: roomId, on_: on);
+      ready.then((h) => h.setArchived(roomId: roomId, on_: on));
   @override
-  Stream<List<Typer>> typing({required String roomId}) =>
-      handle.typing(roomId: roomId);
+  Stream<List<Typer>> typing({required String roomId}) async* {
+    yield* (await ready).typing(roomId: roomId);
+  }
+
   @override
   Future<void> setMuted({required String roomId, required bool on}) =>
-      handle.setMuted(roomId: roomId, on_: on);
+      ready.then((h) => h.setMuted(roomId: roomId, on_: on));
   @override
   Future<void> markUnread({required String roomId}) =>
-      handle.markUnread(roomId: roomId);
+      ready.then((h) => h.markUnread(roomId: roomId));
   @override
   Future<void> reply({
     required String roomId,
@@ -161,8 +221,10 @@ class LiveSession implements LoomSession {
   Future<void> redact({required String roomId, required String itemId}) =>
       _act(roomId, itemId, const rust.TimelineAction.redact());
   @override
-  Future<void> hideForMe({required String roomId, required String itemId}) =>
-      handle.hideForMe(roomId: roomId, itemId: itemId);
+  Future<void> hideForMe({
+    required String roomId,
+    required String itemId,
+  }) => ready.then((h) => h.hideForMe(roomId: roomId, itemId: itemId));
   @override
   Future<void> retry({required String roomId, required String itemId}) =>
       _act(roomId, itemId, const rust.TimelineAction.retry());
@@ -185,7 +247,7 @@ class LiveSession implements LoomSession {
     int? width,
     int? height,
     int? durationMs,
-  }) => handle.sendMedia(
+  }) async => await (await ready).sendMedia(
     roomId: roomId,
     bytes: Uint8List.fromList(bytes),
     filename: filename,
@@ -198,7 +260,7 @@ class LiveSession implements LoomSession {
 
   /// Cached per source for the life of the process, so scrolling back over a
   /// photo does not download it again.
-  static final _media = <String, Future<Uint8List>>{};
+  final _media = <String, Future<Uint8List>>{};
   @override
   Future<List<int>> mediaBytes({
     required String source,
@@ -207,13 +269,14 @@ class LiveSession implements LoomSession {
   }) async {
     final key = "$source@${width}x$height";
     try {
+      final handle = await ready;
       return await (_media[key] ??= handle.mediaBytes(
         source: source,
         width: width,
         height: height,
       ));
     } on Object {
-      unawaited(_media.remove(key));
+      _media.remove(key)?.ignore();
       rethrow;
     }
   }
@@ -223,7 +286,7 @@ class LiveSession implements LoomSession {
   Future<void> setPusher({
     required String pushkey,
     String? gateway,
-  }) => handle.setPusher(
+  }) async => await (await ready).setPusher(
     appId: "dev.petalnet.loom",
     pushkey: pushkey,
     gateway: gateway,
@@ -233,5 +296,7 @@ class LiveSession implements LoomSession {
   Future<rust.PushPreview> resolveNotification({
     required String roomId,
     required String eventId,
-  }) => handle.resolveNotification(roomId: roomId, eventId: eventId);
+  }) => ready.then(
+    (h) => h.resolveNotification(roomId: roomId, eventId: eventId),
+  );
 }

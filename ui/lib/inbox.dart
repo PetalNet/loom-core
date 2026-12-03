@@ -5,6 +5,7 @@ import "dart:math" as math;
 
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter_hooks/flutter_hooks.dart";
+import "package:go_router/go_router.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
 
 import "account.dart";
@@ -12,7 +13,6 @@ import "ago.dart";
 import "body_text.dart";
 import "chat_menu.dart";
 import "conversation.dart";
-import "debug.dart";
 import "live.dart";
 import "mock.dart";
 import "photo.dart";
@@ -27,9 +27,6 @@ String _pinLabel(Contact p) {
   final first = n.split(RegExp(r"\s+")).first;
   return n.contains(",") || first.length < 2 ? n : first;
 }
-
-/// Rooms whose preview this process already asked the core to fetch.
-final _filling = <String>{};
 
 class Inbox extends HookConsumerWidget {
   const new({required this.session, super.key, this.search = false});
@@ -47,6 +44,13 @@ class Inbox extends HookConsumerWidget {
     void open(Contact p, {String? room}) {
       if (session is MockLoom) read.value = read.value.add(p.id);
       ref.read(preferencesProvider.notifier).tick();
+      if (GoRouter.maybeOf(c) case final router?) {
+        router.go(
+          Uri(pathSegments: ["", "room", room ?? p.routes.first.roomId])
+              .toString(),
+        );
+        return;
+      }
       // Phones select too, so widening the window keeps this chat open.
       ref.read(selectedChatProvider.notifier).open((
         personId: p.id,
@@ -231,7 +235,7 @@ class Inbox extends HookConsumerWidget {
                     IconButton(
                       tooltip: "Account and Settings",
                       onPressed: () =>
-                          go<void>(c, SettingsPage(session: session)),
+                          _openSettings(c, SettingsPage(session: session)),
                       icon: AccountPhoto(session: session, size: 24),
                     ),
                   ],
@@ -385,7 +389,8 @@ class Inbox extends HookConsumerWidget {
                   ),
                 ],
                 const SliverToBoxAdapter(child: SizedBox(height: 12)),
-                if (!search) SliverToBoxAdapter(child: _FillProgress(session)),
+                if (!search)
+                  SliverToBoxAdapter(child: _HistoryProgress(session)),
                 if (visible.isEmpty && pins.isEmpty)
                   SliverFillRemaining(
                     hasScrollBody: false,
@@ -419,19 +424,6 @@ class Inbox extends HookConsumerWidget {
                   itemCount: visible.length,
                   itemBuilder: (c, i) {
                     final r = visible[i];
-                    // Rows build as they scroll on screen: fetch a preview
-                    // for rooms the first sync left without one.
-                    if (r.latest.time.millisecondsSinceEpoch == 0) {
-                      for (final e in r.contact.routes) {
-                        if (_filling.add(e.roomId)) {
-                          unawaited(
-                            session
-                                .fillPreview(roomId: e.roomId)
-                                .catchError((Object _) {}),
-                          );
-                        }
-                      }
-                    }
                     final unread = read.value.contains(r.contact.id)
                         ? 0
                         : r.unread;
@@ -928,7 +920,7 @@ class DirectoryPage extends HookConsumerWidget {
             IconButton(
               tooltip: "Settings",
               icon: const Icon(Symbols.tune_rounded),
-              onPressed: () => go<void>(c, settings!),
+              onPressed: () => _openSettings(c, settings!),
             ),
         ],
       ),
@@ -992,57 +984,36 @@ class DirectoryPage extends HookConsumerWidget {
   }
 }
 
-/// stock1: a slim line with a real count while the inbox is still filling
-/// previews after sync, or while recovery decrypts history.
-class _FillProgress extends HookConsumerWidget {
+void _openSettings(BuildContext c, Widget page) {
+  if (GoRouter.maybeOf(c) case final router?) {
+    router.go("/settings");
+  } else {
+    unawaited(go<void>(c, page));
+  }
+}
+
+/// Reports explicit history recovery; opening the inbox never paginates rooms.
+class _HistoryProgress extends HookWidget {
   const new(this.session);
   final LoomSession session;
 
   @override
-  Widget build(BuildContext c, WidgetRef ref) {
+  Widget build(BuildContext c) {
     final s = session;
-    final rooms = ref.watch(roomListProvider(session)).value?.length ?? 0;
-    // Every room without a preview, eight at a time, each given up after
-    // 15 s in the core; again as more rooms arrive. The count is a hint: the
-    // list works throughout.
-    useEffect(() {
-      if (s is LiveSession && rooms > 0) unawaited(s.handle.fillPreviews());
-      return null;
-    }, [s, rooms]);
-    // Neither the preview fill nor history decryption has a stream; poll
-    // them while this is on screen.
-    final tick = useState(0);
-    useEffect(() {
-      if (s is! LiveSession) return null;
-      var logged = "";
-      final t = Timer.periodic(const Duration(seconds: 1), (_) {
-        tick.value++;
-        if (!verbose) return;
-        final p = s.handle.fillProgress();
-        final state = "${p.done}/${p.total} ${p.stale} ${p.timedOut}";
-        if (state == logged) return;
-        logged = state;
-        trace(
-          "previews ${p.done}/${p.total} after ${p.ms} ms; "
-          "pending >10 s: ${p.stale}; timed out: ${p.timedOut}",
-        );
-      });
-      return t.cancel;
-    }, [s]);
     if (s is! LiveSession) return const SizedBox.shrink();
-    final history = s.handle.historyProgress();
-    final fill = s.handle.fillProgress();
-    final (done, total, label) = history.length == 2
-        ? (
-            history[0],
-            history[1],
-            "Decrypting history… ${history[0]} of ${history[1]} chats",
-          )
-        : (
-            fill.done,
-            fill.total,
-            "Loading previews… ${fill.done} of ${fill.total}",
-          );
+    final history = useStream(
+      useMemoized(
+        () => Stream.periodic(
+          const Duration(seconds: 1),
+          (_) => s.resolved?.historyProgress(),
+        ),
+        [s],
+      ),
+    ).data;
+    if (history == null || history.length != 2) return const SizedBox.shrink();
+    final done = history[0];
+    final total = history[1];
+    final label = "Decrypting history… $done of $total chats";
     if (total == 0 || done >= total) return const SizedBox.shrink();
     final cs = Theme.of(c).colorScheme;
     return Padding(

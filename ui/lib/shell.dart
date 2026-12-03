@@ -1,4 +1,5 @@
 import "package:flutter_hooks/flutter_hooks.dart";
+import "package:go_router/go_router.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
 
 import "conversation.dart";
@@ -17,8 +18,9 @@ bool isWide(BuildContext c) => MediaQuery.sizeOf(c).width >= wide;
 /// on the window background. The sidebar starts at 384 dp and drags between
 /// 320 and 560 dp.
 class Shell extends HookConsumerWidget {
-  const new({required this.session, super.key});
+  const new({required this.session, this.room, super.key});
   final LoomSession session;
+  final String? room;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -29,7 +31,7 @@ class Shell extends HookConsumerWidget {
     // Widening the window folds pages the phone UI pushed above the shell back
     // into it: the open chat is already the selection, so it shows in the pane.
     useEffect(() {
-      if (expanded) {
+      if (expanded && GoRouter.maybeOf(context) == null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (context.mounted) {
             Navigator.of(context).popUntil((r) => r == self || r.isFirst);
@@ -38,16 +40,29 @@ class Shell extends HookConsumerWidget {
       }
       return null;
     }, [expanded]);
-    if (!expanded) return Inbox(session: session);
     final base = Theme.of(context);
     final tonal = base.colorScheme.surfaceContainerLow;
-    final selected = ref.watch(selectedChatProvider);
-    final person = selected == null
+    final selected = room == null ? ref.watch(selectedChatProvider) : null;
+    final person = ref
+        .watch(contactsProvider(session))
+        .where(
+          (p) => room != null
+              ? p.routes.any((r) => r.roomId == room)
+              : p.id == selected?.personId,
+        )
+        .firstOrNull;
+    final chat = person == null
         ? null
-        : ref
-              .watch(contactsProvider(session))
-              .where((p) => p.id == selected.personId)
-              .firstOrNull;
+        : Conversation(
+            key: ValueKey(room ?? selected),
+            session: session,
+            person: person,
+            initialRoom: room ?? selected?.roomId,
+            tick: ref.read(preferencesProvider.notifier).tick,
+          );
+    if (!expanded) {
+      return room != null && chat != null ? chat : Inbox(session: session);
+    }
     return Scaffold(
       body: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -83,21 +98,16 @@ class Shell extends HookConsumerWidget {
             ),
           ),
           Expanded(
-            child: person == null
+            child: chat == null
                 ? const EmptyState(
                     Symbols.forum_rounded,
                     "No chat open",
                     "Pick a chat on the left, or start one with +.",
                   )
                 : Navigator(
-                    key: ValueKey(selected),
+                    key: ValueKey(room ?? selected),
                     onGenerateRoute: (_) => MaterialPageRoute<void>(
-                      builder: (_) => Conversation(
-                        session: session,
-                        person: person,
-                        initialRoom: selected?.roomId,
-                        tick: ref.read(preferencesProvider.notifier).tick,
-                      ),
+                      builder: (_) => chat,
                     ),
                   ),
           ),
@@ -109,6 +119,8 @@ class Shell extends HookConsumerWidget {
   @override
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
     super.debugFillProperties(properties);
-    properties.add(DiagnosticsProperty<LoomSession>("session", session));
+    properties
+      ..add(DiagnosticsProperty<LoomSession>("session", session))
+      ..add(StringProperty("room", room));
   }
 }

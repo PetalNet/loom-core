@@ -3,10 +3,13 @@
 import "dart:async";
 
 import "package:flutter_hooks/flutter_hooks.dart";
+import "package:flutter_web_plugins/url_strategy.dart";
+import "package:go_router/go_router.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:shared_preferences/shared_preferences.dart";
 
 import "account.dart";
+import "live.dart";
 import "onboarding.dart";
 import "providers.dart";
 import "push.dart";
@@ -17,6 +20,7 @@ import "verify_sheet.dart";
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  usePathUrlStrategy();
   // Notifications failing to set up must never keep the app from opening.
   try {
     await initPush();
@@ -25,7 +29,7 @@ Future<void> main(List<String> args) async {
   }
   // UnifiedPush starts the engine headless to deliver a push; no UI then.
   if (args.contains("--unifiedpush-bg")) return;
-  await precacheKnot();
+  unawaited(precacheKnot());
   final settings = await SharedPreferences.getInstance();
   runApp(
     ProviderScope(
@@ -35,15 +39,37 @@ Future<void> main(List<String> args) async {
   );
 }
 
-class LoomApp extends ConsumerWidget {
+class LoomApp extends HookConsumerWidget {
   const new({super.key});
   @override
   Widget build(BuildContext c, WidgetRef ref) {
-    final account = ref.watch(accountProvider);
-    final session = account.value;
-    final actions = ref.read(accountProvider.notifier);
-    return MaterialApp(
-      key: ObjectKey(session),
+    final router = useMemoized(
+      () => GoRouter(
+        routes: [
+          GoRoute(
+            path: "/",
+            builder: (_, _) => const _AccountHome(),
+            routes: [
+              GoRoute(
+                path: "room/:id",
+                pageBuilder: (_, state) => NoTransitionPage<void>(
+                  key: state.pageKey,
+                  child: _AccountHome(room: state.pathParameters["id"]),
+                ),
+              ),
+              GoRoute(
+                path: "settings",
+                builder: (_, _) => const _AccountHome(settings: true),
+              ),
+            ],
+          ),
+        ],
+        onException: (_, _, router) => router.go("/"),
+      ),
+    );
+    useEffect(() => router.dispose, [router]);
+    return MaterialApp.router(
+      routerConfig: router,
       debugShowCheckedModeBanner: false,
       title: "Loom",
       theme: theme(night: false),
@@ -51,31 +77,75 @@ class LoomApp extends ConsumerWidget {
       themeMode: ref.watch(preferencesProvider).night
           ? ThemeMode.dark
           : ThemeMode.light,
-      home: account.isLoading
-          ? const Splash()
-          : session == null
-          ? LoginPage(
-              live: true,
-              initialError: account.hasError
-                  ? "Could not restore this device session."
-                  : null,
-              onSession: actions.replace,
-              onPreview: actions.preview,
-            )
-          : _Started(session: session),
     );
+  }
+}
+
+class _AccountHome extends ConsumerWidget {
+  const new({this.room, this.settings = false});
+  final String? room;
+  final bool settings;
+  @override
+  Widget build(BuildContext c, WidgetRef ref) {
+    final account = ref.watch(accountProvider);
+    final session = account.value;
+    final actions = ref.read(accountProvider.notifier);
+    if (session is LiveSession && session.resolved == null) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => session.resumeAfterPaint(),
+      );
+    }
+    return account.isLoading
+        ? const Splash()
+        : session == null
+        ? LoginPage(
+            live: true,
+            initialError: account.hasError
+                ? "Couldn't open your saved session. Sign in to continue."
+                : null,
+            onSession: actions.replace,
+            onPreview: actions.preview,
+          )
+        : settings
+        ? SettingsPage(session: session)
+        : _Started(key: ObjectKey(session), session: session, room: room);
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(StringProperty("room", room))
+      ..add(DiagnosticsProperty<bool>("settings", settings));
   }
 }
 
 /// Keeps the splash up until the first sync answer, so the inbox never
 /// flashes empty while the Matrix client starts.
 class _Started extends HookConsumerWidget {
-  const new({required this.session});
+  const new({required this.session, this.room, super.key});
   final LoomSession session;
+  final String? room;
   @override
   Widget build(BuildContext c, WidgetRef ref) {
     final rooms = ref.watch(roomListProvider(session));
     final status = ref.watch(syncStatusProvider(session));
+    final missing =
+        room != null &&
+        status.value == "synced" &&
+        rooms.hasValue &&
+        !rooms.isLoading &&
+        !rooms.requireValue.any((r) => r.id == room);
+    useEffect(() {
+      if (missing) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (c.mounted && ModalRoute.of(c)?.isCurrent == true) {
+            unawaited(GoRouter.of(c).replace<void>("/"));
+          }
+        });
+      }
+      return null;
+    }, [missing, room]);
     final failed =
         status.hasError || (status.value?.startsWith("error") ?? false);
     // An empty list before the first sync is not "No chats yet"; once the
@@ -93,7 +163,7 @@ class _Started extends HookConsumerWidget {
               session: session,
               child: VerifyGate(
                 session: session,
-                child: Shell(session: session),
+                child: Shell(session: session, room: room),
               ),
             )
           : Splash(
@@ -109,6 +179,8 @@ class _Started extends HookConsumerWidget {
   @override
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
     super.debugFillProperties(properties);
-    properties.add(DiagnosticsProperty<LoomSession>("session", session));
+    properties
+      ..add(DiagnosticsProperty<LoomSession>("session", session))
+      ..add(StringProperty("room", room));
   }
 }

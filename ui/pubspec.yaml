@@ -15,7 +15,10 @@ dependencies:
   flutter_hooks: ^0.21.4
   flutter_local_notifications: ^23.0.4
   flutter_svg: ^2.5.1
+  flutter_web_plugins:
+    sdk: flutter
   geolocator: ^14.1.2
+  go_router: ^18.1.2
   hooks_riverpod: ^3.5.0
   image_picker: ^1.2.4
   intl: ^0.20.3
