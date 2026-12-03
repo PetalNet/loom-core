@@ -803,6 +803,7 @@ class _ConversationState extends ConsumerState<Conversation> {
         if (e.eventId != null && e.delivery != Delivery.system)
           (e.roomId, e.eventId): i,
     };
+    final lines = nearbyReplyLines(list);
     // Header per the mocks: 64 dp, 40 dp avatar with its badge, name, and a
     // status line ("Active on X · 2m", from their latest message here).
     final heard = list.where((e) => e.delivery == Delivery.received).lastOrNull;
@@ -1065,6 +1066,13 @@ class _ConversationState extends ConsumerState<Conversation> {
                                       ? 8
                                       : 2,
                                 ),
+                                child: ThreadLine(
+                                  into: lines[i].into,
+                                  onward: lines[i].onward,
+                                  hook: lines[i].hook,
+                                  x: 14,
+                                  reach: 18,
+                                  gap: prev == null ? 0 : firstInRun ? 8 : 2,
                                 child: AnimatedContainer(
                                   duration: const Duration(milliseconds: 300),
                                   decoration: BoxDecoration(
@@ -1268,6 +1276,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                                         ),
                                     ],
                                   ),
+                                ),
                                 ),
                               );
                             },

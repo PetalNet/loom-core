@@ -415,6 +415,170 @@ class _ReplyDrag extends HorizontalDragGestureRecognizer {
   }
 }
 
+typedef ReplyLine = ({bool into, bool onward, bool hook});
+
+/// One gutter lane, in timeline order. Extend a drawn thread at any of
+/// its hooked bubbles, never at a row it only passes behind. When two
+/// unrelated spans compete for the lane, keep the first completed span;
+/// the other reply can still navigate via its quote.
+List<ReplyLine> nearbyReplyLines(List<Event> events) {
+  final lines = List.filled(events.length, (
+    into: false,
+    onward: false,
+    hook: false,
+  ));
+  var start = 0;
+  var end = -1;
+  for (var b = 0; b < events.length; b++) {
+    final event = events[b];
+    final original = event.reply?.eventId;
+    if (original == null || event.delivery == Delivery.system) continue;
+    for (var a = b - 1; a >= 0 && b - a <= 6; a--) {
+      if (events[a].delivery == Delivery.system) break;
+      if (events[a].eventId != original || events[a].roomId != event.roomId) {
+        continue;
+      }
+      if (a <= end && (a < start || !lines[a].hook)) break;
+      if (a > end) start = a;
+      end = b;
+      for (var k = a; k <= b; k++) {
+        final old = lines[k];
+        lines[k] = (
+          into: old.into || k > a,
+          onward: old.onward || k < b,
+          hook: old.hook || k == a || k == b,
+        );
+      }
+      break;
+    }
+  }
+  return lines;
+}
+
+/// The Chats thread line (locked 00:39): a 2.75 dp gutter stroke in the
+/// outline-variant colour joining a quoted reply to its original. [into]
+/// means the line enters from the item above, [onward] that it leaves
+/// below. Where it starts it curves in from the bubble; where it ends it
+/// hooks toward it. [x] is the stroke's position from the start edge,
+/// [reach] how far the curve reaches toward the bubble, and [gap] the
+/// spacing above this item that the line has to bridge.
+class ThreadLine extends StatelessWidget {
+  const new({
+    required this.into,
+    required this.onward,
+    required this.hook,
+    required this.x,
+    required this.reach,
+    required this.gap,
+    required this.child,
+    super.key,
+  });
+  final bool into;
+  final bool onward;
+  final bool hook;
+  final double x;
+  final double reach;
+  final double gap;
+  final Widget child;
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(DiagnosticsProperty<bool>("into", into))
+      ..add(DiagnosticsProperty<bool>("onward", onward))
+      ..add(DiagnosticsProperty<bool>("hook", hook))
+      ..add(DoubleProperty("x", x))
+      ..add(DoubleProperty("reach", reach))
+      ..add(DoubleProperty("gap", gap));
+  }
+
+  @override
+  Widget build(BuildContext c) => CustomPaint(
+    painter: !into && !onward
+        ? null
+        : _ThreadPainter(
+            into: into,
+            onward: onward,
+            hook: hook,
+            x: x,
+            reach: reach,
+            gap: gap,
+            color: Theme.of(c).colorScheme.outlineVariant,
+            rtl: Directionality.of(c) == TextDirection.rtl,
+          ),
+    child: child,
+  );
+}
+
+class _ThreadPainter extends CustomPainter {
+  const new({
+    required this.into,
+    required this.onward,
+    required this.hook,
+    required this.x,
+    required this.reach,
+    required this.gap,
+    required this.color,
+    required this.rtl,
+  });
+  final bool into;
+  final bool onward;
+  final bool hook;
+  final bool rtl;
+  final double x;
+  final double reach;
+  final double gap;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final px = rtl ? size.width - x : x;
+    final dir = rtl ? -1.0 : 1.0;
+    final mid = size.height / 2;
+    final r = math.min<double>(12, mid);
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 2.75
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke;
+    final path = Path();
+    if (into) {
+      path.moveTo(px, -gap);
+    } else {
+      // Starts at the original: curve in from beside its bubble.
+      path
+        ..moveTo(px + dir * reach, mid)
+        ..quadraticBezierTo(px, mid, px, mid + r);
+    }
+    if (onward) {
+      path.lineTo(px, size.height);
+      if (into && hook) {
+        path
+          ..moveTo(px, mid - r)
+          ..quadraticBezierTo(px, mid, px + dir * reach, mid);
+      }
+    } else {
+      // Ends at the reply: hook toward its bubble.
+      path
+        ..lineTo(px, mid - r)
+        ..quadraticBezierTo(px, mid, px + dir * reach, mid);
+    }
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(_ThreadPainter o) =>
+      o.into != into ||
+      o.onward != onward ||
+      o.hook != hook ||
+      o.x != x ||
+      o.reach != reach ||
+      o.gap != gap ||
+      o.color != color ||
+      o.rtl != rtl;
+}
+
 /// The line under your message, per msgstates2: "Sending…" with a clock while
 /// in flight; "Tap to retry" in the error colour when it failed; in a DM
 /// "Read 9:42" under your latest read message; in a group each reader's face
