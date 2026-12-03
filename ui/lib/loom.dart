@@ -48,9 +48,9 @@ abstract interface class LoomSession {
   /// chat back to the inbox, as in Beeper.
   Future<void> setArchived({required String roomId, required bool on});
 
-  /// Display names of the people typing in the room right now, never this
-  /// account; a new list on every change.
-  Stream<List<String>> typing({required String roomId});
+  /// The people typing in the room right now, never this account; a new
+  /// list on every change.
+  Stream<List<Typer>> typing({required String roomId});
   Future<void> setMuted({required String roomId, required bool on});
   Future<void> markUnread({required String roomId});
   Future<void> reply({
@@ -168,6 +168,12 @@ typedef Event = ({
 
   /// A shared location: its RFC 5870 `geo:` URI.
   String? geo,
+
+  /// Who sent it (a Matrix user ID), their display name and avatar (a media
+  /// source for `mediaBytes`); groups show the name and avatar.
+  String? sender,
+  String? senderName,
+  String? senderAvatar,
 });
 typedef ThreadRow = ({
   Contact contact,
@@ -292,6 +298,9 @@ class PeopleBook {
           rejected: null,
           myReactions: const <String, String>{},
           geo: null,
+          sender: null,
+          senderName: null,
+          senderAvatar: null,
         ),
       ));
     }
@@ -363,6 +372,9 @@ List<Event> roomEvents(String me, String roomId, List<TimelineEntry> entries) =>
                 : null,
             myReactions: e.reactionStates,
             geo: e.geoUri,
+            sender: e.sender,
+            senderName: e.senderName,
+            senderAvatar: e.senderAvatar,
           ),
         )
         .toList();

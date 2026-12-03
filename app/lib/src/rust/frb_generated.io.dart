@@ -61,11 +61,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RustStreamSink<String> dco_decode_StreamSink_String_Sse(dynamic raw);
 
   @protected
-  RustStreamSink<List<String>> dco_decode_StreamSink_list_String_Sse(
-    dynamic raw,
-  );
-
-  @protected
   RustStreamSink<List<RoomSummary>> dco_decode_StreamSink_list_room_summary_Sse(
     dynamic raw,
   );
@@ -73,6 +68,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   RustStreamSink<List<TimelineEntry>>
   dco_decode_StreamSink_list_timeline_entry_Sse(dynamic raw);
+
+  @protected
+  RustStreamSink<List<Typer>> dco_decode_StreamSink_list_typer_Sse(dynamic raw);
 
   @protected
   String dco_decode_String(dynamic raw);
@@ -146,6 +144,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<TimelineEntry> dco_decode_list_timeline_entry(dynamic raw);
 
   @protected
+  List<Typer> dco_decode_list_typer(dynamic raw);
+
+  @protected
   MediaInfo dco_decode_media_info(dynamic raw);
 
   @protected
@@ -201,6 +202,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TimelineEntry dco_decode_timeline_entry(dynamic raw);
+
+  @protected
+  Typer dco_decode_typer(dynamic raw);
 
   @protected
   int dco_decode_u_16(dynamic raw);
@@ -268,11 +272,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  RustStreamSink<List<String>> sse_decode_StreamSink_list_String_Sse(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   RustStreamSink<List<RoomSummary>> sse_decode_StreamSink_list_room_summary_Sse(
     SseDeserializer deserializer,
   );
@@ -280,6 +279,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   RustStreamSink<List<TimelineEntry>>
   sse_decode_StreamSink_list_timeline_entry_Sse(SseDeserializer deserializer);
+
+  @protected
+  RustStreamSink<List<Typer>> sse_decode_StreamSink_list_typer_Sse(
+    SseDeserializer deserializer,
+  );
 
   @protected
   String sse_decode_String(SseDeserializer deserializer);
@@ -363,6 +367,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<Typer> sse_decode_list_typer(SseDeserializer deserializer);
+
+  @protected
   MediaInfo sse_decode_media_info(SseDeserializer deserializer);
 
   @protected
@@ -430,6 +437,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TimelineEntry sse_decode_timeline_entry(SseDeserializer deserializer);
+
+  @protected
+  Typer sse_decode_typer(SseDeserializer deserializer);
 
   @protected
   int sse_decode_u_16(SseDeserializer deserializer);
@@ -511,12 +521,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_StreamSink_list_String_Sse(
-    RustStreamSink<List<String>> self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_StreamSink_list_room_summary_Sse(
     RustStreamSink<List<RoomSummary>> self,
     SseSerializer serializer,
@@ -525,6 +529,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_StreamSink_list_timeline_entry_Sse(
     RustStreamSink<List<TimelineEntry>> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_StreamSink_list_typer_Sse(
+    RustStreamSink<List<Typer>> self,
     SseSerializer serializer,
   );
 
@@ -635,6 +645,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_typer(List<Typer> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_media_info(MediaInfo self, SseSerializer serializer);
 
   @protected
@@ -715,6 +728,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_timeline_entry(TimelineEntry self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_typer(Typer self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_16(int self, SseSerializer serializer);

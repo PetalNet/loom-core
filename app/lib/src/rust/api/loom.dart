@@ -131,7 +131,7 @@ abstract class LoomSession implements RustOpaqueInterface {
 
   /// Names of the people typing in the room, now and on every change. The
   /// SDK handler goes away once Dart cancels the stream.
-  Stream<List<String>> typing({required String roomId});
+  Stream<List<Typer>> typing({required String roomId});
 
   String userId();
 
@@ -439,6 +439,9 @@ class TimelineEntry {
   final String id;
   final String sender;
   final String? senderName;
+
+  /// The sender's avatar, a media source for `LoomSession.mediaBytes`.
+  final String? senderAvatar;
   final String body;
   final BigInt ts;
   final bool isOwn;
@@ -475,6 +478,7 @@ class TimelineEntry {
     required this.id,
     required this.sender,
     this.senderName,
+    this.senderAvatar,
     required this.body,
     required this.ts,
     required this.isOwn,
@@ -504,6 +508,7 @@ class TimelineEntry {
       id.hashCode ^
       sender.hashCode ^
       senderName.hashCode ^
+      senderAvatar.hashCode ^
       body.hashCode ^
       ts.hashCode ^
       isOwn.hashCode ^
@@ -535,6 +540,7 @@ class TimelineEntry {
           id == other.id &&
           sender == other.sender &&
           senderName == other.senderName &&
+          senderAvatar == other.senderAvatar &&
           body == other.body &&
           ts == other.ts &&
           isOwn == other.isOwn &&
@@ -557,6 +563,27 @@ class TimelineEntry {
           reply == other.reply &&
           threadRoot == other.threadRoot &&
           geoUri == other.geoUri;
+}
+
+/// Someone typing; `avatar` is a media source for `LoomSession.mediaBytes`.
+class Typer {
+  final String userId;
+  final String name;
+  final String? avatar;
+
+  const Typer({required this.userId, required this.name, this.avatar});
+
+  @override
+  int get hashCode => userId.hashCode ^ name.hashCode ^ avatar.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Typer &&
+          runtimeType == other.runtimeType &&
+          userId == other.userId &&
+          name == other.name &&
+          avatar == other.avatar;
 }
 
 enum VerificationAction {

@@ -35,6 +35,13 @@ pub struct RoomSummary {
     pub archived: bool,
 }
 
+/// Someone typing; `avatar` is a media source for `LoomSession.mediaBytes`.
+pub struct Typer {
+    pub user_id: String,
+    pub name: String,
+    pub avatar: Option<String>,
+}
+
 /// `source` is opaque JSON: hand it back to `LoomSession.mediaBytes`.
 pub struct MediaInfo {
     pub source: String,
@@ -76,6 +83,8 @@ pub struct TimelineEntry {
     pub id: String,
     pub sender: String,
     pub sender_name: Option<String>,
+    /// The sender's avatar, a media source for `LoomSession.mediaBytes`.
+    pub sender_avatar: Option<String>,
     pub body: String,
     pub ts: u64,
     pub is_own: bool,
@@ -282,6 +291,7 @@ impl LoomSession {
                             id: i.id,
                             sender: i.sender,
                             sender_name: i.sender_name,
+                            sender_avatar: i.sender_avatar,
                             body: i.body,
                             ts: i.ts,
                             is_own: i.is_own,
@@ -403,9 +413,21 @@ impl LoomSession {
 
     /// Names of the people typing in the room, now and on every change. The
     /// SDK handler goes away once Dart cancels the stream.
-    pub async fn typing(&self, room_id: String, sink: StreamSink<Vec<String>>) -> Result<()> {
+    pub async fn typing(&self, room_id: String, sink: StreamSink<Vec<Typer>>) -> Result<()> {
         let c = self.inner.clone();
-        on_rt(async move { c.subscribe_typing(&room_id, move |names| sink.add(names).is_ok()).await }).await
+        on_rt(async move {
+            c.subscribe_typing(&room_id, move |typers| {
+                sink.add(
+                    typers
+                        .into_iter()
+                        .map(|t| Typer { user_id: t.user_id, name: t.name, avatar: t.avatar })
+                        .collect(),
+                )
+                .is_ok()
+            })
+            .await
+        })
+        .await
     }
 
     pub async fn set_low_priority(&self, room_id: String, on: bool) -> Result<()> {

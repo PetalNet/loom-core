@@ -177,6 +177,8 @@ pub struct TimelineEntry {
     pub id: String,
     pub sender: String,
     pub sender_name: Option<String>,
+    /// The sender's avatar as `MediaSource` JSON for `media_bytes`.
+    pub sender_avatar: Option<String>,
     pub body: String,
     pub ts: u64,
     pub is_own: bool,
@@ -690,13 +692,13 @@ impl LoomClient {
         Ok(())
     }
 
-    /// Calls `on_typing` with the names of the people typing in the room
+    /// Calls `on_typing` with the people typing in the room
     /// (never this account), now and on every change, until it returns
     /// false, which drops the SDK's typing handler.
     pub async fn subscribe_typing(
         &self,
         room_id: &str,
-        on_typing: impl Fn(Vec<String>) -> bool + SendOutsideWasm + SyncOutsideWasm + 'static,
+        on_typing: impl Fn(Vec<Typer>) -> bool + SendOutsideWasm + SyncOutsideWasm + 'static,
     ) -> Result<()> {
         let room = self.room(room_id)?;
         let (guard, mut rx) = room.subscribe_to_typing_notifications();
@@ -711,12 +713,16 @@ impl LoomClient {
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
                     Err(_) => break,
                 };
-                let mut names = Vec::new();
+                let mut typers = Vec::new();
                 for id in ids {
                     let member = room.get_member_no_sync(&id).await.ok().flatten();
-                    names.push(member.map_or_else(|| id.localpart().to_owned(), |m| m.name().to_owned()));
+                    typers.push(Typer {
+                        user_id: id.to_string(),
+                        name: member.as_ref().map_or_else(|| id.localpart().to_owned(), |m| m.name().to_owned()),
+                        avatar: member.and_then(|m| m.avatar_url().and_then(avatar_source)),
+                    });
                 }
-                if !on_typing(names) {
+                if !on_typing(typers) {
                     break;
                 }
             }
@@ -809,6 +815,19 @@ impl LoomClient {
             t.abort();
         }
     }
+}
+
+/// A plain (unencrypted) avatar as the `MediaSource` JSON `media_bytes` takes.
+fn avatar_source(url: &matrix_sdk::ruma::MxcUri) -> Option<String> {
+    serde_json::to_string(&matrix_sdk::ruma::events::room::MediaSource::Plain(url.to_owned())).ok()
+}
+
+/// Someone typing in a room: their user ID, display name and avatar.
+#[derive(Clone, Debug)]
+pub struct Typer {
+    pub user_id: String,
+    pub name: String,
+    pub avatar: Option<String>,
 }
 
 fn profile_name(p: &TimelineDetails<Profile>) -> Option<String> {
@@ -1036,6 +1055,10 @@ fn entry(item: &Arc<TimelineItem>, me: Option<&matrix_sdk::ruma::UserId>, bridge
         id: item.unique_id().0.clone(),
         sender: ev.sender().to_string(),
         sender_name: profile_name(ev.sender_profile()),
+        sender_avatar: match ev.sender_profile() {
+            TimelineDetails::Ready(p) => p.avatar_url.as_ref().and_then(|u| avatar_source(u)),
+            _ => None,
+        },
         body,
         ts: ev.timestamp().0.into(),
         is_own: ev.is_own(),

@@ -181,7 +181,7 @@ Stream<String> syncStatus(Ref ref, LoomSession session) {
 /// Who is typing in one room (never this account). Disposing it when the
 /// chat closes cancels the core's stream, which drops the SDK handler.
 @Riverpod(retry: noRetry)
-Stream<List<String>> typing(Ref ref, LoomSession session, String roomId) {
+Stream<List<Typer>> typing(Ref ref, LoomSession session, String roomId) {
   _retainSession(ref, session);
   return session.typing(roomId: roomId);
 }
@@ -349,6 +349,9 @@ Map<String, Object?> _event(Event e) => {
   "ts": e.time.millisecondsSinceEpoch,
   "d": e.delivery.name,
   "r": e.reactions,
+  "s": e.sender,
+  "sn": e.senderName,
+  "sa": e.senderAvatar,
 };
 
 Event _eventFrom(Map<String, Object?> m) => (
@@ -365,6 +368,9 @@ Event _eventFrom(Map<String, Object?> m) => (
   rejected: null,
   myReactions: const <String, String>{},
   geo: null,
+  sender: m["s"] as String?,
+  senderName: m["sn"] as String?,
+  senderAvatar: m["sa"] as String?,
 );
 
 @riverpod

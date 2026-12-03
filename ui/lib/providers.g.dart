@@ -229,7 +229,7 @@ final class AccountProvider
   Account create() => Account();
 }
 
-String _$accountHash() => r'5319ae5aaecc628244e77e3c304c3db97215201c';
+String _$accountHash() => r'59e14712081b7b0b1c8da69a71dfda9458e9e5e2';
 
 abstract class _$Account extends $AsyncNotifier<LoomSession?> {
   FutureOr<LoomSession?> build();
@@ -439,11 +439,11 @@ final typingProvider = TypingFamily._();
 final class TypingProvider
     extends
         $FunctionalProvider<
-          AsyncValue<List<String>>,
-          List<String>,
-          Stream<List<String>>
+          AsyncValue<List<Typer>>,
+          List<Typer>,
+          Stream<List<Typer>>
         >
-    with $FutureModifier<List<String>>, $StreamProvider<List<String>> {
+    with $FutureModifier<List<Typer>>, $StreamProvider<List<Typer>> {
   /// Who is typing in one room (never this account). Disposing it when the
   /// chat closes cancels the core's stream, which drops the SDK handler.
   TypingProvider._({
@@ -469,12 +469,12 @@ final class TypingProvider
 
   @$internal
   @override
-  $StreamProviderElement<List<String>> $createElement(
+  $StreamProviderElement<List<Typer>> $createElement(
     $ProviderPointer pointer,
   ) => $StreamProviderElement(pointer);
 
   @override
-  Stream<List<String>> create(Ref ref) {
+  Stream<List<Typer>> create(Ref ref) {
     final argument = this.argument as (LoomSession, String);
     return typing(ref, argument.$1, argument.$2);
   }
@@ -490,14 +490,13 @@ final class TypingProvider
   }
 }
 
-String _$typingHash() => r'bec3894ccf83925aa64dd3ea977eb75078983427';
+String _$typingHash() => r'45cc1b8b4ea3cfde1b2b898a01f494f0f458436c';
 
 /// Who is typing in one room (never this account). Disposing it when the
 /// chat closes cancels the core's stream, which drops the SDK handler.
 
 final class TypingFamily extends $Family
-    with
-        $FunctionalFamilyOverride<Stream<List<String>>, (LoomSession, String)> {
+    with $FunctionalFamilyOverride<Stream<List<Typer>>, (LoomSession, String)> {
   TypingFamily._()
     : super(
         retry: noRetry,

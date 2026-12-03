@@ -8,5 +8,6 @@ export "package:loom_spike/src/rust/api/loom.dart"
         ReplyQuote,
         RoomSummary,
         TimelineEntry,
+        Typer,
         VerificationAction,
         VerificationSnapshot;

@@ -67,6 +67,9 @@ class MockLoom implements LoomSession, EventAnnotations {
           rejected: null,
           myReactions: const <String, String>{},
           geo: null,
+          sender: null,
+          senderName: null,
+          senderAvatar: null,
         ),
       ];
     }
@@ -324,6 +327,9 @@ class MockLoom implements LoomSession, EventAnnotations {
           rejected: null,
           myReactions: const <String, String>{},
           geo: null,
+          sender: null,
+          senderName: null,
+          senderAvatar: null,
         ),
     ]);
     final prior = [
@@ -354,9 +360,59 @@ class MockLoom implements LoomSession, EventAnnotations {
           rejected: null,
           myReactions: const <String, String>{},
           geo: null,
+          sender: null,
+          senderName: null,
+          senderAvatar: null,
         ),
       ),
     );
+    // A group run, so the preview shows names and faces (stock2, 5-7).
+    final walk = _people.firstWhere((p) => p.id == "weekenders").routes.first;
+    _events["weekenders"]!.insertAll(0, [
+      for (final (n, (who, name, face, mins, body)) in [
+        ("theo", "Theo Ellis", "grass", 462, "Anyone up for the river path?"),
+        ("theo", "Theo Ellis", "grass", 463, "It should be dry by Saturday."),
+        (null, null, null, 466, "I’m in."),
+        ("remy", "Remy Diaz", null, 470, "Same. I’ll bring the thermos."),
+      ].indexed)
+        (
+          id: "walk-$n",
+          roomId: walk.roomId,
+          time: day.add(Duration(minutes: mins)),
+          body: body,
+          delivery: who == null ? Delivery.read : Delivery.received,
+          readAt: null,
+          reactions: const <String, int>{},
+          media: null,
+          reply: null,
+          readers: const <ReadReceipt>[],
+          rejected: null,
+          myReactions: const <String, String>{},
+          geo: null,
+          sender: who == null ? null : "@$who:example.org",
+          senderName: name,
+          senderAvatar: face,
+        ),
+    ]);
+    final last = _events["weekenders"]!.removeLast();
+    _events["weekenders"]!.add((
+      id: last.id,
+      roomId: last.roomId,
+      time: last.time,
+      body: "Meet at the west gate at ten?",
+      delivery: last.delivery,
+      readAt: null,
+      reactions: const <String, int>{},
+      media: null,
+      reply: null,
+      readers: const <ReadReceipt>[],
+      rejected: null,
+      myReactions: const <String, String>{},
+      geo: null,
+      sender: "@theo:example.org",
+      senderName: "Theo Ellis",
+      senderAvatar: "grass",
+    ));
     // A received location, so the preview shows the incoming card too.
     _events["ines"]!.insert(7, (
       id: "ines-geo",
@@ -372,6 +428,9 @@ class MockLoom implements LoomSession, EventAnnotations {
       rejected: null,
       myReactions: const <String, String>{},
       geo: "geo:38.6488,-90.3108;u=20",
+      sender: null,
+      senderName: null,
+      senderAvatar: null,
     ));
   }
 
@@ -486,13 +545,25 @@ class MockLoom implements LoomSession, EventAnnotations {
     _updates.add(null);
   }
 
-  /// The preview's typing demo: Inés is typing on Google Chat.
+  /// The preview's typing demo: Inés in her DM, Theo in Weekend walks.
   @override
-  Stream<List<String>> typing({required String roomId}) => Stream.value(
-    typingDemo && _person(roomId) == "ines" && _isFirstRoute(roomId)
-        ? const ["Inés"]
-        : const <String>[],
+  Stream<List<Typer>> typing({required String roomId}) => Stream.value(
+    !typingDemo || !_isFirstRoute(roomId)
+        ? const <Typer>[]
+        : switch (_person(roomId)) {
+            "ines" => const [Typer(userId: "@ines:example.org", name: "Inés")],
+            "weekenders" => const [
+              Typer(
+                userId: "@theo:example.org",
+                name: "Theo Ellis",
+                avatar: "grass",
+              ),
+            ],
+            _ => const <Typer>[],
+          },
   );
+
+  bool _own(Event e) => e.delivery != Delivery.received;
 
   bool _isFirstRoute(String roomId) =>
       _people.any((p) => p.routes.first.roomId == roomId);
@@ -535,13 +606,16 @@ class MockLoom implements LoomSession, EventAnnotations {
                 : e.delivery == Delivery.received
                 ? r.handle
                 : userId(),
-            lastMessage: e?.body,
+            // Group previews lead with the sender, as the seeds do.
+            lastMessage: e?.senderName != null && !_own(e!)
+                ? "${e.senderName!.split(" ").first}: ${e.body}"
+                : e?.body,
             lastTs: e == null
                 ? null
                 : BigInt.from(e.time.millisecondsSinceEpoch),
             network: "matrix",
             dmIdentifiers: const [],
-            isDirect: true,
+            isDirect: p.kind == Kind.chats,
             markedUnread: false,
             invite: false,
             isSpace: false,
@@ -581,9 +655,11 @@ class MockLoom implements LoomSession, EventAnnotations {
                 ),
             ],
             id: e.id,
-            sender: e.delivery == Delivery.received
-                ? '@${e.id.split('-').first}:example.org'
-                : userId(),
+            sender: e.delivery != Delivery.received
+                ? userId()
+                : e.sender ?? '@${e.id.split('-').first}:example.org',
+            senderName: e.senderName,
+            senderAvatar: e.senderAvatar,
             body: e.body,
             ts: BigInt.from(e.time.millisecondsSinceEpoch),
             isOwn: e.delivery != Delivery.received,
@@ -692,6 +768,9 @@ class MockLoom implements LoomSession, EventAnnotations {
         rejected: e.rejected,
         myReactions: e.myReactions,
         geo: e.geo,
+        sender: e.sender,
+        senderName: e.senderName,
+        senderAvatar: e.senderAvatar,
       );
     }
     _updates.add(null);
@@ -734,6 +813,9 @@ class MockLoom implements LoomSession, EventAnnotations {
       rejected: null,
       myReactions: const <String, String>{},
       geo: geo,
+      sender: null,
+      senderName: null,
+      senderAvatar: null,
     ));
     _updates.add(null);
   }

@@ -209,7 +209,7 @@ abstract class RustLibApi extends BaseApi {
     required TimelineAction action,
   });
 
-  Stream<List<String>> crateApiLoomLoomSessionTyping({
+  Stream<List<Typer>> crateApiLoomLoomSessionTyping({
     required LoomSession that,
     required String roomId,
   });
@@ -1173,11 +1173,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Stream<List<String>> crateApiLoomLoomSessionTyping({
+  Stream<List<Typer>> crateApiLoomLoomSessionTyping({
     required LoomSession that,
     required String roomId,
   }) {
-    final sink = RustStreamSink<List<String>>();
+    final sink = RustStreamSink<List<Typer>>();
     unawaited(
       handler.executeNormal(
         NormalTask(
@@ -1188,7 +1188,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
               serializer,
             );
             sse_encode_String(roomId, serializer);
-            sse_encode_StreamSink_list_String_Sse(sink, serializer);
+            sse_encode_StreamSink_list_typer_Sse(sink, serializer);
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
@@ -1555,14 +1555,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  RustStreamSink<List<String>> dco_decode_StreamSink_list_String_Sse(
-    dynamic raw,
-  ) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    throw UnimplementedError();
-  }
-
-  @protected
   RustStreamSink<List<RoomSummary>> dco_decode_StreamSink_list_room_summary_Sse(
     dynamic raw,
   ) {
@@ -1573,6 +1565,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   RustStreamSink<List<TimelineEntry>>
   dco_decode_StreamSink_list_timeline_entry_Sse(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    throw UnimplementedError();
+  }
+
+  @protected
+  RustStreamSink<List<Typer>> dco_decode_StreamSink_list_typer_Sse(
+    dynamic raw,
+  ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     throw UnimplementedError();
   }
@@ -1732,6 +1732,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   List<TimelineEntry> dco_decode_list_timeline_entry(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_timeline_entry).toList();
+  }
+
+  @protected
+  List<Typer> dco_decode_list_typer(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_typer).toList();
   }
 
   @protected
@@ -1945,34 +1951,48 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TimelineEntry dco_decode_timeline_entry(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 25)
-      throw Exception('unexpected arr length: expect 25 but see ${arr.length}');
+    if (arr.length != 26)
+      throw Exception('unexpected arr length: expect 26 but see ${arr.length}');
     return TimelineEntry(
       id: dco_decode_String(arr[0]),
       sender: dco_decode_String(arr[1]),
       senderName: dco_decode_opt_String(arr[2]),
-      body: dco_decode_String(arr[3]),
-      ts: dco_decode_u_64(arr[4]),
-      isOwn: dco_decode_bool(arr[5]),
-      kind: dco_decode_String(arr[6]),
-      sendState: dco_decode_opt_String(arr[7]),
-      eventId: dco_decode_opt_String(arr[8]),
-      replyTo: dco_decode_opt_String(arr[9]),
-      edited: dco_decode_bool(arr[10]),
-      reactions: dco_decode_Map_String_u_32_None(arr[11]),
-      myReactions: dco_decode_list_String(arr[12]),
-      reactionStates: dco_decode_Map_String_String_None(arr[13]),
-      reactionBridge: dco_decode_Map_String_bridge_status_None(arr[14]),
-      delivery: dco_decode_opt_String(arr[15]),
-      bridgeStatus: dco_decode_opt_box_autoadd_bridge_status(arr[16]),
-      editStatus: dco_decode_opt_box_autoadd_bridge_status(arr[17]),
-      redactionStatus: dco_decode_opt_box_autoadd_bridge_status(arr[18]),
-      readBy: dco_decode_list_String(arr[19]),
-      readReceipts: dco_decode_list_read_receipt(arr[20]),
-      media: dco_decode_opt_box_autoadd_media_info(arr[21]),
-      reply: dco_decode_opt_box_autoadd_reply_quote(arr[22]),
-      threadRoot: dco_decode_opt_String(arr[23]),
-      geoUri: dco_decode_opt_String(arr[24]),
+      senderAvatar: dco_decode_opt_String(arr[3]),
+      body: dco_decode_String(arr[4]),
+      ts: dco_decode_u_64(arr[5]),
+      isOwn: dco_decode_bool(arr[6]),
+      kind: dco_decode_String(arr[7]),
+      sendState: dco_decode_opt_String(arr[8]),
+      eventId: dco_decode_opt_String(arr[9]),
+      replyTo: dco_decode_opt_String(arr[10]),
+      edited: dco_decode_bool(arr[11]),
+      reactions: dco_decode_Map_String_u_32_None(arr[12]),
+      myReactions: dco_decode_list_String(arr[13]),
+      reactionStates: dco_decode_Map_String_String_None(arr[14]),
+      reactionBridge: dco_decode_Map_String_bridge_status_None(arr[15]),
+      delivery: dco_decode_opt_String(arr[16]),
+      bridgeStatus: dco_decode_opt_box_autoadd_bridge_status(arr[17]),
+      editStatus: dco_decode_opt_box_autoadd_bridge_status(arr[18]),
+      redactionStatus: dco_decode_opt_box_autoadd_bridge_status(arr[19]),
+      readBy: dco_decode_list_String(arr[20]),
+      readReceipts: dco_decode_list_read_receipt(arr[21]),
+      media: dco_decode_opt_box_autoadd_media_info(arr[22]),
+      reply: dco_decode_opt_box_autoadd_reply_quote(arr[23]),
+      threadRoot: dco_decode_opt_String(arr[24]),
+      geoUri: dco_decode_opt_String(arr[25]),
+    );
+  }
+
+  @protected
+  Typer dco_decode_typer(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return Typer(
+      userId: dco_decode_String(arr[0]),
+      name: dco_decode_String(arr[1]),
+      avatar: dco_decode_opt_String(arr[2]),
     );
   }
 
@@ -2109,14 +2129,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  RustStreamSink<List<String>> sse_decode_StreamSink_list_String_Sse(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    throw UnimplementedError('Unreachable ()');
-  }
-
-  @protected
   RustStreamSink<List<RoomSummary>> sse_decode_StreamSink_list_room_summary_Sse(
     SseDeserializer deserializer,
   ) {
@@ -2127,6 +2139,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   RustStreamSink<List<TimelineEntry>>
   sse_decode_StreamSink_list_timeline_entry_Sse(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    throw UnimplementedError('Unreachable ()');
+  }
+
+  @protected
+  RustStreamSink<List<Typer>> sse_decode_StreamSink_list_typer_Sse(
+    SseDeserializer deserializer,
+  ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     throw UnimplementedError('Unreachable ()');
   }
@@ -2340,6 +2360,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <TimelineEntry>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_timeline_entry(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<Typer> sse_decode_list_typer(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <Typer>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_typer(deserializer));
     }
     return ans_;
   }
@@ -2631,6 +2663,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_id = sse_decode_String(deserializer);
     var var_sender = sse_decode_String(deserializer);
     var var_senderName = sse_decode_opt_String(deserializer);
+    var var_senderAvatar = sse_decode_opt_String(deserializer);
     var var_body = sse_decode_String(deserializer);
     var var_ts = sse_decode_u_64(deserializer);
     var var_isOwn = sse_decode_bool(deserializer);
@@ -2663,6 +2696,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       id: var_id,
       sender: var_sender,
       senderName: var_senderName,
+      senderAvatar: var_senderAvatar,
       body: var_body,
       ts: var_ts,
       isOwn: var_isOwn,
@@ -2686,6 +2720,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       threadRoot: var_threadRoot,
       geoUri: var_geoUri,
     );
+  }
+
+  @protected
+  Typer sse_decode_typer(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_userId = sse_decode_String(deserializer);
+    var var_name = sse_decode_String(deserializer);
+    var var_avatar = sse_decode_opt_String(deserializer);
+    return Typer(userId: var_userId, name: var_name, avatar: var_avatar);
   }
 
   @protected
@@ -2844,23 +2887,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_StreamSink_list_String_Sse(
-    RustStreamSink<List<String>> self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_String(
-      self.setupAndSerialize(
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_list_String,
-          decodeErrorData: sse_decode_AnyhowException,
-        ),
-      ),
-      serializer,
-    );
-  }
-
-  @protected
   void sse_encode_StreamSink_list_room_summary_Sse(
     RustStreamSink<List<RoomSummary>> self,
     SseSerializer serializer,
@@ -2887,6 +2913,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       self.setupAndSerialize(
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_timeline_entry,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+      ),
+      serializer,
+    );
+  }
+
+  @protected
+  void sse_encode_StreamSink_list_typer_Sse(
+    RustStreamSink<List<Typer>> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(
+      self.setupAndSerialize(
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_typer,
           decodeErrorData: sse_decode_AnyhowException,
         ),
       ),
@@ -3101,6 +3144,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_timeline_entry(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_typer(List<Typer> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_typer(item, serializer);
     }
   }
 
@@ -3350,6 +3402,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.id, serializer);
     sse_encode_String(self.sender, serializer);
     sse_encode_opt_String(self.senderName, serializer);
+    sse_encode_opt_String(self.senderAvatar, serializer);
     sse_encode_String(self.body, serializer);
     sse_encode_u_64(self.ts, serializer);
     sse_encode_bool(self.isOwn, serializer);
@@ -3372,6 +3425,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_reply_quote(self.reply, serializer);
     sse_encode_opt_String(self.threadRoot, serializer);
     sse_encode_opt_String(self.geoUri, serializer);
+  }
+
+  @protected
+  void sse_encode_typer(Typer self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.userId, serializer);
+    sse_encode_String(self.name, serializer);
+    sse_encode_opt_String(self.avatar, serializer);
   }
 
   @protected
@@ -3616,7 +3677,7 @@ class LoomSessionImpl extends RustOpaque implements LoomSession {
 
   /// Names of the people typing in the room, now and on every change. The
   /// SDK handler goes away once Dart cancels the stream.
-  Stream<List<String>> typing({required String roomId}) => RustLib.instance.api
+  Stream<List<Typer>> typing({required String roomId}) => RustLib.instance.api
       .crateApiLoomLoomSessionTyping(that: this, roomId: roomId);
 
   String userId() =>
