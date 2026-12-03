@@ -110,9 +110,9 @@ class Inbox extends HookConsumerWidget {
               (r.contact.name.toLowerCase().contains(
                     query.value.toLowerCase(),
                   ) ||
-                  _flat(r.latest.body).toLowerCase().contains(
-                    query.value.toLowerCase(),
-                  )),
+                  _flat(previewOf(r.latest.body))
+                      .toLowerCase()
+                      .contains(query.value.toLowerCase())),
         )
         .toList();
     // Search ranks name matches above message matches (review 12-03); the
