@@ -143,7 +143,7 @@ class ReplyQuoteView extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
         ),
         Text(
-          quote.body ?? "…",
+          plain(quote.body ?? "…"),
           style: type(13, FontWeight.w400, color.withValues(alpha: .8)),
           maxLines: 2,
           overflow: TextOverflow.ellipsis,

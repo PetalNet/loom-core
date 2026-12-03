@@ -432,6 +432,12 @@ void ageTests() {
           .equals(("Dec 25, 2025", null));
     },
   );
+  test("bridge bodies decode HTML entities once", () {
+    check(plain("Janet &lt;j@x.com&gt; &amp; co")).equals("Janet <j@x.com> & co");
+    // A literal "&lt;" typed by someone arrives as "&amp;lt;" and must stay.
+    check(plain("type &amp;lt; here")).equals("type &lt; here");
+    check(plain("no entities")).equals("no entities");
+  });
   test("day dividers go by calendar day: Today, weekday, then date", () {
     // 00:10 today is still Today; 23:59 yesterday is already a weekday.
     check(dayLabel(DateTime(2026, 12, 3, 0, 10), now, "en_US")).equals("Today");
