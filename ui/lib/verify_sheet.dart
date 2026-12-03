@@ -28,8 +28,9 @@ Future<bool> showVerification(
 /// Asks the user about requests from their other devices while Loom is
 /// open; accepting opens the same sheet.
 class IncomingVerification extends HookWidget {
-  const new({required this.session, required this.child, super.key});
+  const new({required this.session, required this.onVerified, required this.child, super.key});
   final LoomSession session;
+  final Future<void> Function() onVerified;
   final Widget child;
 
   @override
@@ -48,7 +49,9 @@ class IncomingVerification extends HookWidget {
         }
         if (flow == null || !c.mounted || open) return;
         open = true;
-        await showVerification(c, s, incoming: flow);
+        if (await showVerification(c, s, incoming: flow) && c.mounted) {
+          await onVerified();
+        }
         open = false;
       });
       return t.cancel;
@@ -59,7 +62,9 @@ class IncomingVerification extends HookWidget {
   @override
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
     super.debugFillProperties(properties);
-    properties.add(DiagnosticsProperty<LoomSession>("session", session));
+    properties
+      ..add(DiagnosticsProperty<LoomSession>("session", session))
+      ..add(ObjectFlagProperty<Future<void> Function()>.has("onVerified", onVerified));
   }
 }
 

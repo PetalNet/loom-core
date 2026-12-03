@@ -8,9 +8,11 @@ import "package:hooks_riverpod/experimental/mutation.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:loom_ui_shell/ago.dart";
 import "package:loom_ui_shell/conversation.dart";
+import "package:loom_ui_shell/live.dart";
 import "package:loom_ui_shell/location.dart";
 import "package:loom_ui_shell/main.dart" show LoomApp;
 import "package:loom_ui_shell/mock.dart";
+import "package:loom_ui_shell/onboarding.dart";
 import "package:loom_ui_shell/providers.dart";
 import "package:loom_ui_shell/select_text.dart";
 import "package:loom_ui_shell/style.dart";
@@ -83,8 +85,48 @@ class _DelayedSend extends MockLoom {
       sent.future;
 }
 
+class _Device extends Fake implements LiveSession {
+  final status = Completer<E2eeStatus>();
+  @override
+  Future<E2eeStatus> e2EeStatus() => status.future;
+  @override
+  String userId() => "@user:loom.test";
+}
+
 void main() {
   ageTests();
+  testWidgets("verification belongs to this device, not the account", (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    Future<void> show(_Device session) async {
+      await tester.pumpWidget(ProviderScope(
+        overrides: [deviceSettingsProvider.overrideWithValue(prefs)],
+        child: MaterialApp(home: VerifyGate(session: session, child: const Text("inbox"))),
+      ));
+      await tester.pump();
+    }
+    E2eeStatus status(String id, bool verified) => E2eeStatus(deviceId: id,
+        recovery: "unknown", backup: "unknown", crossSigningComplete: verified, deviceVerified: verified);
+    await show(_Device()..status.complete(status("first", true)));
+    check(find.text("inbox")).findsOne();
+    final second = _Device();
+    await show(second);
+    check(find.text("inbox")).findsNothing();
+    second.status.complete(status("second", false));
+    await tester.pump();
+    check(find.text("Unlock your messages")).findsOne();
+    await tester.tap(find.text("Skip for now"));
+    await tester.pump();
+    check(find.text("inbox")).findsOne();
+    await show(_Device()..status.complete(status("second", false)));
+    check(find.text("inbox")).findsOne();
+    final offline = _Device();
+    await show(offline);
+    offline.status.completeError(StateError("offline"));
+    await tester.pump();
+    check(find.text("inbox")).findsOne();
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
   testWidgets(
     "last chat clears the floating bar; Low and Archive are in Search",
     (tester) async {
