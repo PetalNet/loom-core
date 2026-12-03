@@ -837,6 +837,18 @@ class _ConversationState extends ConsumerState<Conversation> {
     final lastRead = list
         .where((e) => facesAt.containsKey((e.roomId, e.id)))
         .lastOrNull;
+    ({bool expanded, bool delivery, TapbackEntry? retry}) footer(Event e, List<TapbackEntry> taps) {
+      final key = (e.roomId, e.id);
+      final open = expanded == key;
+      final readers = facesAt[key]?.isNotEmpty ?? false;
+      final delivery = e.delivery != Delivery.received && !open &&
+          (!_isTile(e) || (group && readers)) &&
+          (e.delivery == Delivery.queued || e.delivery == Delivery.failed ||
+              (readers && (group || e == lastRead)));
+      final retry = taps.where((t) => t.mine &&
+          (t.step?.step == "failed" || (t.step?.retry ?? false))).firstOrNull;
+      return (expanded: open, delivery: delivery, retry: retry);
+    }
     _rows = {
       for (final e in list)
         if (e.delivery != Delivery.system)
@@ -1099,15 +1111,27 @@ class _ConversationState extends ConsumerState<Conversation> {
                               // Every chat, DMs too (Parker's Beeper comparison, 12-03).
                               final face = !own;
                               final firstInRun = !_sameRun(prev, e);
+                              final joinsNext = _sameRun(e, next);
                               final lastInRun =
-                                  !_sameRun(e, next) &&
+                                  !joinsNext &&
                                   !(next == null &&
                                       typers.any((t) => t.userId == e.sender));
                               final taps = tapbacksOf(e);
+                              final below = footer(e, taps);
+                              // Identity still groups names and faces across a footer;
+                              // only the two edges on either side of it untuck.
+                              final above = firstInRun ? null : footer(prev!, tapbacksOf(prev));
+                              final corners = _corners(
+                                own: own,
+                                first: above == null || above.expanded || above.delivery ||
+                                    above.retry != null || taps.isNotEmpty,
+                                last: !joinsNext || below.expanded || below.delivery ||
+                                    below.retry != null || next!.reactions.isNotEmpty,
+                              );
                               final read =
                                   annotations?.readTime(e.roomId, e.id) ??
                                   e.readAt;
-                              final tapped = expanded == key;
+                              final tapped = below.expanded;
                               final status = read != null
                                   ? "Read"
                                   : switch (e.delivery) {
@@ -1223,16 +1247,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                                                               ),
                                                         child: ClipRRect(
                                                           key: bubbleKey,
-                                                          borderRadius:
-                                                              _corners(
-                                                                own: own,
-                                                                first:
-                                                                    firstInRun,
-                                                                last: !_sameRun(
-                                                                  e,
-                                                                  next,
-                                                                ),
-                                                              ),
+                                                          borderRadius: corners,
                                                           child: Container(
                                                             constraints: BoxConstraints(
                                                               maxWidth: math.min(
@@ -1275,15 +1290,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                                                                           1.5,
                                                                     )
                                                                   : null,
-                                                              borderRadius: _corners(
-                                                                own: own,
-                                                                first:
-                                                                    firstInRun,
-                                                                last: !_sameRun(
-                                                                  e,
-                                                                  next,
-                                                                ),
-                                                              ),
+                                                              borderRadius: corners,
                                                             ),
                                                             child: _content(
                                                               c,
@@ -1330,24 +1337,16 @@ class _ConversationState extends ConsumerState<Conversation> {
                                             ),
                                           ),
                                         ),
-                                        TapbackRetry(
-                                          entries: taps,
+                                        if (below.retry case final bad?) TapbackRetry(
+                                          bad: bad,
                                           onRetry: (k) =>
                                               unawaited(retryTapback(e, k)),
                                         ),
-                                        // Image tiles carry time and receipt
-                                        // on their corner instead.
-                                    if (own &&
-                                        !tapped &&
-                                        (!_isTile(e) ||
-                                            (group &&
-                                                (facesAt[key]?.isNotEmpty ??
-                                                    false))))
+                                        if (below.delivery)
                                           DeliveryLine(
                                             event: e,
                                             readers: facesAt[key] ?? const [],
                                             group: group,
-                                            showRead: e == lastRead,
                                             names: (id) => _name(list, id),
                                           ),
                                         if (tapped)
@@ -2676,8 +2675,6 @@ class _TypingBubble extends HookWidget {
 /// 0 to 1 and back over the first half of the cycle, then rest.
 double _pulse(double x) => x < .5 ? 1 - (x * 4 - 1).abs() : 0;
 
-/// Same run: consecutive received messages from one sender in one room
-/// within the 5 min cluster window.
 /// Radius 20 with tucked corners on the sender's side inside a run.
 BorderRadius _corners({
   required bool own,
@@ -2706,10 +2703,13 @@ bool _sameRun(Event? a, Event? b) =>
     b != null &&
     a.delivery != Delivery.system &&
     b.delivery != Delivery.system &&
+    a.delivery != Delivery.failed &&
+    b.delivery != Delivery.failed &&
     (a.delivery == Delivery.received) == (b.delivery == Delivery.received) &&
     a.sender != null &&
     a.sender == b.sender &&
     a.roomId == b.roomId &&
+    DateUtils.isSameDay(a.time, b.time) &&
     b.time.difference(a.time).abs() < const Duration(minutes: 5);
 
 /// A received group bubble with its 28 dp face slot; only the last bubble
