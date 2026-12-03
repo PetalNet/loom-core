@@ -352,7 +352,8 @@ class SwipeToReply extends HookWidget {
       onHorizontalDragStart: (_) => back.stop(),
       onHorizontalDragUpdate: (d) {
         final was = (dx.value * sign) >= threshold;
-        dx.value = (dx.value + d.delta.dx * sign).clamp(0.0, threshold) * sign;
+        dx.value =
+            ((dx.value + d.delta.dx) * sign).clamp(0.0, threshold) * sign;
         if (!was && (dx.value * sign) >= threshold) {
           unawaited(HapticFeedback.selectionClick());
         }

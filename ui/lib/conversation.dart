@@ -201,7 +201,12 @@ class _ConversationState extends ConsumerState<Conversation> {
     if (!mounted) return;
     setState(() => _flash = key);
     await Future<void>.delayed(const Duration(milliseconds: 1200));
-    if (mounted && _flash == key) setState(() => _flash = null);
+    if (mounted && _flash == key) {
+      setState(() {
+        _flash = null;
+        _jumpTarget = null;
+      });
+    }
   }
 
   (String, String)? expanded;
@@ -841,7 +846,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                 size: 40,
                 active: route.roomId,
                 // Rooms often lack an avatar while the partner has one.
-                photoSource: heard?.senderAvatar,
+                photoSource: group ? null : heard?.senderAvatar,
                 badges:
                     !(p.routes.length == 1 &&
                         p.routes.single.network == Network.matrix),
@@ -984,13 +989,11 @@ class _ConversationState extends ConsumerState<Conversation> {
                               }
                               if (typers.isNotEmpty && k == 0) {
                                 return _TypingBubble(
-                                  face: group
-                                      ? _SenderFace(
-                                          session: widget.session,
-                                          name: typers.first.name,
-                                          avatar: typers.first.avatar,
-                                        )
-                                      : null,
+                                  face: _SenderFace(
+                                    session: widget.session,
+                                    name: typers.first.name,
+                                    avatar: typers.first.avatar,
+                                  ),
                                 );
                               }
                               final j = typers.isEmpty ? k : k - 1;
