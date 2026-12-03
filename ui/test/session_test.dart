@@ -197,6 +197,31 @@ void main() {
     check(tester.widget<TextField>(field).controller!.text)
         .equals("Unsent on first route");
   });
+  testWidgets("completing a shortcode preserves text after the cursor", (tester) async {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel("com.llfbandit.record/messages"), (_) async => null,
+    );
+    final session = MockLoom();
+    final person = session.book.contacts.firstWhere((p) => p.id == "theo");
+    await tester.pumpWidget(ProviderScope(
+      overrides: [accountProvider.overrideWithBuild((_, _) => session)],
+      child: MaterialApp(home: Conversation(
+        session: session, person: person, initialRoom: person.routes.single.roomId, tick: () {},
+      )),
+    ));
+    await tester.pumpAndSettle();
+    final field = find.byType(TextField);
+    await tester.showKeyboard(field);
+    tester.testTextInput.updateEditingValue(const TextEditingValue(
+      text: "Hi :thumbsup everyone", selection: TextSelection.collapsed(offset: 12),
+    ));
+    await tester.pump();
+    await tester.tap(find.text("👍 :thumbsup:"));
+    await tester.pumpAndSettle();
+    final value = tester.widget<TextField>(field).controller!.value;
+    check(value.text).equals("Hi 👍 everyone");
+    check(value.selection.baseOffset).equals("Hi 👍".length);
+  });
   testWidgets("a late send completion cannot clear the other route draft", (
     tester,
   ) async {
