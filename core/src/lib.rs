@@ -129,6 +129,12 @@ pub struct RoomSummary {
     /// A space (`m.room.create` type `m.space`), such as Beeper's
     /// per-account bridge spaces; not a chat.
     pub is_space: bool,
+    /// Tagged `m.favourite`: Loom shows these as pinned.
+    pub favourite: bool,
+    /// Tagged `m.lowpriority`: Loom's Low folder.
+    pub low_priority: bool,
+    /// The user muted this room's notifications (a push rule).
+    pub muted: bool,
 }
 
 /// An image, video, audio clip or file. `source` is the SDK's `MediaSource`
@@ -690,6 +696,17 @@ impl LoomClient {
         Ok(())
     }
 
+    /// Sends an m.location message; `geo_uri` is an RFC 5870 `geo:` URI.
+    pub async fn send_location(&self, room_id: &str, body: &str, geo_uri: &str) -> Result<()> {
+        use matrix_sdk::ruma::events::room::message::{LocationMessageEventContent, MessageType};
+        let content = LocationMessageEventContent::new(body.to_owned(), geo_uri.to_owned());
+        self.timeline(room_id)
+            .await?
+            .send(RoomMessageEventContent::new(MessageType::Location(content)).into())
+            .await.sdk()?;
+        Ok(())
+    }
+
     /// Unlocks secret storage with the recovery key: imports cross-signing
     /// keys and the key backup, so history from other devices decrypts.
     pub async fn recover(&self, recovery_key: &str) -> Result<()> {
@@ -721,7 +738,13 @@ impl LoomClient {
             recovery: format!("{:?}", enc.recovery().state()),
             backup: format!("{:?}", enc.backups().state()),
             cross_signing_complete: cs.map(|c| c.is_complete()).unwrap_or(false),
-            device_verified: dev.map(|d| d.is_verified()).unwrap_or(false),
+            // The SDK always trusts its own device locally, so
+            // `Device::is_verified` is true for every fresh session. Only
+            // the client's verification state says whether this device is
+            // cross-signed by a trusted identity (after recovery or
+            // interactive verification).
+            device_verified: dev.is_some()
+                && enc.verification_state().get() == matrix_sdk::encryption::VerificationState::Verified,
         })
     }
 
@@ -1204,6 +1227,10 @@ async fn summarize(room: &matrix_sdk::Room) -> RoomSummary {
         marked_unread: room.is_marked_unread(),
         invite: room.state() == matrix_sdk::RoomState::Invited,
         is_space: room.is_space(),
+        favourite: room.is_favourite(),
+        low_priority: room.is_low_priority(),
+        muted: room.user_defined_notification_mode().await
+            == Some(matrix_sdk::notification_settings::RoomNotificationMode::Mute),
     }
 }
 

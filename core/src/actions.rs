@@ -197,6 +197,39 @@ impl LoomClient {
         Ok(self.timeline(room_id).await?.mark_as_read(ReceiptType::Read).await.sdk()?)
     }
 
+    /// Chat-row actions (stock1, 4): Pin is the `m.favourite` tag, Low is
+    /// `m.lowpriority`, and Mute is the room's notification mode, so all
+    /// three follow the account to other clients.
+    pub async fn set_favourite(&self, room_id: &str, on: bool) -> Result<()> {
+        self.room(room_id)?.set_is_favourite(on, None).await.sdk()?;
+        Ok(())
+    }
+
+    pub async fn set_low_priority(&self, room_id: &str, on: bool) -> Result<()> {
+        self.room(room_id)?.set_is_low_priority(on, None).await.sdk()?;
+        Ok(())
+    }
+
+    pub async fn set_muted(&self, room_id: &str, on: bool) -> Result<()> {
+        use matrix_sdk::notification_settings::RoomNotificationMode as M;
+        let room = self.room(room_id)?;
+        let settings = self.client.notification_settings().await;
+        if on {
+            settings.set_room_notification_mode(room.room_id(), M::Mute).await?;
+        } else {
+            settings.delete_user_defined_room_rules(room.room_id()).await?;
+        }
+        // Refresh the cached mode the room list reads.
+        room.user_defined_notification_mode().await;
+        Ok(())
+    }
+
+    /// Marks the room unread (`m.marked_unread`), as other clients do.
+    pub async fn mark_unread(&self, room_id: &str) -> Result<()> {
+        self.room(room_id)?.set_unread_flag(true).await.sdk()?;
+        Ok(())
+    }
+
     /// Sends a photo, video or file through the SDK's send queue (local echo,
     /// upload, encryption, retry). `width`/`height` describe an image.
     pub async fn send_media(

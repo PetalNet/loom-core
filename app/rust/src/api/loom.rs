@@ -26,6 +26,11 @@ pub struct RoomSummary {
     pub invite: bool,
     /// A space, not a chat; the inbox hides these.
     pub is_space: bool,
+    /// Tagged `m.favourite` (pinned).
+    pub favourite: bool,
+    /// Tagged `m.lowpriority`.
+    pub low_priority: bool,
+    pub muted: bool,
 }
 
 /// `source` is opaque JSON: hand it back to `LoomSession.mediaBytes`.
@@ -249,6 +254,9 @@ impl LoomSession {
                             marked_unread: r.marked_unread,
                             invite: r.invite,
                             is_space: r.is_space,
+                            favourite: r.favourite,
+                            low_priority: r.low_priority,
+                            muted: r.muted,
                         })
                         .collect(),
                 );
@@ -333,6 +341,12 @@ impl LoomSession {
         on_rt(async move { c.send_text(&room_id, &body).await }).await
     }
 
+    /// Sends an m.location message with a `geo:` URI (RFC 5870).
+    pub async fn send_location(&self, room_id: String, body: String, geo_uri: String) -> Result<()> {
+        let c = self.inner.clone();
+        on_rt(async move { c.send_location(&room_id, &body, &geo_uri).await }).await
+    }
+
     /// Use `TimelineEntry.id` from this room's snapshot. For a reaction the result
     /// means added vs removed; receipt and retry return whether any work was needed.
     pub async fn timeline_action(&self, room_id: String, item_id: String, action: TimelineAction) -> Result<bool> {
@@ -366,6 +380,28 @@ impl LoomSession {
                 P::NotFound => PushPreview::NotFound,
             },
         )
+    }
+
+    /// Pin (`m.favourite`), Low (`m.lowpriority`), Mute and Mark unread
+    /// from the chat-row long-press.
+    pub async fn set_favourite(&self, room_id: String, on: bool) -> Result<()> {
+        let c = self.inner.clone();
+        on_rt(async move { c.set_favourite(&room_id, on).await }).await
+    }
+
+    pub async fn set_low_priority(&self, room_id: String, on: bool) -> Result<()> {
+        let c = self.inner.clone();
+        on_rt(async move { c.set_low_priority(&room_id, on).await }).await
+    }
+
+    pub async fn set_muted(&self, room_id: String, on: bool) -> Result<()> {
+        let c = self.inner.clone();
+        on_rt(async move { c.set_muted(&room_id, on).await }).await
+    }
+
+    pub async fn mark_unread(&self, room_id: String) -> Result<()> {
+        let c = self.inner.clone();
+        on_rt(async move { c.mark_unread(&room_id).await }).await
     }
 
     /// Read receipt on the newest event plus clearing "marked unread".

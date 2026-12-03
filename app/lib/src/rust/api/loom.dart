@@ -55,6 +55,8 @@ abstract class LoomSession implements RustOpaqueInterface {
   /// Read receipt on the newest event plus clearing "marked unread".
   Future<bool> markRead({required String roomId});
 
+  Future<void> markUnread({required String roomId});
+
   /// Downloads and decrypts `MediaInfo.source` (or `.thumbnail`). A size asks
   /// the server for a thumbnail when the source is unencrypted.
   Future<Uint8List> mediaBytes({
@@ -76,6 +78,13 @@ abstract class LoomSession implements RustOpaqueInterface {
 
   Stream<List<RoomSummary>> rooms();
 
+  /// Sends an m.location message with a `geo:` URI (RFC 5870).
+  Future<void> sendLocation({
+    required String roomId,
+    required String body,
+    required String geoUri,
+  });
+
   /// Sends a photo or file through the SDK send queue; `width`/`height` for images.
   Future<void> sendMedia({
     required String roomId,
@@ -88,6 +97,14 @@ abstract class LoomSession implements RustOpaqueInterface {
   });
 
   Future<void> sendText({required String roomId, required String body});
+
+  /// Pin (`m.favourite`), Low (`m.lowpriority`), Mute and Mark unread
+  /// from the chat-row long-press.
+  Future<void> setFavourite({required String roomId, required bool on_});
+
+  Future<void> setLowPriority({required String roomId, required bool on_});
+
+  Future<void> setMuted({required String roomId, required bool on_});
 
   /// Registers this device's pusher; `gateway` None removes it.
   Future<void> setPusher({
@@ -308,6 +325,13 @@ class RoomSummary {
   /// A space, not a chat; the inbox hides these.
   final bool isSpace;
 
+  /// Tagged `m.favourite` (pinned).
+  final bool favourite;
+
+  /// Tagged `m.lowpriority`.
+  final bool lowPriority;
+  final bool muted;
+
   const RoomSummary({
     required this.id,
     required this.name,
@@ -322,6 +346,9 @@ class RoomSummary {
     required this.markedUnread,
     required this.invite,
     required this.isSpace,
+    required this.favourite,
+    required this.lowPriority,
+    required this.muted,
   });
 
   @override
@@ -338,7 +365,10 @@ class RoomSummary {
       isDirect.hashCode ^
       markedUnread.hashCode ^
       invite.hashCode ^
-      isSpace.hashCode;
+      isSpace.hashCode ^
+      favourite.hashCode ^
+      lowPriority.hashCode ^
+      muted.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -357,7 +387,10 @@ class RoomSummary {
           isDirect == other.isDirect &&
           markedUnread == other.markedUnread &&
           invite == other.invite &&
-          isSpace == other.isSpace;
+          isSpace == other.isSpace &&
+          favourite == other.favourite &&
+          lowPriority == other.lowPriority &&
+          muted == other.muted;
 }
 
 @freezed
