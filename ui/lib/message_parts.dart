@@ -1,10 +1,12 @@
 // Pieces inside and under a conversation bubble: media, the quoted reply and
 // the delivery line from the locked message-states mock (msgstates2).
+import "dart:async";
 import "dart:math" as math;
-import "dart:typed_data";
 
+import "package:flutter/services.dart";
 import "package:flutter_hooks/flutter_hooks.dart";
 
+import "body_text.dart";
 import "style.dart";
 
 /// An image or video poster from the timeline, downloaded (and decrypted) by
@@ -14,10 +16,14 @@ class MediaView extends HookWidget {
     required this.session,
     required this.media,
     this.onOpen,
+    this.corner,
     super.key,
   });
   final LoomSession session;
   final MediaInfo media;
+
+  /// Time and receipt, drawn on the tile's corner as a scrim pill.
+  final Widget? corner;
 
   /// Opens the lightbox; without it a tap opens a plain full-size view.
   final VoidCallback? onOpen;
@@ -34,20 +40,42 @@ class MediaView extends HookWidget {
   bool get _visual =>
       (media.mimetype ?? "").startsWith("image/") || media.thumbnail != null;
 
+  /// Images and video posters stand alone as rounded tiles, not in bubbles.
+  static bool isTile(MediaInfo m) =>
+      (m.mimetype ?? "").startsWith("image/") ||
+      (m.mimetype ?? "").startsWith("video/") ||
+      m.thumbnail != null;
+
+  /// The tile's size from the sender's info.w/h: at most 72% of the width
+  /// and 360 dp tall, keeping the aspect so nothing is cropped and the
+  /// placeholder already has the final size.
+  static Size tileSize(BuildContext c, MediaInfo m) {
+    final maxW = math.min<double>(360, MediaQuery.sizeOf(c).width * .72);
+    final aspect = switch ((m.width, m.height)) {
+      (final w?, final h?) when w > 0 && h > 0 => (w / h).clamp(.25, 4.0),
+      _ => 4 / 3,
+    };
+    var w = maxW;
+    var h = w / aspect;
+    if (h > 360) {
+      h = 360;
+      w = h * aspect;
+    }
+    return Size(w, h);
+  }
+
   @override
   Widget build(BuildContext c) {
-    final width = math.min<double>(260, MediaQuery.sizeOf(c).width * .6);
-    final aspect = switch ((media.width, media.height)) {
-      (final w?, final h?) when w > 0 && h > 0 => (w / h).clamp(.5, 2.0),
-      _ => 1.0,
-    };
+    final size = tileSize(c, media);
+    final width = size.width;
+    final aspect = size.width / size.height;
     final bytes = useMemoized(
       () async => _visual
           ? Uint8List.fromList(
               await session.mediaBytes(
                 source: media.thumbnail ?? media.source,
-                width: media.thumbnail == null ? 640 : null,
-                height: media.thumbnail == null ? 640 : null,
+                width: media.thumbnail == null ? 800 : null,
+                height: media.thumbnail == null ? 800 : null,
               ),
             )
           : null,
@@ -62,7 +90,10 @@ class MediaView extends HookWidget {
         child: Container(
           width: width,
           height: width / aspect,
-          color: Colors.black,
+          decoration: BoxDecoration(
+            color: Colors.black,
+            borderRadius: BorderRadius.circular(20),
+          ),
           alignment: Alignment.center,
           child: Container(
             width: 44,
@@ -92,7 +123,7 @@ class MediaView extends HookWidget {
         ],
       );
     }
-    return SizedBox(
+    final tile = SizedBox(
       width: width,
       height: width / aspect,
       child: switch (data) {
@@ -122,16 +153,40 @@ class MediaView extends HookWidget {
             ],
           ),
         ),
-        AsyncSnapshot(hasError: true) => const Center(
-          child: Icon(Symbols.broken_image_rounded),
+        AsyncSnapshot(hasError: true) => ColoredBox(
+          color: Theme.of(c).colorScheme.surfaceContainerHigh,
+          child: const Center(child: Icon(Symbols.broken_image_rounded)),
         ),
-        _ => const Center(
-          child: SizedBox.square(
-            dimension: 20,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-        ),
+        // A tonal block at the final size: no layout jump when it loads.
+        _ => ColoredBox(color: Theme.of(c).colorScheme.surfaceContainerHigh),
       },
+    );
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(20),
+      child: Stack(
+        children: [
+          tile,
+          if (corner case final w?)
+            Positioned(
+              right: 8,
+              bottom: 8,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                decoration: BoxDecoration(
+                  color: const Color(0x8c000000),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: DefaultTextStyle.merge(
+                  style: type(11, FontWeight.w500, Colors.white),
+                  child: IconTheme.merge(
+                    data: const IconThemeData(color: Colors.white, size: 13),
+                    child: w,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 
@@ -169,45 +224,289 @@ class MediaView extends HookWidget {
 /// The replied-to message inside the top of the bubble (Parker 12-02 20:55):
 /// sender's name and a coloured bar, then one line of the message.
 class ReplyQuoteView extends StatelessWidget {
-  const new({required this.quote, required this.color, super.key});
+  const new({
+    required this.quote,
+    required this.color,
+    required this.hue,
+    this.own = false,
+    this.onTap,
+    super.key,
+  });
   final ReplyQuote quote;
+
+  /// The bubble's text colour.
   final Color color;
+
+  /// The quoted sender's hue: the bar and their name.
+  final Color hue;
+  final bool own;
+  final VoidCallback? onTap;
 
   @override
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
     super.debugFillProperties(properties);
     properties
       ..add(DiagnosticsProperty<ReplyQuote>("quote", quote))
-      ..add(ColorProperty("color", color));
+      ..add(ColorProperty("color", color))
+      ..add(ColorProperty("hue", hue))
+      ..add(DiagnosticsProperty<bool>("own", own))
+      ..add(ObjectFlagProperty<VoidCallback?>.has("onTap", onTap));
+  }
+
+  // Beeper-style (locked 20:55): the quote sits inside the top of the
+  // bubble on a faint tint, the sender's name in their hue over a bar.
+  @override
+  Widget build(BuildContext c) => GestureDetector(
+    onTap: onTap,
+    behavior: HitTestBehavior.opaque,
+    child: Container(
+      margin: const EdgeInsets.only(bottom: 6),
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: .08),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: IntrinsicHeight(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(width: 3, color: hue),
+            Flexible(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 5, 10, 6),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      own ? "You" : quote.senderName ?? quote.sender ?? "Reply",
+                      style: type(13, FontWeight.w600, hue),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Text(
+                      previewOf(plain(quote.body ?? "…")),
+                      style: type(
+                        13,
+                        FontWeight.w400,
+                        color.withValues(alpha: .75),
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// Swipe to reply (swipe.png, selfreply.png): theirs slide right, yours
+/// left; a 44 dp outlined circle with the reply arrow fades in beside the
+/// bubble and fills with a haptic tick at the 56 dp threshold, where the
+/// swipe stops. Release past it replies; the bubble springs back.
+class SwipeToReply extends HookWidget {
+  const new({
+    required this.own,
+    required this.onReply,
+    required this.child,
+    super.key,
+  });
+  final bool own;
+  final VoidCallback onReply;
+  final Widget child;
+
+  static const threshold = 56.0;
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(DiagnosticsProperty<bool>("own", own))
+      ..add(ObjectFlagProperty<VoidCallback>.has("onReply", onReply));
   }
 
   @override
-  Widget build(BuildContext c) => Container(
-    margin: const EdgeInsets.only(bottom: 6),
-    padding: const EdgeInsets.only(left: 8),
-    decoration: BoxDecoration(
-      border: BorderDirectional(
-        start: BorderSide(color: color.withValues(alpha: .7), width: 3),
+  Widget build(BuildContext c) {
+    final back = useAnimationController(
+      duration: const Duration(milliseconds: 220),
+    );
+    final dx = useState<double>(0);
+    final from = useRef<double>(0);
+    useEffect(() {
+      void tick() => dx.value =
+          from.value *
+          (1 - Curves.easeOutBack.transform(back.value).clamp(0.0, 1.0));
+      back.addListener(tick);
+      return () => back.removeListener(tick);
+    }, [back]);
+    final sign = own ? -1.0 : 1.0;
+    final pulled = (dx.value * sign).clamp(0.0, threshold);
+    final armed = pulled >= threshold;
+    final s = Theme.of(c).colorScheme;
+    return GestureDetector(
+      onHorizontalDragStart: (_) => back.stop(),
+      onHorizontalDragUpdate: (d) {
+        final was = (dx.value * sign) >= threshold;
+        dx.value =
+            ((dx.value + d.delta.dx) * sign).clamp(0.0, threshold) * sign;
+        if (!was && (dx.value * sign) >= threshold) {
+          unawaited(HapticFeedback.selectionClick());
+        }
+      },
+      onHorizontalDragEnd: (_) {
+        if ((dx.value * sign) >= threshold) onReply();
+        from.value = dx.value;
+        back.forward(from: 0);
+      },
+      child: Stack(
+        clipBehavior: Clip.none,
+        alignment: own ? Alignment.centerRight : Alignment.centerLeft,
+        children: [
+          if (pulled > 4)
+            Positioned(
+              left: own ? null : pulled - threshold - 4,
+              right: own ? pulled - threshold - 4 : null,
+              child: Opacity(
+                opacity: (pulled / threshold).clamp(0.0, 1.0),
+                child: Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: armed ? s.secondaryContainer : null,
+                    border: Border.all(color: s.outlineVariant, width: 1.5),
+                  ),
+                  child: Icon(
+                    Icons.reply_rounded,
+                    size: 24,
+                    color: armed ? s.onSecondaryContainer : s.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ),
+          Transform.translate(offset: Offset(dx.value, 0), child: child),
+        ],
       ),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          quote.senderName ?? quote.sender ?? "Reply",
-          style: type(13, FontWeight.w600, color),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        Text(
-          plain(quote.body ?? "…"),
-          style: type(13, FontWeight.w400, color.withValues(alpha: .8)),
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
-      ],
-    ),
-  );
+    );
+  }
+}
+
+/// The Chats thread line (locked 00:39): a 2.75 dp gutter stroke in the
+/// outline-variant colour joining a quoted reply to its original. [into]
+/// means the line enters from the item above, [onward] that it leaves
+/// below. Where it starts it curves in from the bubble; where it ends it
+/// hooks toward it. [x] is the stroke's position from the start edge,
+/// [reach] how far the curve reaches toward the bubble, and [gap] the
+/// spacing above this item that the line has to bridge.
+class ThreadLine extends StatelessWidget {
+  const new({
+    required this.into,
+    required this.onward,
+    required this.x,
+    required this.reach,
+    required this.gap,
+    required this.child,
+    super.key,
+  });
+  final bool into;
+  final bool onward;
+  final double x;
+  final double reach;
+  final double gap;
+  final Widget child;
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(DiagnosticsProperty<bool>("into", into))
+      ..add(DiagnosticsProperty<bool>("onward", onward))
+      ..add(DoubleProperty("x", x))
+      ..add(DoubleProperty("reach", reach))
+      ..add(DoubleProperty("gap", gap));
+  }
+
+  @override
+  Widget build(BuildContext c) => !into && !onward
+      ? child
+      : CustomPaint(
+          painter: _ThreadPainter(
+            into: into,
+            onward: onward,
+            x: x,
+            reach: reach,
+            gap: gap,
+            color: Theme.of(c).colorScheme.outlineVariant,
+            rtl: Directionality.of(c) == TextDirection.rtl,
+          ),
+          child: child,
+        );
+}
+
+class _ThreadPainter extends CustomPainter {
+  const new({
+    required this.into,
+    required this.onward,
+    required this.x,
+    required this.reach,
+    required this.gap,
+    required this.color,
+    required this.rtl,
+  });
+  final bool into;
+  final bool onward;
+  final bool rtl;
+  final double x;
+  final double reach;
+  final double gap;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final px = rtl ? size.width - x : x;
+    final dir = rtl ? -1.0 : 1.0;
+    final mid = size.height / 2;
+    const r = 12.0;
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 2.75
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke;
+    final path = Path();
+    if (into) {
+      path.moveTo(px, -gap);
+    } else {
+      // Starts at the original: curve in from beside its bubble.
+      path
+        ..moveTo(px + dir * reach, mid)
+        ..quadraticBezierTo(px, mid, px, mid + r);
+    }
+    if (onward) {
+      path.lineTo(px, size.height);
+    } else {
+      // Ends at the reply: hook toward its bubble.
+      path
+        ..lineTo(px, mid - r)
+        ..quadraticBezierTo(px, mid, px + dir * reach, mid);
+    }
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(_ThreadPainter o) =>
+      o.into != into ||
+      o.onward != onward ||
+      o.x != x ||
+      o.reach != reach ||
+      o.gap != gap ||
+      o.color != color ||
+      o.rtl != rtl;
 }
 
 /// The line under your message, per msgstates2: "Sending…" with a clock while

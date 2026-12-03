@@ -2779,6 +2779,8 @@ impl SseDecode for crate::api::loom::RoomSummary {
         let mut var_markedUnread = <bool>::sse_decode(deserializer);
         let mut var_invite = <bool>::sse_decode(deserializer);
         let mut var_isSpace = <bool>::sse_decode(deserializer);
+        let mut var_isChannel = <bool>::sse_decode(deserializer);
+        let mut var_isBridgeBot = <bool>::sse_decode(deserializer);
         let mut var_favourite = <bool>::sse_decode(deserializer);
         let mut var_lowPriority = <bool>::sse_decode(deserializer);
         let mut var_muted = <bool>::sse_decode(deserializer);
@@ -2798,6 +2800,8 @@ impl SseDecode for crate::api::loom::RoomSummary {
             marked_unread: var_markedUnread,
             invite: var_invite,
             is_space: var_isSpace,
+            is_channel: var_isChannel,
+            is_bridge_bot: var_isBridgeBot,
             favourite: var_favourite,
             low_priority: var_lowPriority,
             muted: var_muted,
@@ -3387,6 +3391,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::loom::RoomSummary {
             self.marked_unread.into_into_dart().into_dart(),
             self.invite.into_into_dart().into_dart(),
             self.is_space.into_into_dart().into_dart(),
+            self.is_channel.into_into_dart().into_dart(),
+            self.is_bridge_bot.into_into_dart().into_dart(),
             self.favourite.into_into_dart().into_dart(),
             self.low_priority.into_into_dart().into_dart(),
             self.muted.into_into_dart().into_dart(),
@@ -4045,6 +4051,8 @@ impl SseEncode for crate::api::loom::RoomSummary {
         <bool>::sse_encode(self.marked_unread, serializer);
         <bool>::sse_encode(self.invite, serializer);
         <bool>::sse_encode(self.is_space, serializer);
+        <bool>::sse_encode(self.is_channel, serializer);
+        <bool>::sse_encode(self.is_bridge_bot, serializer);
         <bool>::sse_encode(self.favourite, serializer);
         <bool>::sse_encode(self.low_priority, serializer);
         <bool>::sse_encode(self.muted, serializer);

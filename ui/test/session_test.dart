@@ -66,6 +66,8 @@ class _SameNames extends MockLoom {
         markedUnread: false,
         invite: false,
         isSpace: false,
+        isChannel: false,
+        isBridgeBot: false,
         favourite: false,
         lowPriority: false,
         muted: false,
@@ -269,6 +271,8 @@ void main() {
       markedUnread: false,
       invite: false,
       isSpace: false,
+      isChannel: false,
+      isBridgeBot: false,
       favourite: false,
       lowPriority: false,
       muted: false,
@@ -294,7 +298,10 @@ void main() {
       ("!voice:x", Network.voice),
       ("!chat:x", Network.chat),
     ]);
-    check(merged.contact.name).equals("Robin Vale");
+    // The core ranked Voice first even though Chat's clock is later.
+    check(merged.contact.name).equals("Robin");
+    check(rows.first.latest.roomId).equals("!voice:x");
+    check(rows.first.latest.time.millisecondsSinceEpoch).equals(10);
     check(merged.unread).equals(2);
     check(rows).length.equals(3);
     check(merged.folder).equals(Folder.inbox);

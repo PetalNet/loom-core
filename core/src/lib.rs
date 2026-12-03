@@ -117,6 +117,7 @@ pub struct RoomSummary {
     pub last_sender: Option<String>,
     pub last_message: Option<String>,
     pub last_ts: Option<u64>,
+    pub order: Option<u64>,
     pub unread: u64,
     pub encrypted: bool,
     /// The bridge's protocol ID from `m.bridge` (gvoice, instagramgo,
@@ -132,6 +133,11 @@ pub struct RoomSummary {
     /// A space (`m.room.create` type `m.space`), such as Beeper's
     /// per-account bridge spaces; not a chat.
     pub is_space: bool,
+    /// A bridged community channel (a Discord guild channel): Channels, not
+    /// Chats.
+    pub is_channel: bool,
+    /// A bridge bot's management chat (Beeper's "Instagram bridge bot").
+    pub is_bridge_bot: bool,
     /// Tagged `m.favourite`: Loom shows these as pinned.
     pub favourite: bool,
     /// Tagged `m.lowpriority`: Loom's Low folder.
@@ -649,11 +655,23 @@ impl LoomClient {
                         && let Some(f) = filled.lock().unwrap().get(room.room_id())
                     {
                         s.last_ts = s.last_ts.or(f.ts);
+                        s.order = f.order;
                         s.last_message = f.text.clone();
                     }
                     out.push(s);
                 }
-                out.sort_by(|a, b| b.last_ts.cmp(&a.last_ts));
+                // Sequence numbers and Unix timestamps are different units.
+                // Keep timestamp-only rooms in their chronological slots;
+                // reorder the remaining rooms by homeserver sequence.
+                out.sort_by(|a, b| b.last_ts.cmp(&a.last_ts).then_with(|| a.id.cmp(&b.id)));
+                let slots: Vec<_> = out.iter().map(|s| s.order.is_some()).collect();
+                let (mut ordered, dated): (Vec<_>, Vec<_>) =
+                    out.into_iter().partition(|s| s.order.is_some());
+                ordered.sort_by_key(|s| std::cmp::Reverse(s.order));
+                let (mut ordered, mut dated) = (ordered.into_iter(), dated.into_iter());
+                let out: Vec<_> = slots.into_iter().filter_map(|has_order| {
+                    if has_order { ordered.next() } else { dated.next() }
+                }).collect();
                 if first && !out.is_empty() {
                     first = false;
                     info!(rooms = out.len(), ms = started.elapsed().as_millis() as u64, "first room list");
@@ -696,8 +714,9 @@ impl LoomClient {
             return Ok(());
         }
         // A latest event timestamp alone is not a preview: rooms whose newest
-        // events are state, receipts or unknown types have one and no text.
-        if !matches!(RoomExt::latest_event(&room).await, LatestEventValue::None) {
+        // events are state, membership, receipts or unknown types have one and
+        // no text.
+        if has_preview(&room).await {
             return Ok(());
         }
         self.filled.lock().unwrap().insert(room.room_id().to_owned(), Fallback::default());
@@ -705,10 +724,18 @@ impl LoomClient {
         let fetch = async {
             let (cache, _drop) =
                 self.client.event_cache().context("event cache")?.room(room.room_id()).await.sdk()?;
-            // A batch of 10 gets past trailing state, reactions and receipts
-            // to a message in most rooms; LatestEvents picks it up from the
-            // cache.
-            anyhow::Ok(cache.pagination().run_backwards_once(10).await.sdk()?.events)
+            // A batch of 20 gets past trailing state, reactions and receipts
+            // to a message in most rooms; rooms that end in a run of joins
+            // (bridged groups) need a few more. The timeout covers all pages.
+            let mut seen = Vec::new();
+            for _ in 0..3 {
+                let out = cache.pagination().run_backwards_once(20).await.sdk()?;
+                seen.extend(out.events);
+                if fallback(&seen).text.is_some() || out.reached_start {
+                    break;
+                }
+            }
+            anyhow::Ok(seen)
         };
         let res = matrix_sdk_common::timeout::timeout(fetch, FILL_TIMEOUT).await;
         self.fill.lock().unwrap().pending.remove(room.room_id());
@@ -751,7 +778,7 @@ impl LoomClient {
             for room in self.client.joined_rooms() {
                 if !room.is_space()
                     && !self.filled.lock().unwrap().contains_key(room.room_id())
-                    && matches!(RoomExt::latest_event(&room).await, LatestEventValue::None)
+                    && !has_preview(&room).await
                 {
                     todo.push(room.room_id().to_string());
                 }
@@ -1312,7 +1339,9 @@ fn entry(item: &Arc<TimelineItem>, me: Option<&matrix_sdk::ruma::UserId>, bridge
             TimelineDetails::Ready(e) => (
                 Some(e.sender.to_string()),
                 profile_name(&e.sender_profile),
-                Some(preview_text(&e.content)),
+                // The SDK leaves `in_reply_to` empty on embedded events, so a
+                // quoted reply's own fallback survives `content_text`.
+                Some(strip_reply_fallback(&preview_text(&e.content)).to_owned()),
             ),
             _ => (None, None, None),
         };
@@ -1404,16 +1433,25 @@ pub(crate) async fn bridge_bots(room: &matrix_sdk::Room) -> std::collections::Ha
 struct Bridge {
     network: String,
     dm: bool,
+    /// A guild channel, not a DM or group DM (mautrix-discord sets the
+    /// guild as `network` and marks DMs and group DMs as room_type dm).
+    channel: bool,
+    /// Every other member is a bridge bot: a bridge's management chat.
+    bot: bool,
     identifiers: Vec<String>,
 }
 
 async fn bridge_info(room: &matrix_sdk::Room, me: Option<&matrix_sdk::ruma::UserId>) -> Bridge {
     let mut network = None;
     let mut dm = false;
+    let mut channel = false;
     for kind in ["m.bridge", "uk.half-shot.bridge"] {
         for e in raw_state(room, kind).await {
             let c = &e["content"];
             dm |= c["com.beeper.room_type"] == "dm";
+            channel |= c["protocol"]["id"].as_str().is_some_and(|p| p.contains("discord"))
+                && c["network"]["id"].as_str().is_some_and(|g| !g.is_empty())
+                && c["com.beeper.room_type"] != "dm";
             // Beeper's per-account rooms carry a bridge UUID, not a protocol.
             let id = c["protocol"]["id"].as_str().filter(|id| !id.is_empty() && !(id.len() == 36 && id.matches('-').count() == 4));
             if network.is_none() {
@@ -1422,6 +1460,7 @@ async fn bridge_info(room: &matrix_sdk::Room, me: Option<&matrix_sdk::ruma::User
         }
     }
     let mut identifiers = Vec::new();
+    let (mut others, mut bots) = (0, 0);
     // Bridged DMs are small; skip the member scan for big groups.
     if dm || room.joined_members_count() <= 4 {
         for m in raw_state(room, "m.room.member").await {
@@ -1433,7 +1472,9 @@ async fn bridge_info(room: &matrix_sdk::Room, me: Option<&matrix_sdk::ruma::User
             if network.is_none() {
                 network = c["com.beeper.bridge.service"].as_str().map(ToOwned::to_owned);
             }
+            others += 1;
             if c["com.beeper.bridge.is_bridge_bot"] == true {
+                bots += 1;
                 continue;
             }
             if let Some(ids) = c["com.beeper.bridge.identifiers"].as_array() {
@@ -1441,7 +1482,7 @@ async fn bridge_info(room: &matrix_sdk::Room, me: Option<&matrix_sdk::ruma::User
             }
         }
     }
-    Bridge { network: network.unwrap_or_else(|| "matrix".to_owned()), dm, identifiers }
+    Bridge { network: network.unwrap_or_else(|| "matrix".to_owned()), dm, channel: channel && !dm, bot: others > 0 && bots == others, identifiers }
 }
 
 const FILL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
@@ -1472,6 +1513,7 @@ pub struct FillProgress {
 #[derive(Clone, Default)]
 struct Fallback {
     ts: Option<u64>,
+    order: Option<u64>,
     text: Option<String>,
 }
 
@@ -1499,23 +1541,13 @@ fn fallback(events: &[matrix_sdk::deserialized_responses::TimelineEvent]) -> Fal
             t if t.starts_with("m.call.") || t.ends_with("call.notify") || t == "m.rtc.notification" => {
                 "Call".into()
             }
-            "m.room.member" => {
-                let who = c["displayname"].as_str().or(v["state_key"].as_str()).unwrap_or("Someone");
-                let what = match c["membership"].as_str().unwrap_or_default() {
-                    "join" => "joined",
-                    "leave" => "left",
-                    "invite" => "was invited",
-                    "ban" => "was banned",
-                    _ => continue,
-                };
-                format!("{who} {what}")
-            }
+            // State and membership never name a row (Beeper skips them).
             _ => continue,
         };
         let ts = v["origin_server_ts"].as_u64();
-        return Fallback { ts, text: Some(text) };
+        return Fallback { ts, order: v["unsigned"]["com.beeper.hs.order"].as_u64(), text: Some(text) };
     }
-    Fallback { ts: events.first().and_then(|e| e.timestamp()).map(|t| t.0.into()), text: None }
+    Fallback::default()
 }
 
 /// The SDK fetches a backup key only when an event first fails to decrypt.
@@ -1556,6 +1588,24 @@ async fn rescue_utds(
     }
 }
 
+fn is_state(c: &TimelineItemContent) -> bool {
+    matches!(
+        c,
+        TimelineItemContent::MembershipChange(_)
+            | TimelineItemContent::ProfileChange(_)
+            | TimelineItemContent::OtherState(_)
+    )
+}
+
+/// Whether the room list already has a real (non-state) latest event.
+async fn has_preview(room: &matrix_sdk::Room) -> bool {
+    match RoomExt::latest_event(room).await {
+        LatestEventValue::Remote { content, .. } | LatestEventValue::Local { content, .. } => !is_state(&content),
+        LatestEventValue::RemoteInvite { .. } => true,
+        LatestEventValue::None => false,
+    }
+}
+
 async fn summarize(room: &matrix_sdk::Room) -> RoomSummary {
     let name = match room.cached_display_name() {
         Some(n) => n.to_string(),
@@ -1564,7 +1614,17 @@ async fn summarize(room: &matrix_sdk::Room) -> RoomSummary {
             room.room_id().to_string()
         }),
     };
+    // The UI SDK strips unsigned fields. Read the same cached remote event,
+    // not /messages (which would cost a network request per room per sync).
+    let raw_latest = (**room).latest_event();
     let (last_sender, last_message, last_ts) = match RoomExt::latest_event(room).await {
+        // Membership and other state neither preview nor bump the room, as in
+        // Beeper; `fill_preview` finds the newest real event instead.
+        LatestEventValue::Remote { content, .. } | LatestEventValue::Local { content, .. }
+            if is_state(&content) =>
+        {
+            (None, None, None)
+        }
         LatestEventValue::Remote { timestamp, sender, profile, content, .. }
         | LatestEventValue::Local { timestamp, sender, profile, content, .. } => (
             Some(profile_name(&profile).unwrap_or_else(|| sender.to_string())),
@@ -1574,9 +1634,19 @@ async fn summarize(room: &matrix_sdk::Room) -> RoomSummary {
         LatestEventValue::RemoteInvite { timestamp, .. } => {
             (None, Some("Invite".into()), Some(timestamp.0.into()))
         }
-        LatestEventValue::None => (None, None, room.latest_event_timestamp().map(|t| t.0.into())),
+        LatestEventValue::None => (None, None, None),
+    };
+    let order = match raw_latest {
+        matrix_sdk::latest_events::LatestEventValue::Remote(e) if last_ts.is_some()
+            && e.event_id().is_some() && e.event_id() == (**room).latest_event().event_id().as_deref()
+            && e.timestamp().map(|t| u64::from(t.0)) == last_ts => {
+                e.raw().get_field::<serde_json::Value>("unsigned").ok().flatten()
+                    .and_then(|u| u["com.beeper.hs.order"].as_u64())
+            }
+        _ => None,
     };
     let bridge = bridge_info(room, room.own_user_id().into()).await;
+    let is_channel = bridge.channel;
     let is_direct = bridge.dm || room.is_direct().await.unwrap_or(false);
     let (network, dm_identifiers) =
         (bridge.network, if is_direct { bridge.identifiers } else { Vec::new() });
@@ -1591,6 +1661,7 @@ async fn summarize(room: &matrix_sdk::Room) -> RoomSummary {
         last_sender,
         last_message,
         last_ts,
+        order,
         unread: room.num_unread_messages(),
         encrypted: room.encryption_state().is_encrypted(),
         network,
@@ -1599,6 +1670,8 @@ async fn summarize(room: &matrix_sdk::Room) -> RoomSummary {
         marked_unread: room.is_marked_unread(),
         invite: room.state() == matrix_sdk::RoomState::Invited,
         is_space: room.is_space(),
+        is_channel,
+        is_bridge_bot: bridge.bot,
         favourite: room.is_favourite(),
         low_priority: room.is_low_priority(),
         muted: room.user_defined_notification_mode().await
@@ -1644,6 +1717,36 @@ mod tests {
 
     fn ev(v: serde_json::Value) -> TimelineEvent {
         TimelineEvent::from_plaintext(Raw::from_json(serde_json::value::to_raw_value(&v).unwrap()))
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    #[tokio::test]
+    async fn subscribed_rooms_follow_message_order_without_moving_timestamp_only_slots() {
+        use matrix_sdk::{ruma::room_id, test_utils::mocks::MatrixMockServer};
+        use wiremock::{Mock, ResponseTemplate, matchers::{method, path_regex}};
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let older = room_id!("!older:x");
+        let middle = room_id!("!middle:x");
+        let newer = room_id!("!newer:x");
+        for (room, ts, order) in [(older, 10, Some(800)), (middle, 20, None), (newer, 30, Some(100))] {
+            server.sync_joined_room(&client, room).await;
+            let mut event = serde_json::json!({"type":"m.room.message", "event_id":"$msg", "room_id":room,
+                "sender":"@a:x", "origin_server_ts":ts, "content":{"msgtype":"m.text", "body":"hi"}});
+            if let Some(order) = order {
+                event["unsigned"] = serde_json::json!({"com.beeper.hs.order":order});
+            }
+            Mock::given(method("GET")).and(path_regex(format!("/rooms/[^/]*{}[^/]*/messages$", &room.as_str()[1..room.as_str().find(':').unwrap()])))
+                .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"start":"t0", "chunk":[event], "state":[]})))
+                .mount(server.server()).await;
+        }
+        let loom = super::LoomClient::new(client, std::env::temp_dir());
+        loom.fill_previews().await;
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        loom.subscribe_rooms(move |rooms| { let _ = tx.send(rooms); }).await.unwrap();
+        let rows = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv()).await.unwrap().unwrap();
+        assert_eq!(rows.iter().map(|r| (r.id.as_str(), r.order)).collect::<Vec<_>>(),
+            [(older.as_str(), Some(800)), (middle.as_str(), None), (newer.as_str(), Some(100))]);
     }
 
     /// One room whose /messages never answers must not hold up the others:
@@ -1716,18 +1819,16 @@ mod tests {
     #[test]
     fn fallback_names_the_newest_meaningful_event() {
         let features = ev(serde_json::json!({"type": "com.beeper.room_features", "state_key": "", "sender": "@b:x",
-            "event_id": "$f", "origin_server_ts": 30, "content": {}}));
+            "event_id": "$f", "origin_server_ts": 30, "unsigned": {"com.beeper.hs.order": 999}, "content": {}}));
         let utd = ev(serde_json::json!({"type": "m.room.encrypted", "sender": "@g:x", "event_id": "$e",
-            "origin_server_ts": 20, "content": {"algorithm": "m.megolm.v1.aes-sha2", "session_id": "s"}}));
+            "origin_server_ts": 20, "unsigned": {"com.beeper.hs.order": 101}, "content": {"algorithm": "m.megolm.v1.aes-sha2", "session_id": "s"}}));
         let join = ev(serde_json::json!({"type": "m.room.member", "state_key": "@g:x", "sender": "@g:x",
             "event_id": "$m", "origin_server_ts": 10, "content": {"membership": "join", "displayname": "Gus"}}));
         // Newest first, as back-pagination returns them; room state is skipped.
         let f = super::fallback(&[features.clone(), utd, join.clone()]);
-        assert_eq!((f.ts, f.text.as_deref()), (Some(20), Some("Encrypted message")));
-        let f = super::fallback(&[features.clone(), join]);
-        assert_eq!((f.ts, f.text.as_deref()), (Some(10), Some("Gus joined")));
-        // Nothing nameable: the time alone.
-        let f = super::fallback(&[features]);
-        assert_eq!((f.ts, f.text), (Some(30), None));
+        assert_eq!((f.ts, f.order, f.text.as_deref()), (Some(20), Some(101), Some("Encrypted message")));
+        // Only state and joins: nothing names the row or bumps it.
+        let f = super::fallback(&[features, join]);
+        assert_eq!((f.ts, f.order, f.text), (None, None, None));
     }
 }
