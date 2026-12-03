@@ -15,15 +15,17 @@ import "package:image_picker/image_picker.dart";
 import "package:path_provider/path_provider.dart";
 import "package:record/record.dart";
 
+import "ago.dart";
 import "attachment_sheet.dart";
 import "openbubbles/reaction_clipper.dart";
 import "providers.dart";
 import "shared_media.dart";
 import "style.dart";
 
-const Color _sent = blue;
-Color _received(BuildContext c) =>
-    dark(c) ? const Color(0xff323332) : const Color(0xffe9e9e8);
+// Bubbles use M3 roles, per the mocks: yours primaryContainer, theirs
+// surfaceContainerHigh.
+Color _sent(BuildContext c) => Theme.of(c).colorScheme.primaryContainer;
+Color _received(BuildContext c) => Theme.of(c).colorScheme.surfaceContainerHigh;
 
 /// Sheet result for the Edit action; never a reaction key.
 const _edit = "\u0000edit";
@@ -402,30 +404,55 @@ class _ConversationState extends ConsumerState<Conversation> {
     final list = s.value?.unlock ?? const <Event>[];
     final command = ref.watch(sendMessage((widget.session, route.roomId)));
     final sending = command is MutationPending;
+    // Header per the mocks: 64 dp, 40 dp avatar with its badge, name, and a
+    // status line ("Active on X · 2m", from their latest message here).
+    final heard = list.where((e) => e.delivery == Delivery.received).lastOrNull;
+    final heardOn = heard == null
+        ? null
+        : p.routes.where((r) => r.roomId == heard.roomId).firstOrNull?.network;
     return Scaffold(
-      backgroundColor: dark(c) ? null : Colors.white,
       appBar: AppBar(
+        toolbarHeight: 64,
         actions: [
-          IconButton(
-            tooltip: "Shared media",
-            icon: const Icon(Symbols.photo_library_rounded),
-            onPressed: () => go<void>(c, SharedMediaPage(p, widget.session)),
+          PopupMenuButton<String>(
+            tooltip: "More",
+            icon: Icon(Symbols.more_vert_rounded, color: muted(c), size: 22),
+            onSelected: (_) => go<void>(c, SharedMediaPage(p, widget.session)),
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: "media", child: Text("Shared media")),
+            ],
           ),
+          const SizedBox(width: 4),
         ],
         titleSpacing: 0,
         title: Row(
           children: [
-            Hero(tag: p.id, child: Avatar(p, size: 36, badges: false)),
-            const SizedBox(width: 10),
+            Hero(
+              tag: p.id,
+              child: Avatar(p, size: 40, active: route.roomId),
+            ),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(p.name, style: type(18, FontWeight.w600)),
                   Text(
-                    p.routes.map((r) => r.network.label).join(" · "),
-                    style: type(12, FontWeight.w400, muted(c)),
+                    p.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: type(16, FontWeight.w500),
                   ),
+                  if (heard != null && heardOn != null)
+                    Ago(
+                      heard.time,
+                      prefix: "Active on ${heardOn.label} · ",
+                      style: type(12, FontWeight.w400, muted(c)),
+                    )
+                  else
+                    Text(
+                      route.network.label,
+                      style: type(12, FontWeight.w400, muted(c)),
+                    ),
                 ],
               ),
             ),
@@ -473,7 +500,6 @@ class _ConversationState extends ConsumerState<Conversation> {
                       final i = list.length - j - 1;
                       final e = list[i];
                       final prev = i > 0 ? list[i - 1] : null;
-                      final next = j > 0 ? list[i + 1] : null;
                       if (e.delivery == Delivery.system) {
                         return Center(
                           child: Padding(
@@ -486,14 +512,6 @@ class _ConversationState extends ConsumerState<Conversation> {
                         );
                       }
                       final own = e.delivery != Delivery.received;
-                      bool same(Event? x) =>
-                          x != null &&
-                          x.delivery != Delivery.system &&
-                          x.roomId == e.roomId &&
-                          (x.delivery != Delivery.received) == own;
-                      final tail =
-                          !same(next) ||
-                          next!.time.difference(e.time).inMinutes.abs() > 1;
                       final key = (e.roomId, e.id);
                       final reaction = e.reactions.keys.firstOrNull;
                       final read =
@@ -511,18 +529,8 @@ class _ConversationState extends ConsumerState<Conversation> {
                             };
                       return Padding(
                         key: ValueKey(key),
-                        padding: EdgeInsets.only(
-                          top: prev == null
-                              ? 0
-                              : same(prev) &&
-                                    e.time
-                                            .difference(prev.time)
-                                            .inMinutes
-                                            .abs() <=
-                                        1
-                              ? 2
-                              : 7,
-                        ),
+                        // Mock spacing: 4 dp between bubbles.
+                        padding: EdgeInsets.only(top: prev == null ? 0 : 4),
                         child: Column(
                           crossAxisAlignment: own
                               ? CrossAxisAlignment.end
@@ -559,47 +567,34 @@ class _ConversationState extends ConsumerState<Conversation> {
                                   clipBehavior: Clip.none,
                                   children: [
                                     ClipRRect(
-                                      borderRadius: BorderRadius.only(
-                                        topLeft: const Radius.circular(20),
-                                        topRight: const Radius.circular(20),
-                                        bottomLeft: Radius.circular(
-                                          !own && tail ? 6 : 20,
-                                        ),
-                                        bottomRight: Radius.circular(
-                                          own && tail ? 6 : 20,
-                                        ),
-                                      ),
+                                      borderRadius: BorderRadius.circular(20),
                                       child: Container(
                                         constraints: BoxConstraints(
                                           maxWidth: math.min(
                                             480,
                                             MediaQuery.sizeOf(c).width * .78,
                                           ),
-                                          minHeight: 40,
                                         ),
                                         padding: const EdgeInsets.symmetric(
                                           horizontal: 13,
                                           vertical: 9,
                                         ),
-                                        color: own ? _sent : _received(c),
+                                        color: own ? _sent(c) : _received(c),
                                         child: Text(
                                           e.body,
-                                          style: Typography
-                                              .englishLike2021
-                                              .bodyMedium!
-                                              .copyWith(
-                                                fontFamily: textFamily,
-                                                fontSize: 15,
-                                                height:
-                                                    Typography
-                                                        .englishLike2021
-                                                        .bodyMedium!
-                                                        .height! *
-                                                    .85,
-                                                color: own || dark(c)
-                                                    ? Colors.white
-                                                    : Colors.black,
-                                              ),
+                                          style: type(
+                                            15,
+                                            FontWeight.w400,
+                                            own
+                                                ? Theme.of(
+                                                        c,
+                                                      )
+                                                      .colorScheme
+                                                      .onPrimaryContainer
+                                                : Theme.of(
+                                                    c,
+                                                  ).colorScheme.onSurface,
+                                          ).copyWith(height: 20 / 15),
                                         ),
                                       ),
                                     ),
@@ -635,7 +630,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                                                 child: Container(
                                                   width: 35,
                                                   height: 35,
-                                                  color: _sent,
+                                                  color: _sent(c),
                                                   alignment: own
                                                       ? Alignment.topRight
                                                       : Alignment.topLeft,
@@ -745,28 +740,38 @@ class _ConversationState extends ConsumerState<Conversation> {
               onTap: routes,
               onPick: pickRoute,
             ),
+            // Composer per the mocks: add_circle, a 48 dp surfaceContainer
+            // field with the emoji button, and a separate 48 dp
+            // primaryContainer circle (mic when empty on devices that can
+            // record, otherwise send).
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  IconButton(
-                    tooltip: "Attachments",
-                    onPressed:
-                        sending ||
-                            capturing ||
-                            voice != null ||
-                            photo != null ||
-                            document != null
-                        ? null
-                        : attach,
-                    icon: const Icon(Symbols.add_rounded),
+                  SizedBox(
+                    height: 48,
+                    child: IconButton(
+                      tooltip: "Attachments",
+                      color: Theme.of(c).colorScheme.onSurfaceVariant,
+                      onPressed:
+                          sending ||
+                              capturing ||
+                              voice != null ||
+                              photo != null ||
+                              document != null
+                          ? null
+                          : attach,
+                      icon: const Icon(Symbols.add_circle_rounded, size: 24),
+                    ),
                   ),
+                  const SizedBox(width: 4),
                   Expanded(
                     child: Container(
+                      constraints: const BoxConstraints(minHeight: 48),
                       decoration: BoxDecoration(
-                        color: plate(c),
-                        borderRadius: BorderRadius.circular(26),
+                        color: Theme.of(c).colorScheme.surfaceContainer,
+                        borderRadius: BorderRadius.circular(24),
                       ),
                       clipBehavior: Clip.antiAlias,
                       // With a hardware keyboard, Enter sends and Shift+Enter
@@ -789,12 +794,14 @@ class _ConversationState extends ConsumerState<Conversation> {
                           minLines: 1,
                           keyboardType: TextInputType.multiline,
                           textCapitalization: TextCapitalization.sentences,
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontFamily: textFamily,
+                          style: type(
+                            15,
+                            FontWeight.w400,
+                            Theme.of(c).colorScheme.onSurface,
                           ),
                           decoration: InputDecoration(
                             hintText: "Message",
+                            hintStyle: type(15, FontWeight.w400, muted(c)),
                             filled: false,
                             isDense: true,
                             contentPadding: const EdgeInsets.fromLTRB(
@@ -806,51 +813,62 @@ class _ConversationState extends ConsumerState<Conversation> {
                             enabledBorder: InputBorder.none,
                             focusedBorder: InputBorder.none,
                             border: InputBorder.none,
-                            suffixIcon: ValueListenableBuilder(
-                              valueListenable: draft,
-                              builder: (c, v, _) => Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  IconButton(
-                                    tooltip: "Emoji",
-                                    onPressed: sending ? null : emoji,
-                                    icon: const Icon(
-                                      Symbols.sentiment_satisfied_rounded,
-                                    ),
-                                  ),
-                                  if (recording)
-                                    IconButton(
-                                      tooltip: "Stop recording",
-                                      onPressed: capturing
-                                          ? null
-                                          : () => media(null),
-                                      icon: const Icon(Symbols.stop_rounded),
-                                    )
-                                  else if (v.text.trim().isNotEmpty)
-                                    IconButton(
-                                      tooltip: "Send message",
-                                      onPressed:
-                                          sending ||
-                                              voice != null ||
-                                              photo != null ||
-                                              document != null
-                                          ? null
-                                          : send,
-                                      icon: Icon(
-                                        Symbols.arrow_circle_up_rounded,
-                                        color: v.text.trim().isEmpty
-                                            ? muted(c)
-                                            : _sent,
-                                        size: 28,
-                                      ),
-                                    ),
-                                ],
-                              ),
+                            suffixIcon: IconButton(
+                              tooltip: "Emoji",
+                              color: muted(c),
+                              onPressed: sending ? null : emoji,
+                              icon: const Icon(Symbols.mood_rounded, size: 22),
                             ),
                           ),
                         ),
                       ),
                     ),
+                  ),
+                  const SizedBox(width: 8),
+                  ValueListenableBuilder(
+                    valueListenable: draft,
+                    builder: (c, v, _) {
+                      final cs = Theme.of(c).colorScheme;
+                      final typed = v.text.trim().isNotEmpty;
+                      final (tip, icon, action) = recording
+                          ? (
+                              "Stop recording",
+                              Symbols.stop_rounded,
+                              capturing ? null : () => media(null),
+                            )
+                          : typed || kIsWeb
+                          ? (
+                              "Send message",
+                              Symbols.arrow_upward_rounded,
+                              !typed ||
+                                      sending ||
+                                      voice != null ||
+                                      photo != null ||
+                                      document != null
+                                  ? null
+                                  : send,
+                            )
+                          : (
+                              "Record voice",
+                              Symbols.mic_rounded,
+                              capturing || sending ? null : () => media(null),
+                            );
+                      return SizedBox.square(
+                        dimension: 48,
+                        child: IconButton.filled(
+                          tooltip: tip,
+                          style: IconButton.styleFrom(
+                            backgroundColor: cs.primaryContainer,
+                            foregroundColor: cs.onPrimaryContainer,
+                            disabledBackgroundColor: cs.primaryContainer,
+                            disabledForegroundColor: cs.onPrimaryContainer
+                                .withValues(alpha: .5),
+                          ),
+                          onPressed: action,
+                          icon: Icon(icon, size: 22),
+                        ),
+                      );
+                    },
                   ),
                 ],
               ),

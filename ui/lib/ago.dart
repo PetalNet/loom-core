@@ -37,16 +37,19 @@ import "style.dart";
 /// [ago] for [time], refreshed with every other label in the same bucket.
 /// Labels off screen are disposed or paused, which stops their ticks.
 class Ago extends ConsumerWidget {
-  const new(this.time, {this.style, super.key});
+  const new(this.time, {this.style, this.prefix = "", super.key});
   final DateTime time;
   final TextStyle? style;
+
+  /// Text before the label, such as "Active on Matrix · ".
+  final String prefix;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     if (time.millisecondsSinceEpoch == 0) return const SizedBox.shrink();
     final (_, tick) = ago(time, DateTime.now());
     final now = tick == null ? DateTime.now() : ref.watch(nowProvider(tick));
-    return Text(ago(time, now).$1, style: style);
+    return Text("$prefix${ago(time, now).$1}", style: style);
   }
 
   @override
@@ -54,6 +57,7 @@ class Ago extends ConsumerWidget {
     super.debugFillProperties(properties);
     properties
       ..add(DiagnosticsProperty<DateTime>("time", time))
-      ..add(DiagnosticsProperty<TextStyle?>("style", style));
+      ..add(DiagnosticsProperty<TextStyle?>("style", style))
+      ..add(StringProperty("prefix", prefix));
   }
 }
