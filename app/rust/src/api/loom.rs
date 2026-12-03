@@ -31,6 +31,8 @@ pub struct RoomSummary {
     /// Tagged `m.lowpriority`.
     pub low_priority: bool,
     pub muted: bool,
+    /// Archived in Beeper, with no activity since.
+    pub archived: bool,
 }
 
 /// `source` is opaque JSON: hand it back to `LoomSession.mediaBytes`.
@@ -259,6 +261,7 @@ impl LoomSession {
                             favourite: r.favourite,
                             low_priority: r.low_priority,
                             muted: r.muted,
+                            archived: r.archived,
                         })
                         .collect(),
                 );
@@ -390,6 +393,19 @@ impl LoomSession {
     pub async fn set_favourite(&self, room_id: String, on: bool) -> Result<()> {
         let c = self.inner.clone();
         on_rt(async move { c.set_favourite(&room_id, on).await }).await
+    }
+
+    /// Beeper's Archive (`com.beeper.inbox.done`); new activity brings it back.
+    pub async fn set_archived(&self, room_id: String, on: bool) -> Result<()> {
+        let c = self.inner.clone();
+        on_rt(async move { c.set_archived(&room_id, on).await }).await
+    }
+
+    /// Names of the people typing in the room, now and on every change. The
+    /// SDK handler goes away once Dart cancels the stream.
+    pub async fn typing(&self, room_id: String, sink: StreamSink<Vec<String>>) -> Result<()> {
+        let c = self.inner.clone();
+        on_rt(async move { c.subscribe_typing(&room_id, move |names| sink.add(names).is_ok()).await }).await
     }
 
     pub async fn set_low_priority(&self, room_id: String, on: bool) -> Result<()> {

@@ -229,7 +229,7 @@ final class AccountProvider
   Account create() => Account();
 }
 
-String _$accountHash() => r'aa43dac5275bcb0f1b34866735f8eef92225f827';
+String _$accountHash() => r'5319ae5aaecc628244e77e3c304c3db97215201c';
 
 abstract class _$Account extends $AsyncNotifier<LoomSession?> {
   FutureOr<LoomSession?> build();
@@ -425,6 +425,96 @@ final class SyncStatusFamily extends $Family
 
   @override
   String toString() => r'syncStatusProvider';
+}
+
+/// Who is typing in one room (never this account). Disposing it when the
+/// chat closes cancels the core's stream, which drops the SDK handler.
+
+@ProviderFor(typing)
+final typingProvider = TypingFamily._();
+
+/// Who is typing in one room (never this account). Disposing it when the
+/// chat closes cancels the core's stream, which drops the SDK handler.
+
+final class TypingProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<List<String>>,
+          List<String>,
+          Stream<List<String>>
+        >
+    with $FutureModifier<List<String>>, $StreamProvider<List<String>> {
+  /// Who is typing in one room (never this account). Disposing it when the
+  /// chat closes cancels the core's stream, which drops the SDK handler.
+  TypingProvider._({
+    required TypingFamily super.from,
+    required (LoomSession, String) super.argument,
+  }) : super(
+         retry: noRetry,
+         name: r'typingProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$typingHash();
+
+  @override
+  String toString() {
+    return r'typingProvider'
+        ''
+        '$argument';
+  }
+
+  @$internal
+  @override
+  $StreamProviderElement<List<String>> $createElement(
+    $ProviderPointer pointer,
+  ) => $StreamProviderElement(pointer);
+
+  @override
+  Stream<List<String>> create(Ref ref) {
+    final argument = this.argument as (LoomSession, String);
+    return typing(ref, argument.$1, argument.$2);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is TypingProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$typingHash() => r'bec3894ccf83925aa64dd3ea977eb75078983427';
+
+/// Who is typing in one room (never this account). Disposing it when the
+/// chat closes cancels the core's stream, which drops the SDK handler.
+
+final class TypingFamily extends $Family
+    with
+        $FunctionalFamilyOverride<Stream<List<String>>, (LoomSession, String)> {
+  TypingFamily._()
+    : super(
+        retry: noRetry,
+        name: r'typingProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  /// Who is typing in one room (never this account). Disposing it when the
+  /// chat closes cancels the core's stream, which drops the SDK handler.
+
+  TypingProvider call(LoomSession session, String roomId) =>
+      TypingProvider._(argument: (session, roomId), from: this);
+
+  @override
+  String toString() => r'typingProvider';
 }
 
 /// The room list, cached on the device so the inbox paints before sync.

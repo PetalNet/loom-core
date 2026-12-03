@@ -17,14 +17,14 @@ Future<LoomSession> beeperLogin({
     throw const FormatException("Use preview code 123456.");
   }
   _request = null;
-  return _session = MockLoom();
+  return _session = MockLoom(typingDemo: true);
 }
 
 Future<LoomSession?> restoreSession({required String dataDir}) async =>
     _session;
 
 class MockLoom implements LoomSession, EventAnnotations {
-  new({DateTime? now}) {
+  new({DateTime? now, this.typingDemo = false}) {
     final base = now ?? DateTime.now();
     day = DateTime(base.year, base.month, base.day);
     void add(
@@ -375,6 +375,9 @@ class MockLoom implements LoomSession, EventAnnotations {
     ));
   }
 
+  /// The preview shows Inés typing; tests leave it off so frames settle.
+  final bool typingDemo;
+
   static const servers = {"!studio-discord:example.org": "Field Notes"};
   // Shared media fixtures are distinct from device photos and unsent drafts.
   static const photos = {
@@ -477,6 +480,24 @@ class MockLoom implements LoomSession, EventAnnotations {
   }
 
   @override
+  Future<void> setArchived({required String roomId, required bool on}) async {
+    final id = _person(roomId);
+    on ? _folders[id] = Folder.archive : _folders.remove(id);
+    _updates.add(null);
+  }
+
+  /// The preview's typing demo: Inés is typing on Google Chat.
+  @override
+  Stream<List<String>> typing({required String roomId}) => Stream.value(
+    typingDemo && _person(roomId) == "ines" && _isFirstRoute(roomId)
+        ? const ["Inés"]
+        : const <String>[],
+  );
+
+  bool _isFirstRoute(String roomId) =>
+      _people.any((p) => p.routes.first.roomId == roomId);
+
+  @override
   Future<void> setMuted({required String roomId, required bool on}) async {
     final id = _person(roomId);
     on ? _muted.add(id) : _muted.remove(id);
@@ -525,8 +546,11 @@ class MockLoom implements LoomSession, EventAnnotations {
             invite: false,
             isSpace: false,
             favourite: false,
-            lowPriority: false,
+            // The summary carries the folder, as live ones do, so the room
+            // list changes and every inbox view recomputes.
+            lowPriority: _folders[p.id] == Folder.low,
             muted: _muted.contains(p.id),
+            archived: _folders[p.id] == Folder.archive,
           ),
         );
       }
@@ -689,6 +713,8 @@ class MockLoom implements LoomSession, EventAnnotations {
       (p) => p.routes.any((e) => e.roomId == roomId),
     );
     if (body.trim().isEmpty) return;
+    // Activity brings an archived chat back, as in Beeper.
+    if (_folders[p.id] == Folder.archive) _folders.remove(p.id);
     final transactionId = "preview-${_sequence++}";
     // Fixtures run on a 09:42 demo clock, so new messages always follow the seed.
     final last = _events.values

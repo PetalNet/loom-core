@@ -85,7 +85,6 @@ class _ChatMenuState extends State<_ChatMenu> {
         r.unread > 0 ? "Mark as read" : "Mark as unread",
         () => pick(ChatAction.read),
       ),
-      // Beeper's archive is account data the core does not write yet.
       MenuRow(
         Symbols.archive_rounded,
         r.folder == Folder.archive ? "Unarchive" : "Archive",

@@ -98,6 +98,9 @@ abstract class LoomSession implements RustOpaqueInterface {
 
   Future<void> sendText({required String roomId, required String body});
 
+  /// Beeper's Archive (`com.beeper.inbox.done`); new activity brings it back.
+  Future<void> setArchived({required String roomId, required bool on_});
+
   /// Pin (`m.favourite`), Low (`m.lowpriority`), Mute and Mark unread
   /// from the chat-row long-press.
   Future<void> setFavourite({required String roomId, required bool on_});
@@ -125,6 +128,10 @@ abstract class LoomSession implements RustOpaqueInterface {
     required String itemId,
     required TimelineAction action,
   });
+
+  /// Names of the people typing in the room, now and on every change. The
+  /// SDK handler goes away once Dart cancels the stream.
+  Stream<List<String>> typing({required String roomId});
 
   String userId();
 
@@ -332,6 +339,9 @@ class RoomSummary {
   final bool lowPriority;
   final bool muted;
 
+  /// Archived in Beeper, with no activity since.
+  final bool archived;
+
   const RoomSummary({
     required this.id,
     required this.name,
@@ -349,6 +359,7 @@ class RoomSummary {
     required this.favourite,
     required this.lowPriority,
     required this.muted,
+    required this.archived,
   });
 
   @override
@@ -368,7 +379,8 @@ class RoomSummary {
       isSpace.hashCode ^
       favourite.hashCode ^
       lowPriority.hashCode ^
-      muted.hashCode;
+      muted.hashCode ^
+      archived.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -390,7 +402,8 @@ class RoomSummary {
           isSpace == other.isSpace &&
           favourite == other.favourite &&
           lowPriority == other.lowPriority &&
-          muted == other.muted;
+          muted == other.muted &&
+          archived == other.archived;
 }
 
 @freezed

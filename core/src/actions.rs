@@ -205,6 +205,47 @@ impl LoomClient {
         Ok(())
     }
 
+    /// Beeper's Archive. On Beeper this is the server's inbox_state call
+    /// (what mautrix bridges use), which stores `com.beeper.inbox.done`
+    /// room account data with the `com.beeper.hs.order` it was archived at;
+    /// `at_order` 0 unarchives (a null `done` is a server error). Elsewhere
+    /// Loom writes the same account data itself so it reads back the same.
+    pub async fn set_archived(&self, room_id: &str, on: bool) -> Result<()> {
+        let room = self.room(room_id)?;
+        let beeper = self
+            .client
+            .unstable_features()
+            .await
+            .is_ok_and(|f| f.iter().any(|f| f.as_str() == "com.beeper.inbox_state"));
+        if !beeper {
+            let now = u64::from(matrix_sdk::ruma::MilliSecondsSinceUnixEpoch::now().0);
+            let content = serde_json::json!({"at_order": u64::from(on), "at_ts": now, "updated_ts": now});
+            room.set_account_data_raw(
+                crate::INBOX_DONE.into(),
+                matrix_sdk::ruma::serde::Raw::new(&content)?.cast_unchecked(),
+            )
+            .await
+            .sdk()?;
+            return Ok(());
+        }
+        let order = if on { latest_order(&room).await? } else { 0 };
+        let mut url = self.client.homeserver();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("homeserver URL"))?
+            .pop_if_empty()
+            .extend(["_matrix", "client", "unstable", "com.beeper.inbox", "user"])
+            .push(self.client.user_id().context("signed out")?.as_str())
+            .extend(["rooms", room.room_id().as_str(), "inbox_state"]);
+        let resp = crate::http()?
+            .put(url)
+            .bearer_auth(self.client.access_token().context("signed out")?)
+            .json(&serde_json::json!({"done": {"at_delta": 0, "at_order": order}}))
+            .send()
+            .await?;
+        ensure!(resp.status().is_success(), "inbox_state: HTTP {}", resp.status());
+        Ok(())
+    }
+
     pub async fn set_low_priority(&self, room_id: &str, on: bool) -> Result<()> {
         self.room(room_id)?.set_is_low_priority(on, None).await.sdk()?;
         Ok(())
@@ -503,4 +544,17 @@ pub enum SasAction {
     AcceptSas,
     ConfirmMatch,
     Cancel,
+}
+
+/// Beeper's `com.beeper.hs.order` of the room's newest event, which Beeper
+/// compares with the archive's `at_order` to bring a chat back on activity.
+async fn latest_order(room: &matrix_sdk::Room) -> Result<u64> {
+    let mut opts = matrix_sdk::room::MessagesOptions::backward();
+    opts.limit = 1u32.into();
+    let page = room.messages(opts).await.sdk()?;
+    let order = page.chunk.first().and_then(|e| {
+        let v: serde_json::Value = serde_json::from_str(e.raw().json().get()).ok()?;
+        v["unsigned"]["com.beeper.hs.order"].as_u64()
+    });
+    Ok(order.unwrap_or(1).max(1))
 }

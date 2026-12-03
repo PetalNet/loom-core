@@ -129,7 +129,7 @@ class Account extends _$Account {
     state = AsyncData(next);
   }
 
-  void preview() => replace(MockLoom());
+  void preview() => replace(MockLoom(typingDemo: true));
 }
 
 @Riverpod(keepAlive: true)
@@ -176,6 +176,14 @@ void _retainSession(Ref ref, LoomSession session) {
 Stream<String> syncStatus(Ref ref, LoomSession session) {
   _retainSession(ref, session);
   return session.startSync();
+}
+
+/// Who is typing in one room (never this account). Disposing it when the
+/// chat closes cancels the core's stream, which drops the SDK handler.
+@Riverpod(retry: noRetry)
+Stream<List<String>> typing(Ref ref, LoomSession session, String roomId) {
+  _retainSession(ref, session);
+  return session.typing(roomId: roomId);
 }
 
 const _cache = StorageOptions(cacheTime: StorageCacheTime(Duration(days: 14)));
@@ -230,6 +238,7 @@ Map<String, Object?> _room(RoomSummary r) => {
   "fav": r.favourite,
   "low": r.lowPriority,
   "mute": r.muted,
+  "arch": r.archived,
 };
 
 RoomSummary _roomFrom(Map<String, Object?> m) => RoomSummary(
@@ -252,6 +261,7 @@ RoomSummary _roomFrom(Map<String, Object?> m) => RoomSummary(
   favourite: m["fav"] as bool? ?? false,
   lowPriority: m["low"] as bool? ?? false,
   muted: m["mute"] as bool? ?? false,
+  archived: m["arch"] as bool? ?? false,
 );
 
 PeopleBook _book(LoomSession session) => session is MockLoom

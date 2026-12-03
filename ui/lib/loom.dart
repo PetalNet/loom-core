@@ -43,6 +43,14 @@ abstract interface class LoomSession {
   /// `m.marked_unread`, so each follows the account to other clients.
   Future<void> setFavourite({required String roomId, required bool on});
   Future<void> setLowPriority({required String roomId, required bool on});
+
+  /// Beeper's Archive (`com.beeper.inbox.done`); new activity brings the
+  /// chat back to the inbox, as in Beeper.
+  Future<void> setArchived({required String roomId, required bool on});
+
+  /// Display names of the people typing in the room right now, never this
+  /// account; a new list on every change.
+  Stream<List<String>> typing({required String roomId});
   Future<void> setMuted({required String roomId, required bool on});
   Future<void> markUnread({required String roomId});
   Future<void> reply({
@@ -263,7 +271,11 @@ class PeopleBook {
         pinned: pins.contains(p.id) || group.any((r) => r.favourite),
         folder:
             folders[p.id] ??
-            (group.every((r) => r.lowPriority) ? Folder.low : Folder.inbox),
+            (group.every((r) => r.archived)
+                ? Folder.archive
+                : group.every((r) => r.lowPriority)
+                ? Folder.low
+                : Folder.inbox),
         muted: group.every((r) => r.muted),
         unread: group.fold(0, (n, r) => n + r.unread.toInt()),
         latest: (

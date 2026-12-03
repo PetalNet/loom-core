@@ -153,7 +153,7 @@ class Inbox extends HookConsumerWidget {
                 math.min(384, MediaQuery.sizeOf(c).width),
                 72,
               ),
-        canArchive: false,
+        canArchive: true,
       );
       if (picked == null) return;
       final rooms = r.contact.routes.map((e) => e.roomId).toList();
@@ -170,7 +170,10 @@ class Inbox extends HookConsumerWidget {
               r.unread > 0
                   ? session.markRead(roomId: id)
                   : session.markUnread(roomId: id),
-            ChatAction.archive => Future<void>.value(),
+            ChatAction.archive => session.setArchived(
+              roomId: id,
+              on: r.folder != Folder.archive,
+            ),
           };
           // Mark unread flags the newest room only.
           if (picked == ChatAction.read && r.unread == 0) break;

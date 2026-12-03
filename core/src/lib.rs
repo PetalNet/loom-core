@@ -103,6 +103,9 @@ struct StoredSession {
     store: String,
 }
 
+/// Beeper's Archive, as room account data (see `set_archived`).
+pub(crate) const INBOX_DONE: &str = "com.beeper.inbox.done";
+
 fn default_store() -> String {
     "store".to_owned()
 }
@@ -135,6 +138,8 @@ pub struct RoomSummary {
     pub low_priority: bool,
     /// The user muted this room's notifications (a push rule).
     pub muted: bool,
+    /// Archived in Beeper (`com.beeper.inbox.done`) with no activity since.
+    pub archived: bool,
 }
 
 /// An image, video, audio clip or file. `source` is the SDK's `MediaSource`
@@ -680,6 +685,40 @@ impl LoomClient {
                 let bridged = Bridged::new(&me_str, &bots, &events);
                 on_items(items.iter().filter_map(|i| entry(i, me.as_deref(), &bridged)).filter(&visible).collect());
                 rescue_utds(&client, &rescued, &room_id, &events).await;
+            }
+        });
+        Ok(())
+    }
+
+    /// Calls `on_typing` with the names of the people typing in the room
+    /// (never this account), now and on every change, until it returns
+    /// false, which drops the SDK's typing handler.
+    pub async fn subscribe_typing(
+        &self,
+        room_id: &str,
+        on_typing: impl Fn(Vec<String>) -> bool + SendOutsideWasm + SyncOutsideWasm + 'static,
+    ) -> Result<()> {
+        let room = self.room(room_id)?;
+        let (guard, mut rx) = room.subscribe_to_typing_notifications();
+        if !on_typing(Vec::new()) {
+            return Ok(());
+        }
+        self.spawn(async move {
+            let _guard = guard;
+            loop {
+                let ids = match rx.recv().await {
+                    Ok(ids) => ids,
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(_) => break,
+                };
+                let mut names = Vec::new();
+                for id in ids {
+                    let member = room.get_member_no_sync(&id).await.ok().flatten();
+                    names.push(member.map_or_else(|| id.localpart().to_owned(), |m| m.name().to_owned()));
+                }
+                if !on_typing(names) {
+                    break;
+                }
             }
         });
         Ok(())
@@ -1238,7 +1277,21 @@ async fn summarize(room: &matrix_sdk::Room) -> RoomSummary {
         low_priority: room.is_low_priority(),
         muted: room.user_defined_notification_mode().await
             == Some(matrix_sdk::notification_settings::RoomNotificationMode::Mute),
+        archived: archived(room, last_ts).await,
     }
+}
+
+/// Archived while nothing happened after it was archived: Beeper brings a
+/// chat back on any new activity, and writes `at_order` 0 to unarchive.
+async fn archived(room: &matrix_sdk::Room, last_ts: Option<u64>) -> bool {
+    let Ok(Some(raw)) = room.account_data(INBOX_DONE.into()).await else { return false };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(raw.json().get()) else { return false };
+    is_archived(&v["content"], last_ts)
+}
+
+fn is_archived(done: &serde_json::Value, last_ts: Option<u64>) -> bool {
+    done["at_order"].as_u64().unwrap_or(0) > 0
+        && done["at_ts"].as_u64().is_some_and(|at| last_ts.is_none_or(|t| t <= at))
 }
 
 #[cfg(test)]
@@ -1247,6 +1300,19 @@ mod tests {
 
     fn ev(v: serde_json::Value) -> TimelineEvent {
         TimelineEvent::from_plaintext(Raw::from_json(serde_json::value::to_raw_value(&v).unwrap()))
+    }
+
+    #[test]
+    fn archive_lasts_until_new_activity() {
+        use serde_json::json;
+        let done = json!({"at_order": 893609165, "at_ts": 2000, "updated_ts": 2000});
+        assert!(super::is_archived(&done, Some(2000)));
+        assert!(super::is_archived(&done, None));
+        // A message after archiving brings the chat back, as in Beeper.
+        assert!(!super::is_archived(&done, Some(2001)));
+        // Beeper unarchives by writing at_order 0 with a fresh at_ts.
+        assert!(!super::is_archived(&json!({"at_order": 0, "at_ts": 9000}), Some(1000)));
+        assert!(!super::is_archived(&json!({}), Some(1000)));
     }
 
     #[test]

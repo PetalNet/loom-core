@@ -69,6 +69,7 @@ class _SameNames extends MockLoom {
         favourite: false,
         lowPriority: false,
         muted: false,
+        archived: false,
       ),
   ]);
 }
@@ -214,6 +215,7 @@ void main() {
       String network,
       List<String> ids, {
       bool direct = true,
+      bool archived = false,
     }) => RoomSummary(
       id: id,
       name: name,
@@ -229,6 +231,7 @@ void main() {
       favourite: false,
       lowPriority: false,
       muted: false,
+      archived: archived,
     );
     final book = PeopleBook([], {}, {}, fromRooms: true);
     final rows = book.inbox("@me:x", [
@@ -253,6 +256,22 @@ void main() {
     check(merged.contact.name).equals("Robin Vale");
     check(merged.unread).equals(2);
     check(rows).length.equals(3);
+    check(merged.folder).equals(Folder.inbox);
+
+    // A merged person leaves the inbox only once every room is archived.
+    Folder folderOf({required bool voice, required bool chat}) => book
+        .inbox("@me:x", [
+          dm("!voice:x", "Robin", 10, "gvoice", [
+            "tel:+13145550100",
+          ], archived: voice),
+          dm("!chat:x", "Robin", 20, "googlechat", [
+            "tel:+13145550100",
+          ], archived: chat),
+        ])
+        .single
+        .folder;
+    check(folderOf(voice: true, chat: false)).equals(Folder.inbox);
+    check(folderOf(voice: true, chat: true)).equals(Folder.archive);
   });
   test("two rooms share one inbox row and timeline; a send uses only the selected room", () async {
     final s = MockLoom();

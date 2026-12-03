@@ -125,6 +125,12 @@ class LiveSession implements LoomSession {
   Future<void> setLowPriority({required String roomId, required bool on}) =>
       handle.setLowPriority(roomId: roomId, on_: on);
   @override
+  Future<void> setArchived({required String roomId, required bool on}) =>
+      handle.setArchived(roomId: roomId, on_: on);
+  @override
+  Stream<List<String>> typing({required String roomId}) =>
+      handle.typing(roomId: roomId);
+  @override
   Future<void> setMuted({required String roomId, required bool on}) =>
       handle.setMuted(roomId: roomId, on_: on);
   @override

@@ -713,6 +713,13 @@ class _ConversationState extends ConsumerState<Conversation> {
     final heardOn = heard == null
         ? null
         : p.routes.where((r) => r.roomId == heard.roomId).firstOrNull?.network;
+    // Typing (stock2, 7): "Ava is typing…" in the header, plus a dots
+    // bubble where their message will land. Every network of the person
+    // counts, since their messages land in this one merged timeline.
+    final typers = {
+      for (final r in p.routes)
+        ...?ref.watch(typingProvider(widget.session, r.roomId)).value,
+    }.toList();
     // Connection trouble lives in the header, in the error colour (stock1, 2).
     final sync = ref.watch(syncStatusProvider(widget.session));
     final offline =
@@ -769,6 +776,13 @@ class _ConversationState extends ConsumerState<Conversation> {
                           ),
                         ),
                       ],
+                    )
+                  else if (typers.isNotEmpty)
+                    Text(
+                      _typingLine(typers),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: type(12, FontWeight.w400, muted(c)),
                     )
                   else if (heard != null && heardOn != null)
                     Ago(
@@ -848,8 +862,12 @@ class _ConversationState extends ConsumerState<Conversation> {
                               16,
                               _band,
                             ),
-                            itemCount: list.length,
-                            itemBuilder: (c, j) {
+                            itemCount: list.length + (typers.isEmpty ? 0 : 1),
+                            itemBuilder: (c, k) {
+                              if (typers.isNotEmpty && k == 0) {
+                                return const _TypingBubble();
+                              }
+                              final j = typers.isEmpty ? k : k - 1;
                               final i = list.length - j - 1;
                               final e = list[i];
                               final prev = i > 0 ? list[i - 1] : null;
@@ -2196,3 +2214,66 @@ class _SendRow extends StatelessWidget {
       ..add(ObjectFlagProperty<ValueChanged<bool>?>.has("onHover", onHover));
   }
 }
+
+/// "Ava is typing…", "Ava and Eli are typing…", "3 people are typing…".
+String _typingLine(List<String> names) => switch (names) {
+  [final a] => "$a is typing…",
+  [final a, final b] => "$a and $b are typing…",
+  _ => "${names.length} people are typing…",
+};
+
+/// stock2, 7: three dots in a received bubble, where their message lands.
+/// The dots pulse in turn; with reduced motion they stay still.
+class _TypingBubble extends HookWidget {
+  const new();
+
+  @override
+  Widget build(BuildContext c) {
+    final still = MediaQuery.disableAnimationsOf(c);
+    final t = useAnimationController(
+      duration: const Duration(milliseconds: 1200),
+    );
+    useEffect(() {
+      if (!still) t.repeat();
+      return null;
+    }, [still]);
+    final v = useAnimation(t);
+    final dot = Theme.of(c).colorScheme.onSurfaceVariant;
+    return Semantics(
+      label: "Typing",
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+            decoration: BoxDecoration(
+              color: _received(c),
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 5,
+              children: [
+                for (var i = 0; i < 3; i++)
+                  Container(
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: dot.withValues(
+                        alpha: still ? .7 : .35 + .65 * _pulse((v - i / 6) % 1),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 0 to 1 and back over the first half of the cycle, then rest.
+double _pulse(double x) => x < .5 ? 1 - (x * 4 - 1).abs() : 0;
