@@ -94,6 +94,21 @@ class _Device extends Fake implements LiveSession {
   String userId() => "@user:loom.test";
 }
 
+class _RunTimeline extends MockLoom {
+  @override
+  Stream<List<TimelineEntry>> timeline({required String roomId}) => Stream.value([
+    for (var i = 0; i < 9; i++)
+      TimelineEntry(
+        id: "run$i", sender: userId(), body: "fixture $i", isOwn: true, kind: "text",
+        ts: BigInt.from(DateTime(2026, 12, 3, 23, 59 + i).millisecondsSinceEpoch),
+        delivery: i == 4 ? "failed" : "sent", edited: false,
+        reactions: i == 2 || i == 5 ? {"love": 1} : {}, myReactions: const [], reactionStates: const {},
+        reactionBridge: const {}, tapbacks: i == 5 ? const {"love": Tapback(step: "failed", retry: true)} : {},
+        readBy: const [], readReceipts: i == 2 || i == 7 ? const [ReadReceipt(userId: "@reader:loom.test")] : [],
+      ),
+  ]);
+}
+
 void main() {
   ageTests();
   testWidgets("verification belongs to this device, not the account", (tester) async {
@@ -174,6 +189,43 @@ void main() {
       final header = find.descendant(of: find.byType(AppBar), matching: find.byType(Avatar));
       final badge = find.descendant(of: header, matching: find.byType(Mark));
       check(badge.evaluate().length).equals(id == "weekenders" ? 1 : 0);
+    }
+  });
+  testWidgets("bubbles tuck only across adjacent edges in a run", (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(420, 1100);
+    addTearDown(tester.view.reset);
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel("com.llfbandit.record/messages"), (_) async => null,
+    );
+    final s = _RunTimeline();
+    final dm = s.book.contacts.firstWhere((p) => p.id == "theo");
+    await tester.pumpWidget(ProviderScope(
+      overrides: [accountProvider.overrideWithBuild((_, _) => s)],
+      child: MaterialApp(home: Conversation(session: s, person: dm, tick: () {})),
+    ));
+    await tester.pumpAndSettle();
+    // Midnight before 1, reactions above 2 and 5, failed send at 4,
+    // failed reaction under 5, visible DM receipt under 7 (not 2).
+    BorderRadius corners(int i) {
+      final clip = tester.widget<ClipRRect>(find.ancestor(
+        of: find.text("fixture $i"), matching: find.byType(ClipRRect),
+      ).first);
+      return clip.borderRadius.resolve(TextDirection.ltr);
+    }
+    check(find.text("Retry")).findsOne();
+    check(find.text("Read")).findsOne();
+    for (var i = 0; i < 9; i++) {
+      final radius = corners(i);
+      check(radius.topRight.x).equals(i == 3 || i == 7 ? 6 : 20);
+      check(radius.bottomRight.x).equals(i == 2 || i == 6 ? 6 : 20);
+    }
+    // Opening metadata inserts a footer into the otherwise flush 2–3 pair.
+    for (final r in <double>[20, 6]) {
+      await tester.tap(find.text("fixture 2"));
+      await tester.pumpAndSettle();
+      check(corners(2).bottomRight.x).equals(r);
+      check(corners(3).topRight.x).equals(r);
     }
   });
   testWidgets(
