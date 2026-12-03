@@ -58,7 +58,12 @@ Stream<List<T>> applyEdits<T>(Stream<ListEdit<T>> edits) =>
 enum Network {
   matrix("Matrix"),
   chat("Google Chat"),
-  discord("Discord");
+  discord("Discord"),
+  instagram("Instagram"),
+  voice("Google Voice"),
+
+  /// A bridge Loom has no mark for yet.
+  bridge("Bridge");
 
   new(this.label);
 

@@ -84,7 +84,7 @@ void main() {
       final scroll = find.byType(CustomScrollView);
       await tester.fling(scroll, const Offset(0, -1300), 2400);
       await tester.pumpAndSettle();
-      final last = tester.getRect(find.widgetWithText(ListTile, "Ruth Finn"));
+      final last = tester.getRect(find.widgetWithText(InkWell, "Ruth Finn").first);
       final fab = tester.getRect(find.byType(FloatingActionButton));
       check(last.bottom).isLessOrEqual(fab.top);
       check(find.text("Low")).findsNothing();

@@ -108,8 +108,18 @@ class Inbox extends HookConsumerWidget {
                 onChanged: (v) => query.value = v,
                 decoration: const InputDecoration(
                   hintText: "Search conversations",
+                  border: InputBorder.none,
                 ),
               ),
+              // Not mocked yet: the toolbar has no avatar (o.png), so account
+              // and settings sit here as a plain placeholder.
+              actions: [
+                IconButton(
+                  tooltip: "Account and Settings",
+                  onPressed: () => go<void>(c, SettingsPage(session: session)),
+                  icon: const Icon(Symbols.account_circle_rounded),
+                ),
+              ],
             )
           : null,
       body: SafeArea(
@@ -237,9 +247,6 @@ class Inbox extends HookConsumerWidget {
                   itemCount: visible.length,
                   itemBuilder: (c, i) {
                     final r = visible[i];
-                    final net = r.contact.routes
-                        .firstWhere((e) => e.roomId == r.latest.roomId)
-                        .network;
                     final unread = read.value.contains(r.contact.id)
                         ? 0
                         : r.unread;
@@ -259,95 +266,41 @@ class Inbox extends HookConsumerWidget {
                             : 1,
                         duration: motion(c),
                         curve: Curves.easeOutBack,
-                        child: ListTile(
+                        // M3 two-line list item, per the mocks: 72 dp, 40 dp
+                        // avatar, 16/24 insets; unread is a bold name, a
+                        // primary time and a primary count badge.
+                        child: InkWell(
                           onTap: () => pick(r),
-                          minTileHeight: 80,
-                          minVerticalPadding: 8,
-                          horizontalTitleGap: 9,
-                          contentPadding: const EdgeInsets.only(
-                            left: 23,
-                            right: 16,
-                          ),
-                          leading: Hero(
-                            tag: r.contact.id,
-                            child: Avatar(
-                              r.contact,
-                              size: 48,
-                              active: unread > 0 ? r.latest.roomId : null,
-                            ),
-                          ),
-                          title: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  r.contact.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(c).textTheme.bodyLarge!
-                                      .copyWith(
-                                        fontWeight: unread > 0
-                                            ? FontWeight.w600
-                                            : FontWeight.w500,
-                                      ),
-                                ),
+                          child: SizedBox(
+                            height: 72,
+                            child: Padding(
+                              padding: const EdgeInsets.only(
+                                left: 16,
+                                right: 24,
                               ),
-                              const SizedBox(width: 10),
-                              Ago(
-                                r.latest.time,
-                                style: type(
-                                  13,
-                                  FontWeight.w400,
-                                  muted(c),
-                                ).merge(figures),
-                              ),
-                            ],
-                          ),
-                          subtitle: Padding(
-                            padding: const EdgeInsets.only(top: 3),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    server == null
-                                        ? r.latest.body
-                                        : "$server · ${r.latest.body}",
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: Theme.of(c).textTheme.bodyMedium!
-                                        .copyWith(
-                                          height: 1.35,
-                                          color: unread > 0
-                                              ? Theme.of(c)
-                                                    .colorScheme
-                                                    .onSurface
-                                              : muted(c),
-                                          fontWeight: unread > 0
-                                              ? FontWeight.w500
-                                              : FontWeight.w400,
-                                        ),
-                                  ),
-                                ),
-                                if (unread > 0)
-                                  Container(
-                                    margin: const EdgeInsets.only(left: 8),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: dye(net),
-                                      borderRadius: BorderRadius.circular(20),
-                                    ),
-                                    child: Text(
-                                      "$unread",
-                                      style: type(
-                                        12,
-                                        FontWeight.w400,
-                                        Colors.white,
-                                      ).merge(figures),
+                              child: Row(
+                                children: [
+                                  Hero(
+                                    tag: r.contact.id,
+                                    child: Avatar(
+                                      r.contact,
+                                      size: 40,
+                                      active: r.latest.roomId,
                                     ),
                                   ),
-                              ],
+                                  const SizedBox(width: 16),
+                                  Expanded(
+                                    child: _RowText(
+                                      name: r.contact.name,
+                                      time: r.latest.time,
+                                      preview: server == null
+                                          ? r.latest.body
+                                          : "$server · ${r.latest.body}",
+                                      unread: unread,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
@@ -360,204 +313,37 @@ class Inbox extends HookConsumerWidget {
                 ),
               ],
             ),
-            if (!search)
+            if (!search) ...[
+              // A solid band behind the floating toolbar (mock o.png and
+              // desktop9), so rows never show through under it.
               Positioned(
                 left: 0,
                 right: 0,
                 bottom: 0,
-                height: 68,
+                height: 88,
                 child: IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          Theme.of(c).scaffoldBackgroundColor
-                              .withValues(alpha: 0),
-                          Theme.of(c).scaffoldBackgroundColor,
-                        ],
-                        stops: const [0, .65],
-                      ),
-                    ),
+                  child: ColoredBox(
+                    color: Theme.of(c).scaffoldBackgroundColor,
                   ),
                 ),
               ),
-            if (!search)
               Positioned(
-                left: 12,
-                right: 12,
-                bottom: 8,
-                child: SizedBox(
-                  height: 44,
-                  child: Row(
-                    children: [
-                      SizedBox.square(
-                        dimension: 44,
-                        child: IconButton(
-                          tooltip: "Account and Settings",
-                          style: IconButton.styleFrom(
-                            padding: const EdgeInsets.all(4),
-                            side: const BorderSide(color: blue, width: 2),
-                            backgroundColor: Theme.of(c)
-                                .scaffoldBackgroundColor,
-                          ),
-                          onPressed: () =>
-                              go<void>(c, SettingsPage(session: session)),
-                          icon: CircleAvatar(
-                            radius: 18,
-                            backgroundColor: plate(c),
-                            backgroundImage: session is MockLoom
-                                ? const AssetImage("assets/avatars/account.jpg")
-                                : null,
-                            child: session is MockLoom
-                                ? null
-                                : Text(
-                                    session
-                                        .userId()
-                                        .replaceFirst("@", "")
-                                        .characters
-                                        .take(1)
-                                        .toString()
-                                        .toUpperCase(),
-                                    style: type(16, FontWeight.w600),
-                                  ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Material(
-                          color: const Color(0xff1f1f22),
-                          shape: const StadiumBorder(),
-                          child: Padding(
-                            padding: const EdgeInsets.all(3),
-                            child: Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                AnimatedAlign(
-                                  alignment: Alignment(switch (filter.value) {
-                                    "Channels" => 0,
-                                    "Agents" => 1,
-                                    _ => -1,
-                                  }, 0),
-                                  duration: motion(c),
-                                  curve: Curves.easeOutCubic,
-                                  child: const FractionallySizedBox(
-                                    widthFactor: 1 / 3,
-                                    heightFactor: 1,
-                                    child: DecoratedBox(
-                                      decoration: ShapeDecoration(
-                                        color: chipPaper,
-                                        shape: StadiumBorder(),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                Row(
-                                  children: [
-                                    for (final (name, icon) in const [
-                                      ("Chats", Symbols.chat_bubble_rounded),
-                                      ("Channels", Symbols.tag_rounded),
-                                      ("Agents", Symbols.smart_toy_rounded),
-                                    ])
-                                      Expanded(
-                                        child: Tooltip(
-                                          message: name,
-                                          child: Semantics(
-                                            button: true,
-                                            selected: name == filter.value,
-                                            child: InkWell(
-                                              borderRadius:
-                                                  BorderRadius.circular(24),
-                                              onTap: () {
-                                                ref
-                                                    .read(
-                                                      preferencesProvider
-                                                          .notifier,
-                                                    )
-                                                    .tick();
-                                                scroll.jumpTo(0);
-                                                filter.value = name;
-                                              },
-                                              child: Center(
-                                                child: name == filter.value
-                                                    ? FittedBox(
-                                                        fit: BoxFit.scaleDown,
-                                                        child: Row(
-                                                          mainAxisSize:
-                                                              MainAxisSize.min,
-                                                          children: [
-                                                            Icon(
-                                                              icon,
-                                                              color: chipInk,
-                                                              size: 18,
-                                                            ),
-                                                            const SizedBox(
-                                                              width: 3,
-                                                            ),
-                                                            Text(
-                                                              name,
-                                                              style: type(
-                                                                12,
-                                                                FontWeight.w600,
-                                                                chipInk,
-                                                              ),
-                                                            ),
-                                                          ],
-                                                        ),
-                                                      )
-                                                    : Icon(
-                                                        icon,
-                                                        color: const Color(
-                                                          0xffbbbbbb,
-                                                        ),
-                                                        size: 22,
-                                                      ),
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      SizedBox.square(
-                        dimension: 44,
-                        child: IconButton.filled(
-                          tooltip: "Search",
-                          style: IconButton.styleFrom(
-                            backgroundColor: const Color(0xff1f1f22),
-                            foregroundColor: chipPaper,
-                          ),
-                          onPressed: () => go<void>(
-                            c,
-                            Inbox(session: session, search: true),
-                          ),
-                          icon: const Icon(Symbols.search_rounded),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      SizedBox.square(
-                        dimension: 44,
-                        child: FloatingActionButton(
-                          tooltip: "New chat",
-                          backgroundColor: blue,
-                          foregroundColor: Colors.white,
-                          shape: const CircleBorder(),
-                          onPressed: () => directory("New chat"),
-                          child: const Icon(Symbols.edit_square_rounded),
-                        ),
-                      ),
-                    ],
-                  ),
+                left: 16,
+                right: 16,
+                bottom: 18,
+                child: _Toolbar(
+                  selected: filter.value,
+                  onSearch: () =>
+                      go<void>(c, Inbox(session: session, search: true)),
+                  onSelect: (name) {
+                    ref.read(preferencesProvider.notifier).tick();
+                    if (scroll.hasClients) scroll.jumpTo(0);
+                    filter.value = name;
+                  },
+                  onNewChat: () => directory("New chat"),
                 ),
               ),
+            ],
           ],
         ),
       ),
@@ -570,6 +356,256 @@ class Inbox extends HookConsumerWidget {
     properties
       ..add(DiagnosticsProperty<LoomSession>("session", session))
       ..add(DiagnosticsProperty<bool>("search", search));
+  }
+}
+
+class _RowText extends StatelessWidget {
+  const new({
+    required this.name,
+    required this.time,
+    required this.preview,
+    required this.unread,
+  });
+  final String name;
+  final DateTime time;
+  final String preview;
+  final int unread;
+
+  @override
+  Widget build(BuildContext c) {
+    final cs = Theme.of(c).colorScheme;
+    final bold = unread > 0;
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            Expanded(
+              child: Text(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: type(
+                  16,
+                  bold ? FontWeight.w700 : FontWeight.w500,
+                  cs.onSurface,
+                ).copyWith(letterSpacing: .15),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Ago(
+              time,
+              style: type(
+                12,
+                bold ? FontWeight.w600 : FontWeight.w400,
+                bold ? cs.primary : cs.onSurfaceVariant,
+              ).merge(figures),
+            ),
+          ],
+        ),
+        const SizedBox(height: 2),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                preview,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: type(
+                  14,
+                  FontWeight.w400,
+                  bold ? cs.onSurface : cs.onSurfaceVariant,
+                ).copyWith(letterSpacing: .25),
+              ),
+            ),
+            if (bold) ...[
+              const SizedBox(width: 8),
+              Container(
+                constraints: const BoxConstraints(minWidth: 20),
+                height: 20,
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: cs.primary,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  "$unread",
+                  style: type(12, FontWeight.w700, cs.onPrimary).merge(figures),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ],
+    );
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(StringProperty("name", name))
+      ..add(DiagnosticsProperty<DateTime>("time", time))
+      ..add(StringProperty("preview", preview))
+      ..add(IntProperty("unread", unread));
+  }
+}
+
+/// The inbox's M3 floating toolbar (locked 12-02 18:41, mock o.png): search,
+/// a divider, then fixed window slots (selected 112 dp with its label, others
+/// 42 dp), and a separate 52 dp New chat FAB. Agents is off by default.
+class _Toolbar extends StatelessWidget {
+  const new({
+    required this.selected,
+    required this.onSearch,
+    required this.onSelect,
+    required this.onNewChat,
+  });
+  final String selected;
+  final VoidCallback onSearch;
+  final ValueChanged<String> onSelect;
+  final VoidCallback onNewChat;
+
+  static const List<(String, IconData)> _windows = [
+    ("Chats", Symbols.chat_bubble_rounded),
+    ("Channels", Symbols.tag_rounded),
+  ];
+
+  @override
+  Widget build(BuildContext c) {
+    final cs = Theme.of(c).colorScheme;
+    const shadow = [
+      BoxShadow(color: Color(0x99000000), blurRadius: 8, offset: Offset(0, 2)),
+    ];
+    return SizedBox(
+      height: 52,
+      child: Row(
+        children: [
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: cs.surfaceContainerHigh,
+              borderRadius: BorderRadius.circular(26),
+              boxShadow: shadow,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 7),
+              child: Row(
+                children: [
+                  SizedBox.square(
+                    dimension: 38,
+                    child: IconButton(
+                      tooltip: "Search",
+                      padding: EdgeInsets.zero,
+                      color: cs.onSurfaceVariant,
+                      onPressed: onSearch,
+                      icon: const Icon(Symbols.search_rounded, size: 21),
+                    ),
+                  ),
+                  Container(
+                    width: 1,
+                    height: 24,
+                    margin: const EdgeInsets.symmetric(horizontal: 5),
+                    color: cs.outlineVariant,
+                  ),
+                  for (final (name, icon) in _windows)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 3),
+                      child: Semantics(
+                        button: true,
+                        selected: name == selected,
+                        label: name,
+                        child: Tooltip(
+                          message: name,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(19),
+                            onTap: () => onSelect(name),
+                            child: AnimatedContainer(
+                              duration: motion(c),
+                              curve: Curves.easeOutCubic,
+                              width: name == selected ? 112 : 42,
+                              height: 38,
+                              decoration: BoxDecoration(
+                                color: name == selected
+                                    ? cs.secondaryContainer
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(19),
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    icon,
+                                    size: 21,
+                                    fill: name == selected ? 1 : 0,
+                                    color: name == selected
+                                        ? cs.onSecondaryContainer
+                                        : cs.onSurfaceVariant,
+                                  ),
+                                  if (name == selected) ...[
+                                    const SizedBox(width: 7),
+                                    Flexible(
+                                      child: Text(
+                                        name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.clip,
+                                        style: type(
+                                          14,
+                                          FontWeight.w600,
+                                          cs.onSecondaryContainer,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          const Spacer(),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(17),
+              boxShadow: shadow,
+            ),
+            child: SizedBox.square(
+              dimension: 52,
+              child: FloatingActionButton(
+                tooltip: "New chat",
+                heroTag: null,
+                elevation: 0,
+                backgroundColor: cs.primaryContainer,
+                foregroundColor: cs.onPrimaryContainer,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(17),
+                ),
+                onPressed: onNewChat,
+                child: const Icon(Symbols.add_rounded, size: 26),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(StringProperty("selected", selected))
+      ..add(ObjectFlagProperty<VoidCallback>.has("onSearch", onSearch))
+      ..add(ObjectFlagProperty<ValueChanged<String>>.has("onSelect", onSelect))
+      ..add(ObjectFlagProperty<VoidCallback>.has("onNewChat", onNewChat));
   }
 }
 
