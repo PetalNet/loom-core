@@ -1079,7 +1079,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                                       : firstInRun
                                       ? 8
                                       : 2,
-                                  child: AnimatedContainer(
+                                  buildRow: (bubbleKey) => AnimatedContainer(
                                     duration: const Duration(milliseconds: 300),
                                     decoration: BoxDecoration(
                                       color: _flash == key
@@ -1162,6 +1162,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                                                                     : 10,
                                                               ),
                                                         child: ClipRRect(
+                                                          key: bubbleKey,
                                                           borderRadius:
                                                               _corners(
                                                                 own: own,

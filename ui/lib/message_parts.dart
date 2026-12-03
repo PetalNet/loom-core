@@ -404,14 +404,14 @@ class SwipeToReply extends HookWidget {
 /// hooks toward it. [x] is the stroke's position from the start edge,
 /// [reach] how far the curve reaches toward the bubble, and [gap] the
 /// spacing above this item that the line has to bridge.
-class ThreadLine extends StatelessWidget {
+class ThreadLine extends HookWidget {
   const new({
     required this.into,
     required this.onward,
     required this.x,
     required this.reach,
     required this.gap,
-    required this.child,
+    required this.buildRow,
     super.key,
   });
   final bool into;
@@ -419,7 +419,9 @@ class ThreadLine extends StatelessWidget {
   final double x;
   final double reach;
   final double gap;
-  final Widget child;
+
+  /// Attach the key to the bubble, excluding the day, sender and receipts.
+  final Widget Function(Key? bubbleKey) buildRow;
 
   @override
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
@@ -429,24 +431,42 @@ class ThreadLine extends StatelessWidget {
       ..add(DiagnosticsProperty<bool>("onward", onward))
       ..add(DoubleProperty("x", x))
       ..add(DoubleProperty("reach", reach))
+      ..add(ObjectFlagProperty<Widget Function(Key?)>.has("buildRow", buildRow))
       ..add(DoubleProperty("gap", gap));
   }
 
   @override
-  Widget build(BuildContext c) => !into && !onward
-      ? child
-      : CustomPaint(
-          painter: _ThreadPainter(
-            into: into,
-            onward: onward,
-            x: x,
-            reach: reach,
-            gap: gap,
-            color: Theme.of(c).colorScheme.outlineVariant,
-            rtl: Directionality.of(c) == TextDirection.rtl,
-          ),
-          child: child,
-        );
+  Widget build(BuildContext c) {
+    final key = useMemoized(() => into != onward ? GlobalKey() : null, [
+      into != onward,
+    ]);
+    final child = buildRow(key);
+    if (!into && !onward) return child;
+    return CustomPaint(
+      painter: _ThreadPainter(
+        into: into,
+        onward: onward,
+        x: x,
+        reach: reach,
+        gap: gap,
+        color: Theme.of(c).colorScheme.outlineVariant,
+        rtl: Directionality.of(c) == TextDirection.rtl,
+        bubbleCenter: key == null
+            ? null
+            : () {
+                final bubble =
+                    key.currentContext!.findRenderObject()! as RenderBox;
+                return bubble
+                    .localToGlobal(
+                      bubble.size.center(Offset.zero),
+                      ancestor: c.findRenderObject(),
+                    )
+                    .dy;
+              },
+      ),
+      child: child,
+    );
+  }
 }
 
 class _ThreadPainter extends CustomPainter {
@@ -458,6 +478,7 @@ class _ThreadPainter extends CustomPainter {
     required this.gap,
     required this.color,
     required this.rtl,
+    required this.bubbleCenter,
   });
   final bool into;
   final bool onward;
@@ -466,12 +487,13 @@ class _ThreadPainter extends CustomPainter {
   final double reach;
   final double gap;
   final Color color;
+  final double Function()? bubbleCenter;
 
   @override
   void paint(Canvas canvas, Size size) {
     final px = rtl ? size.width - x : x;
     final dir = rtl ? -1.0 : 1.0;
-    final mid = size.height / 2;
+    final mid = bubbleCenter?.call() ?? 0;
     const r = 12.0;
     final paint = Paint()
       ..color = color
@@ -505,6 +527,7 @@ class _ThreadPainter extends CustomPainter {
       o.x != x ||
       o.reach != reach ||
       o.gap != gap ||
+      o.bubbleCenter != bubbleCenter ||
       o.color != color ||
       o.rtl != rtl;
 }
