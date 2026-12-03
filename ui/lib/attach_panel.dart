@@ -138,7 +138,9 @@ class _AttachPanelState extends State<AttachPanel> {
   Widget build(BuildContext c) {
     final s = Theme.of(c).colorScheme;
     final library = widget.library;
-    final count = _recent ? photos.length : 1 + library.length;
+    // Browse comes first everywhere: on phones it opens the system photo
+    // picker with multi-select, for older photos or limited access.
+    final count = 1 + (_recent ? photos.length : library.length);
     Widget tile({
       required Widget image,
       required int n,
@@ -250,21 +252,16 @@ class _AttachPanelState extends State<AttachPanel> {
                         style: type(13, FontWeight.w400, s.error),
                       ),
                     ),
-                  const SizedBox(height: 10),
+                  if (_recent && !loading && !access)
+                    TextButton(
+                      onPressed: () => load(true),
+                      child: const Text("Allow access to recent photos"),
+                    )
+                  else
+                    const SizedBox(height: 10),
                   Expanded(
-                    child: _recent && photos.isEmpty
-                        ? Center(
-                            child: loading
-                                ? const KnotLoader()
-                                : access
-                                ? const Text("No recent photos on this device.")
-                                : TextButton(
-                                    onPressed: () => load(true),
-                                    child: const Text(
-                                      "Allow access to recent photos",
-                                    ),
-                                  ),
-                          )
+                    child: _recent && photos.isEmpty && loading
+                        ? const Center(child: KnotLoader())
                         : GridView.builder(
                             padding: const EdgeInsets.only(bottom: 12),
                             gridDelegate:
@@ -275,10 +272,10 @@ class _AttachPanelState extends State<AttachPanel> {
                                 ),
                             itemCount: count,
                             itemBuilder: (c, i) {
-                              if (_recent) {
-                                final a = photos[i];
+                              if (_recent && i > 0) {
+                                final a = photos[i - 1];
                                 return tile(
-                                  label: "Recent photo ${i + 1}",
+                                  label: "Recent photo $i",
                                   n: number(paths[a.id]),
                                   onTap: () => unawaited(toggleAsset(a)),
                                   image: AssetEntityImage(
