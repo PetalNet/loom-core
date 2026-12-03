@@ -1322,7 +1322,9 @@ fn entry(item: &Arc<TimelineItem>, me: Option<&matrix_sdk::ruma::UserId>, bridge
             TimelineDetails::Ready(e) => (
                 Some(e.sender.to_string()),
                 profile_name(&e.sender_profile),
-                Some(preview_text(&e.content)),
+                // The SDK leaves `in_reply_to` empty on embedded events, so a
+                // quoted reply's own fallback survives `content_text`.
+                Some(strip_reply_fallback(&preview_text(&e.content)).to_owned()),
             ),
             _ => (None, None, None),
         };

@@ -381,6 +381,7 @@ Event _eventFrom(Map<String, Object?> m) => (
   rejected: null,
   myReactions: const <String, String>{},
   tapbacks: const <String, Tapback>{},
+  eventId: null,
   geo: null,
   sender: m["s"] as String?,
   senderName: m["sn"] as String?,

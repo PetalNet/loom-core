@@ -173,6 +173,42 @@ class _ConversationState extends ConsumerState<Conversation> {
     if (mounted) setState(() => unreadAtOpen = 0);
   }
 
+  /// Tapping a quote: page up until the original is built, bring it into
+  /// view and flash it.
+  Future<void> jumpToEvent(String eventId) async {
+    final e = _shown.where((e) => e.eventId == eventId).firstOrNull;
+    if (e == null) return;
+    final key = (e.roomId, e.id);
+    setState(() => _jumpTarget = key);
+    await WidgetsBinding.instance.endOfFrame;
+    for (var i = 0; i < 200 && _jumpKey.currentContext == null; i++) {
+      if (!scroll.hasClients) return;
+      final p = scroll.position;
+      if (p.pixels >= p.maxScrollExtent) break;
+      scroll.jumpTo(
+        math.min(p.pixels + p.viewportDimension, p.maxScrollExtent),
+      );
+      await WidgetsBinding.instance.endOfFrame;
+    }
+    final target = _jumpKey.currentContext;
+    if (target != null && target.mounted && mounted) {
+      await Scrollable.ensureVisible(
+        target,
+        alignment: .5,
+        duration: motion(target),
+      );
+    }
+    if (!mounted) return;
+    setState(() => _flash = key);
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    if (mounted && _flash == key) {
+      setState(() {
+        _flash = null;
+        _jumpTarget = null;
+      });
+    }
+  }
+
   (String, String)? expanded;
   String? error;
   final recorder = AudioRecorder();
@@ -193,6 +229,12 @@ class _ConversationState extends ConsumerState<Conversation> {
 
   /// The message the composer replies to (reply bar A1).
   Event? replyTo;
+
+  /// The item a tapped quote jumps to, and the one flashing after a jump.
+  (String, String)? _jumpTarget;
+  (String, String)? _flash;
+  final GlobalKey _jumpKey = GlobalKey();
+  List<Event> _shown = const [];
 
   /// Newest event per room this device sent a read receipt for.
   final _readUpTo = <String, String>{};
@@ -744,6 +786,7 @@ class _ConversationState extends ConsumerState<Conversation> {
     final lastRead = list
         .where((e) => facesAt.containsKey((e.roomId, e.id)))
         .lastOrNull;
+    _shown = list;
     // Header per the mocks: 64 dp, 40 dp avatar with its badge, name, and a
     // status line ("Active on X · 2m", from their latest message here).
     final heard = list.where((e) => e.delivery == Delivery.received).lastOrNull;
@@ -989,10 +1032,16 @@ class _ConversationState extends ConsumerState<Conversation> {
                                       Delivery.read => "Read",
                                       _ => "Sent",
                                     };
-                              return Padding(
-                                key:
-                                    unreadAtOpen > 0 &&
-                                        i == list.length - unreadAtOpen
+                              return AnimatedContainer(
+                                duration: const Duration(milliseconds: 300),
+                                color: _flash == key
+                                    ? Theme.of(c).colorScheme.primary
+                                          .withValues(alpha: .16)
+                                    : Colors.transparent,
+                                key: _jumpTarget == key
+                                    ? _jumpKey
+                                    : unreadAtOpen > 0 &&
+                                          i == list.length - unreadAtOpen
                                     ? firstUnread
                                     : ValueKey(key),
                                 // Mock spacing: 4 dp between bubbles.
@@ -1622,7 +1671,14 @@ class _ConversationState extends ConsumerState<Conversation> {
           : CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (e.reply case final q?) ReplyQuoteView(quote: q, color: ink),
+        if (e.reply case final q?)
+          ReplyQuoteView(
+            quote: q,
+            color: ink,
+            hue: nameHue(q.sender ?? q.senderName ?? ""),
+            own: q.sender == widget.session.userId(),
+            onTap: () => unawaited(jumpToEvent(q.eventId)),
+          ),
         if (media != null && _isTile(e)) ...[
           MediaView(
             session: widget.session,

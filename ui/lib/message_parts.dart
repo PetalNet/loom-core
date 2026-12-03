@@ -5,6 +5,7 @@ import "dart:typed_data";
 
 import "package:flutter_hooks/flutter_hooks.dart";
 
+import "body_text.dart";
 import "style.dart";
 
 /// An image or video poster from the timeline, downloaded (and decrypted) by
@@ -206,43 +207,84 @@ class MediaView extends HookWidget {
 /// The replied-to message inside the top of the bubble (Parker 12-02 20:55):
 /// sender's name and a coloured bar, then one line of the message.
 class ReplyQuoteView extends StatelessWidget {
-  const new({required this.quote, required this.color, super.key});
+  const new({
+    required this.quote,
+    required this.color,
+    required this.hue,
+    this.own = false,
+    this.onTap,
+    super.key,
+  });
   final ReplyQuote quote;
+
+  /// The bubble's text colour.
   final Color color;
+
+  /// The quoted sender's hue: the bar and their name.
+  final Color hue;
+  final bool own;
+  final VoidCallback? onTap;
 
   @override
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
     super.debugFillProperties(properties);
     properties
       ..add(DiagnosticsProperty<ReplyQuote>("quote", quote))
-      ..add(ColorProperty("color", color));
+      ..add(ColorProperty("color", color))
+      ..add(ColorProperty("hue", hue))
+      ..add(DiagnosticsProperty<bool>("own", own))
+      ..add(ObjectFlagProperty<VoidCallback?>.has("onTap", onTap));
   }
 
+  // Beeper-style (locked 20:55): the quote sits inside the top of the
+  // bubble on a faint tint, the sender's name in their hue over a bar.
   @override
-  Widget build(BuildContext c) => Container(
-    margin: const EdgeInsets.only(bottom: 6),
-    padding: const EdgeInsets.only(left: 8),
-    decoration: BoxDecoration(
-      border: BorderDirectional(
-        start: BorderSide(color: color.withValues(alpha: .7), width: 3),
+  Widget build(BuildContext c) => GestureDetector(
+    onTap: onTap,
+    behavior: HitTestBehavior.opaque,
+    child: Container(
+      margin: const EdgeInsets.only(bottom: 6),
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: .08),
+        borderRadius: BorderRadius.circular(10),
       ),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          quote.senderName ?? quote.sender ?? "Reply",
-          style: type(13, FontWeight.w600, color),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
+      child: IntrinsicHeight(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(width: 3, color: hue),
+            Flexible(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 5, 10, 6),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      own ? "You" : quote.senderName ?? quote.sender ?? "Reply",
+                      style: type(13, FontWeight.w600, hue),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Text(
+                      previewOf(plain(quote.body ?? "…")),
+                      style: type(
+                        13,
+                        FontWeight.w400,
+                        color.withValues(alpha: .75),
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ),
-        Text(
-          plain(quote.body ?? "…"),
-          style: type(13, FontWeight.w400, color.withValues(alpha: .8)),
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
-      ],
+      ),
     ),
   );
 }

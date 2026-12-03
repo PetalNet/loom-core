@@ -184,6 +184,9 @@ typedef Event = ({
   /// This account's tapbacks by key with their receipt step (#5).
   Map<String, Tapback> tapbacks,
 
+  /// The Matrix event ID once the server has it; replies point at it.
+  String? eventId,
+
   /// A shared location: its RFC 5870 `geo:` URI.
   String? geo,
 
@@ -320,6 +323,7 @@ class PeopleBook {
           rejected: null,
           myReactions: const <String, String>{},
           tapbacks: const <String, Tapback>{},
+          eventId: null,
           geo: null,
           sender: null,
           senderName: null,
@@ -395,6 +399,7 @@ List<Event> roomEvents(String me, String roomId, List<TimelineEntry> entries) =>
                 : null,
             myReactions: e.reactionStates,
             tapbacks: e.tapbacks,
+            eventId: e.eventId,
             geo: e.geoUri,
             sender: e.sender,
             senderName: e.senderName,
