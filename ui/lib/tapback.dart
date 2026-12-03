@@ -127,7 +127,7 @@ class _One extends StatelessWidget {
           child: CustomPaint(
             size: const Size.square(Tapbacks.box),
             painter: _Dots(
-              fill: mine ? cs.primary : cs.surfaceContainerHighest,
+              fill: mine ? cs.primary : cs.surfaceContainerHigh,
               line: failed ? cs.error : (mine ? null : cs.outline),
               ring: Theme.of(c).scaffoldBackgroundColor,
               tailLeft: tailLeft,

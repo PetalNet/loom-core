@@ -100,7 +100,7 @@ class _VerifySheet extends HookWidget {
           final next = await h.verificationState(flowId: flow.value!);
           if (!live) return;
           snap.value = next;
-          if (next.state == "ready" && incoming == null && !started.value) {
+          if (next.state == "ready" && !started.value) {
             started.value = true;
             await act(VerificationAction.start);
           } else if (next.state == "sas" &&
@@ -278,18 +278,41 @@ class _VerifySheet extends HookWidget {
         ),
       ];
     } else {
+      // Requested, accepted, then the emoji exchange; the compare itself
+      // is the last step.
+      final (step, label) = switch (state) {
+        "ready" => (2, "Starting the emoji compare"),
+        "sas" => (3, "Exchanging keys"),
+        _ => (1, "Waiting for a device to accept"),
+      };
+      final waiting = state == "ready" || state == "sas";
       body = [
         header(
           Symbols.devices_rounded,
-          state == "sas"
-              ? "Waiting for the other device"
-              : "Check your other devices",
-          state == "sas"
-              ? "Confirm on the other device to see the emoji."
+          waiting ? "Waiting for the other device" : "Check your other devices",
+          waiting
+              ? "Keep both devices open. The emoji appear here in a moment."
               : "Accept the request on any device where you're signed in. "
                     "The first one to accept is used.",
         ),
-        const SizedBox(height: 56, child: KnotLoader()),
+        Column(
+          spacing: 8,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(2),
+              child: LinearProgressIndicator(
+                value: step / 4,
+                minHeight: 4,
+                color: cs.primary,
+                backgroundColor: cs.surfaceContainerHighest,
+              ),
+            ),
+            Text(
+              "Step $step of 4 · $label",
+              style: type(12, FontWeight.w500, cs.onSurfaceVariant),
+            ),
+          ],
+        ),
         pill(
           "Cancel",
           () async {
