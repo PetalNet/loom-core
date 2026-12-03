@@ -7,6 +7,7 @@ environment:
   sdk: ^3.14.0
 
 dependencies:
+  emoji_picker_flutter: ^4.5.4
   fast_immutable_collections: ^12.0.2
   file_selector: ^1.1.0
   flutter:
@@ -68,6 +69,7 @@ flutter:
     - third_party/openbubbles/LICENSE
     - third_party/openbubbles/NOTICE
     - third_party/openbubbles/assets/
+    - assets/badges/
     - assets/element.svg
     - assets/loom-logo.svg
     - assets/matrix.svg

@@ -26,8 +26,6 @@ export "package:material_ui/material_ui.dart";
 export "loom.dart";
 
 const blue = Color(0xff2d6cf6);
-const _sheet = Color(0xff18181a);
-const _tile = Color(0xff26262a);
 const chipIdle = Color(0xff1d1d1f);
 const chipPaper = Color(0xfff2f2f2);
 const chipInk = Color(0xff111111);
@@ -37,74 +35,52 @@ const figures = TextStyle(
   fontFeatures: [FontFeature.tabularFigures()],
 );
 bool dark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
-Color muted(BuildContext c) =>
-    dark(c) ? const Color(0xffa8a8a8) : const Color(0xff545c63);
-Color plate(BuildContext c) => dark(c) ? _tile : const Color(0xffe9ecee);
+Color muted(BuildContext c) => Theme.of(c).colorScheme.onSurfaceVariant;
+Color plate(BuildContext c) => Theme.of(c).colorScheme.surfaceContainer;
+
+/// The Material theme of the locked mocks (Parker 12-02 20:06 and 00:56: M3
+/// roles, not hand-picked colours). Dark is the mocks' tonal scheme from the
+/// Loom blue seed; light is the same seed's M3 light scheme.
+const _seed = Color(0xff415f91);
+const _night = ColorScheme(
+  brightness: Brightness.dark,
+  primary: Color(0xffadc6ff),
+  onPrimary: Color(0xff002e69),
+  primaryContainer: Color(0xff284777),
+  onPrimaryContainer: Color(0xffd9e2ff),
+  secondary: Color(0xffbec6dc),
+  onSecondary: Color(0xff283141),
+  secondaryContainer: Color(0xff2b3a5c),
+  onSecondaryContainer: Color(0xffd9e2ff),
+  tertiary: Color(0xffddbce0),
+  onTertiary: Color(0xff3f2844),
+  error: Color(0xffffb4ab),
+  onError: Color(0xff690005),
+  errorContainer: Color(0xff93000a),
+  onErrorContainer: Color(0xffffdad6),
+  surface: Color(0xff111318),
+  onSurface: Color(0xffe2e2e9),
+  onSurfaceVariant: Color(0xffc4c6cf),
+  surfaceContainerLowest: Color(0xff0c0e13),
+  surfaceContainerLow: Color(0xff191c20),
+  surfaceContainer: Color(0xff1d2024),
+  surfaceContainerHigh: Color(0xff282a2f),
+  surfaceContainerHighest: Color(0xff33353a),
+  outline: Color(0xff8e9099),
+  outlineVariant: Color(0xff44474e),
+  inverseSurface: Color(0xffe2e2e9),
+  onInverseSurface: Color(0xff2e3036),
+  inversePrimary: Color(0xff415f91),
+);
 ThemeData theme({required bool night}) {
-  final bg = night ? const Color(0xff0a0a0a) : const Color(0xfffafaf8);
-  final scheme = night
-      ? ColorScheme.dark(
-          primary: chipPaper,
-          onPrimary: chipInk,
-          secondary: chipPaper,
-          onSecondary: chipInk,
-          secondaryContainer: const Color(0xff26324a),
-          onSecondaryContainer: chipPaper,
-          surface: bg,
-          onSurface: chipPaper,
-          onSurfaceVariant: const Color(0xffa8a8a8),
-          surfaceContainerLowest: bg,
-          surfaceContainerLow: _sheet,
-          surfaceContainer: _sheet,
-          surfaceContainerHigh: _tile,
-          surfaceContainerHighest: _tile,
-          surfaceTint: Colors.transparent,
-        )
-      : ColorScheme.fromSeed(seedColor: blue)
-            .copyWith(surface: bg, primary: const Color(0xff27292b));
+  final scheme = night ? _night : ColorScheme.fromSeed(seedColor: _seed);
   return ThemeData(
     colorScheme: scheme,
     fontFamily: textFamily,
-    scaffoldBackgroundColor: bg,
-    applyElevationOverlayColor: false,
-    bottomSheetTheme: BottomSheetThemeData(
-      backgroundColor: night ? _sheet : null,
-      modalBackgroundColor: night ? _sheet : null,
-      surfaceTintColor: Colors.transparent,
-      elevation: 0,
-      modalElevation: 0,
-    ),
-    chipTheme: ChipThemeData(
-      backgroundColor: night ? chipIdle : null,
-      selectedColor: night ? chipPaper : null,
-      surfaceTintColor: Colors.transparent,
-      elevation: 0,
-      pressElevation: 0,
-      labelStyle: night
-          ? TextStyle(
-              color: WidgetStateColor.resolveWith(
-                (states) =>
-                    states.contains(WidgetState.selected) ? chipInk : chipPaper,
-              ),
-            )
-          : null,
-    ),
-    cardTheme: CardThemeData(
-      color: night ? _tile : null,
-      elevation: 0,
-      surfaceTintColor: Colors.transparent,
-    ),
+    scaffoldBackgroundColor: scheme.surface,
     appBarTheme: AppBarTheme(
-      backgroundColor: bg,
+      backgroundColor: scheme.surface,
       surfaceTintColor: Colors.transparent,
-    ),
-    inputDecorationTheme: InputDecorationTheme(
-      filled: true,
-      fillColor: night ? _tile : const Color(0xffe9ecee),
-      border: const OutlineInputBorder(
-        borderSide: BorderSide.none,
-        borderRadius: BorderRadius.all(Radius.circular(2)),
-      ),
     ),
   );
 }
@@ -171,61 +147,45 @@ class Section extends StatelessWidget {
   }
 }
 
+/// The network's brand colour, used only for its name in the composer label
+/// (D4, locked 12-02 23:58); everything else uses ColorScheme roles.
 Color ink(Network n) => switch (n) {
-  Network.discord => const Color(0xffc3bcff),
-  Network.chat => const Color(0xff9de3bf),
-  Network.matrix => const Color(0xffe3e6eb),
-};
-Color dye(Network n) => switch (n) {
-  Network.discord => const Color(0xff413a67),
-  Network.chat => const Color(0xff234636),
-  Network.matrix => const Color(0xff363a40),
+  Network.matrix => const Color(0xffe2e2e9),
+  Network.chat => const Color(0xff34a853),
+  Network.discord => const Color(0xff8c9eff),
+  Network.instagram => const Color(0xffe1306c),
+  Network.voice => const Color(0xff34a853),
+  Network.bridge => const Color(0xffc4c6cf),
 };
 
-class Mark extends ConsumerWidget {
-  const new(
-    this.net, {
-    this.size = 20,
-    this.active = true,
-    this.element = false,
-    super.key,
-  });
+/// A network badge: the real app icon in Beeper's rounded-square style
+/// (locked 12-02 18:52 to 18:57; icons from the design lab set, NAS
+/// loom/icons). Google Voice has no mark in the set yet, so it uses Google
+/// Messages'; unknown bridges use the generic bridge mark.
+class Mark extends StatelessWidget {
+  const new(this.net, {this.size = 20, this.element = false, super.key});
   final Network net;
   final double size;
-  final bool active;
   final bool element;
   @override
-  Widget build(BuildContext c, WidgetRef ref) {
-    final coloured =
-        active &&
-        ref.watch(networkOptionsProvider(net)).contains(NetworkOption.colour);
-    return Semantics(
-      label: element ? "Element" : net.label,
-      image: true,
-      child: Container(
-        width: size,
-        height: size,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: coloured ? dye(net) : const Color(0xff333638),
-          borderRadius: BorderRadius.circular(3),
-        ),
-        child: SvgPicture.asset(
-          'assets/${element
-              ? 'element'
-              : net == Network.chat
-              ? 'googlechat'
-              : net.name}.svg',
-          width: size * .64,
-          height: size * .64,
-          colorFilter: ColorFilter.mode(
-            coloured ? ink(net) : const Color(0xffc5c9cc),
-            BlendMode.srcIn,
+  Widget build(BuildContext c) => Semantics(
+    label: element ? "Element" : net.label,
+    image: true,
+    child: element
+        ? SvgPicture.asset("assets/element.svg", width: size, height: size)
+        : SvgPicture.asset(
+            "assets/badges/${switch (net) {
+              Network.matrix => "matrix",
+              Network.chat => "google-chat",
+              Network.discord => "discord",
+              Network.instagram => "instagram",
+              Network.voice => "google-messages",
+              Network.bridge => "generic-matrix-bridge",
+            }}.svg",
+            width: size,
+            height: size,
           ),
-        ),
-      ),
-    );
-  }
+  );
 
   @override
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
@@ -233,7 +193,6 @@ class Mark extends ConsumerWidget {
     properties
       ..add(EnumProperty<Network>("net", net))
       ..add(DoubleProperty("size", size))
-      ..add(DiagnosticsProperty<bool>("active", active))
       ..add(DiagnosticsProperty<bool>("element", element));
   }
 }
@@ -277,12 +236,18 @@ class Avatar extends ConsumerWidget {
                   .contains(NetworkOption.icon),
             )
             .toList();
-    final ring = routes.length > 1 ? 2.0 : 0.0;
-    const step = 14.0;
+    // Mock geometry: a 16 dp badge on 40 dp avatars, 20 dp on 64 dp pins,
+    // 3 dp past the corner, cut out of the avatar by a 2 dp surface ring;
+    // more networks fan out to the left.
+    final mark = size >= 56 ? 20.0 : 16.0;
+    const ring = 2.0;
+    final step = mark * .75;
+    final bg = Theme.of(c).scaffoldBackgroundColor;
     return SizedBox(
       width: size,
       height: size,
       child: Stack(
+        clipBehavior: Clip.none,
         children: [
           ClipOval(
             child: Container(
@@ -326,27 +291,28 @@ class Avatar extends ConsumerWidget {
           ),
           if (badges && routes.isNotEmpty)
             Positioned(
-              bottom: 0,
-              right: 0,
+              bottom: -3 - ring,
+              right: -3 - ring,
               child: SizedBox(
-                width: 17 + 2 * ring + (routes.length - 1) * step,
-                height: 17 + 2 * ring + (routes.length - 1) * 2,
+                width: mark + 2 * ring + (routes.length - 1) * step,
+                height: mark + 2 * ring,
                 child: Stack(
                   children: [
                     for (final (i, r) in routes.indexed)
                       Positioned(
-                        left: i * step,
-                        top: i * 2,
+                        right: (routes.length - 1 - i) * step,
+                        top: 0,
                         child: Container(
-                          padding: EdgeInsets.all(ring),
+                          padding: const EdgeInsets.all(ring),
                           decoration: BoxDecoration(
-                            color: Theme.of(c).scaffoldBackgroundColor,
-                            borderRadius: BorderRadius.circular(3 + ring),
+                            color: bg,
+                            borderRadius: BorderRadius.circular(
+                              mark * .35 + ring,
+                            ),
                           ),
                           child: Mark(
                             r.network,
-                            size: 17,
-                            active: r.roomId == active,
+                            size: mark,
                             element: p.id == "theo",
                           ),
                         ),

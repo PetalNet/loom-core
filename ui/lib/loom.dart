@@ -96,7 +96,12 @@ Stream<List<T>> applyEdits<T>(Stream<ListEdit<T>> edits) =>
 enum Network {
   matrix("Matrix"),
   chat("Google Chat"),
-  discord("Discord");
+  discord("Discord"),
+  instagram("Instagram"),
+  voice("Google Voice"),
+
+  /// A bridge Loom has no mark for yet.
+  bridge("Bridge");
 
   new(this.label);
 
@@ -141,25 +146,78 @@ typedef ThreadRow = ({
   Folder folder,
 });
 
+/// Maps the core's bridge protocol ID to a Network.
+Network networkOf(String protocol) => switch (protocol) {
+  "matrix" => Network.matrix,
+  "googlechat" || "gchat" => Network.chat,
+  "gvoice" => Network.voice,
+  "instagram" || "instagramgo" || "meta" => Network.instagram,
+  "discord" || "discordgo" => Network.discord,
+  _ => Network.bridge,
+};
+
+/// The identity a handle merges on: exact phone (`tel:`) or email
+/// (`mailto:`) only, never usernames.
+String? mergeKey(String handle) {
+  final h = handle.trim().toLowerCase();
+  if (h.startsWith("mailto:") && h.length > 7) return h;
+  if (h.startsWith("tel:")) {
+    final digits = h.substring(4).replaceAll(RegExp("[^0-9+]"), "");
+    return digits.length > 4 ? "tel:$digits" : null;
+  }
+  return null;
+}
+
 class PeopleBook {
   new(this.contacts, this.pins, this.folders, {this.fromRooms = false});
   final List<Contact> contacts;
   final Set<String> pins;
   final Map<String, Folder> folders;
   final bool fromRooms;
-  List<Contact> directory(List<RoomSummary> rooms) {
+  List<Contact> directory(List<RoomSummary> all) {
     if (!fromRooms) return contacts;
-    // No bridge or stable person IDs in RoomSummary yet. Never merge by name.
-    return rooms
-        .map(
-          (r) => (
-            id: r.id,
-            name: r.name.isEmpty ? r.id : r.name,
+    // Spaces are containers, not chats.
+    final rooms = [...all.where((r) => !r.isSpace)];
+    // One person per set of DMs that share an exact phone number or email
+    // (decision 8). Usernames and names never merge; groups stay their own.
+    final parent = [for (var i = 0; i < rooms.length; i++) i];
+    int root(int i) => parent[i] == i ? i : parent[i] = root(parent[i]);
+    final owner = <String, int>{};
+    for (final (i, r) in rooms.indexed) {
+      if (!r.isDirect) continue;
+      for (final key in r.dmIdentifiers.map(mergeKey).nonNulls) {
+        final j = owner.putIfAbsent(key, () => i);
+        parent[root(i)] = root(j);
+      }
+    }
+    final groups = <int, List<RoomSummary>>{};
+    for (final (i, r) in rooms.indexed) {
+      (groups[root(i)] ??= []).add(r);
+    }
+    return [
+      for (final g in groups.values)
+        if (g..sort(
+              (a, b) =>
+                  (b.lastTs ?? BigInt.zero).compareTo(a.lastTs ?? BigInt.zero),
+            )
+            case [final newest, ...])
+          (
+            // Stable while rooms reorder: keyed by the smallest room ID.
+            id: g.length == 1
+                ? newest.id
+                : "person:${(g.map((r) => r.id).toList()..sort()).first}",
+            name: newest.name.isEmpty ? newest.id : newest.name,
             kind: Kind.chats,
-            routes: [(roomId: r.id, network: Network.matrix, handle: r.id)],
+            routes: [
+              for (final r in g)
+                (
+                  roomId: r.id,
+                  network: networkOf(r.network),
+                  handle: r.dmIdentifiers.firstOrNull ?? r.id,
+                ),
+            ],
           ),
-        )
-        .toList();
+    ];
   }
 
   List<ThreadRow> inbox(String me, List<RoomSummary> rooms) {

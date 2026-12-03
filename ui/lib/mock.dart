@@ -43,6 +43,7 @@ class MockLoom implements LoomSession, EventAnnotations {
                 Network.matrix => "@$id:example.org",
                 Network.chat => "$id@example.org",
                 Network.discord => "@$id.studio",
+                Network.instagram || Network.voice || Network.bridge => id,
               },
             ),
           )

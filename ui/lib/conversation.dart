@@ -8,29 +8,29 @@ import "dart:math" as math;
 import "package:file_selector/file_selector.dart" show openFile;
 import "package:flutter/services.dart";
 import "package:flutter_hooks/flutter_hooks.dart";
-import "package:flutter_svg/flutter_svg.dart";
 import "package:hooks_riverpod/experimental/mutation.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:image_picker/image_picker.dart";
 import "package:path_provider/path_provider.dart";
 import "package:record/record.dart";
 
+import "ago.dart";
 import "attachment_sheet.dart";
+import "confirm.dart";
+import "emoji_panel.dart";
+import "message_menu.dart";
 import "message_parts.dart";
 import "openbubbles/reaction_clipper.dart";
 import "providers.dart";
+import "select_text.dart";
 import "shared_media.dart";
 import "style.dart";
 
-const Color _sent = blue;
-Color _received(BuildContext c) =>
-    dark(c) ? const Color(0xff323332) : const Color(0xffe9e9e8);
+// Bubbles use M3 roles, per the mocks: yours primaryContainer, theirs
+// surfaceContainerHigh.
+Color _sent(BuildContext c) => Theme.of(c).colorScheme.primaryContainer;
+Color _received(BuildContext c) => Theme.of(c).colorScheme.surfaceContainerHigh;
 
-/// Sheet result for the Edit action; never a reaction key.
-const _edit = "\u0000edit";
-const _reply = "\u0000reply";
-const _delete = "\u0000delete";
-const _hide = "\u0000hide";
 const _reactions = {
   "love": "❤️",
   "like": "👍",
@@ -76,6 +76,95 @@ class _ConversationState extends ConsumerState<Conversation> {
       : null;
   final draft = TextEditingController();
   final scroll = ScrollController();
+
+  /// Unread count across this person's rooms when the chat opened; the
+  /// jump-up pill shows until it is used or the first unread is reached.
+  int unreadAtOpen = 0;
+  final GlobalKey firstUnread = GlobalKey();
+  bool scrolledUp = false;
+  bool freshBelow = false;
+  int seen = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    final rooms = ref.read(roomListProvider(widget.session)).value;
+    final ids = {for (final r in widget.person.routes) r.roomId};
+    for (final r in rooms ?? const <RoomSummary>[]) {
+      if (!ids.contains(r.id) || r.unread == BigInt.zero) continue;
+      unreadAtOpen += r.unread.toInt();
+    }
+    unawaited(older());
+    scroll.addListener(() {
+      if (scroll.hasClients &&
+          scroll.position.extentAfter < 600 &&
+          !paging &&
+          !atStart) {
+        unawaited(older());
+      }
+      final up = scroll.hasClients && scroll.offset > 240;
+      if (up != scrolledUp) {
+        setState(() {
+          scrolledUp = up;
+          if (!up) freshBelow = false;
+        });
+      }
+    });
+  }
+
+  /// v3 sync hands the timeline only what arrived live, so history comes
+  /// from back-pagination: on open, then whenever the top is near.
+  bool paging = false;
+  bool atStart = false;
+
+  Future<void> older() async {
+    paging = true;
+    try {
+      final done = await Future.wait([
+        for (final r in widget.person.routes)
+          widget.session.paginateBack(roomId: r.roomId, count: 30),
+      ]);
+      atStart = done.every((d) => d);
+    } on Object {
+      // Offline or the room is gone; the header already says so.
+    } finally {
+      paging = false;
+    }
+  }
+
+  void jumpDown() {
+    setState(() => freshBelow = false);
+    if (MediaQuery.disableAnimationsOf(context)) return scroll.jumpTo(0);
+    scroll.animateTo(
+      0,
+      duration: const Duration(milliseconds: 250),
+      curve: Curves.easeOut,
+    );
+  }
+
+  /// The list is lazy and reversed, so page up until the first unread is
+  /// built, then bring it into view.
+  Future<void> jumpToUnread(int length) async {
+    for (var i = 0; i < 200 && firstUnread.currentContext == null; i++) {
+      if (!scroll.hasClients) return;
+      final p = scroll.position;
+      if (p.pixels >= p.maxScrollExtent) break;
+      scroll.jumpTo(
+        math.min(p.pixels + p.viewportDimension, p.maxScrollExtent),
+      );
+      await WidgetsBinding.instance.endOfFrame;
+    }
+    final target = firstUnread.currentContext;
+    if (target != null && target.mounted && mounted) {
+      await Scrollable.ensureVisible(
+        target,
+        alignment: .9,
+        duration: motion(target),
+      );
+    }
+    if (mounted) setState(() => unreadAtOpen = 0);
+  }
+
   (String, String)? expanded;
   String? error;
   final recorder = AudioRecorder();
@@ -107,46 +196,42 @@ class _ConversationState extends ConsumerState<Conversation> {
     );
   }
 
-  Future<void> emoji() async {
-    final pick = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (c) => SafeArea(
-        child: GridView.count(
-          shrinkWrap: true,
-          crossAxisCount: 6,
-          children: [
-            for (final symbol in [
-              "🙂",
-              "❤️",
-              "👍",
-              "😂",
-              "✨",
-              "🎉",
-              "👀",
-              "🙌",
-              "💙",
-              "🔥",
-              "🎶",
-              "☕",
-              "👏",
-              "💯",
-              "🌱",
-              "📷",
-              "🥹",
-              "🤝",
-            ])
-              InkWell(
-                onTap: () => Navigator.pop(c, symbol),
-                child: Center(
-                  child: Text(symbol, style: const TextStyle(fontSize: 28)),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-    if (mounted && pick != null) insert(pick);
+  /// Emoji panel in the keyboard's place (stock1, 3). When [reactTo] is set,
+  /// the panel picks a reaction for that message instead of typing.
+  bool panel = false;
+  Event? reactTo;
+  final field = FocusNode();
+
+  void emoji() {
+    widget.tick();
+    if (panel) {
+      setState(() => panel = false);
+      field.requestFocus();
+    } else {
+      field.unfocus();
+      setState(() {
+        panel = true;
+        reactTo = null;
+      });
+    }
+  }
+
+  Future<void> pickEmoji(String e) async {
+    final target = reactTo;
+    if (target == null) return insert(e);
+    setState(() {
+      panel = false;
+      reactTo = null;
+    });
+    try {
+      await widget.session.react(
+        roomId: target.roomId,
+        itemId: target.id,
+        key: e,
+      );
+    } on Object {
+      if (mounted) setState(() => error = "Reaction not confirmed.");
+    }
   }
 
   Future<void> attach() async {
@@ -251,6 +336,7 @@ class _ConversationState extends ConsumerState<Conversation> {
   void dispose() {
     unawaited(recorder.dispose().whenComplete(clearVoice));
     draft.dispose();
+    field.dispose();
     scroll.dispose();
     super.dispose();
   }
@@ -344,101 +430,89 @@ class _ConversationState extends ConsumerState<Conversation> {
     if (mounted && picked != null) setState(() => route = picked);
   }
 
-  Future<void> react(Event e) async {
+  /// Long-press on a bubble: the locked menu (longpress3). Delete asks first
+  /// with the locked confirm dialog (confirm2, L1).
+  Future<void> react(Event e, BuildContext bubble) async {
     widget.tick();
-    final picked = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (c) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.only(bottom: 14),
-          child: Wrap(
-            alignment: WrapAlignment.center,
-            children: [
-              ListTile(
-                leading: const Icon(Symbols.reply_rounded),
-                title: const Text("Reply"),
-                onTap: () => Navigator.pop(c, _reply),
-              ),
-              if (e.delivery != Delivery.received && e.media == null)
-                ListTile(
-                  leading: const Icon(Symbols.edit_rounded),
-                  title: const Text("Edit"),
-                  onTap: () => Navigator.pop(c, _edit),
-                ),
-              if (e.delivery != Delivery.received)
-                ListTile(
-                  leading: const Icon(Symbols.delete_rounded),
-                  title: const Text("Delete for everyone"),
-                  onTap: () => Navigator.pop(c, _delete),
-                )
-              else
-                ListTile(
-                  leading: const Icon(Symbols.visibility_off_rounded),
-                  title: const Text("Delete for me"),
-                  onTap: () => Navigator.pop(c, _hide),
-                ),
-              for (final key in _reactions.keys)
-                IconButton(
-                  tooltip: key,
-                  onPressed: () => Navigator.pop(c, key),
-                  icon: SvgPicture.asset(
-                    "third_party/openbubbles/assets/$key-white.svg",
-                    width: 24,
-                    height: 24,
-                    colorFilter: ColorFilter.mode(
-                      Theme.of(c).colorScheme.onSurface,
-                      BlendMode.srcIn,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
+    final box = bubble.findRenderObject()! as RenderBox;
+    final own = e.delivery != Delivery.received;
+    final picked = await showMessageMenu(
+      context,
+      event: e,
+      own: own,
+      from: box.localToGlobal(Offset.zero) & box.size,
     );
-    if (mounted && picked == _edit) return await edit(e);
-    if (mounted && picked == _reply) {
-      setState(() {
-        replyTo = e;
-        if (route.roomId != e.roomId) {
-          route = widget.person.routes.firstWhere((r) => r.roomId == e.roomId);
+    if (!mounted) return;
+    switch (picked) {
+      case null || MessageAction.copy:
+        return;
+      case MessageAction.reply:
+        setState(() {
+          replyTo = e;
+          if (route.roomId != e.roomId) {
+            route = widget.person.routes.firstWhere(
+              (r) => r.roomId == e.roomId,
+            );
+          }
+        });
+        field.requestFocus();
+      case MessageAction.hide:
+        setState(() => _hidden.add((e.roomId, e.id)));
+        try {
+          await widget.session.hideForMe(roomId: e.roomId, itemId: e.id);
+        } on Object {
+          if (mounted) {
+            setState(() {
+              _hidden.remove((e.roomId, e.id));
+              error = "Could not delete this message for you.";
+            });
+          }
         }
-      });
-      return;
-    }
-    if (mounted && picked == _hide) {
-      setState(() => _hidden.add((e.roomId, e.id)));
-      try {
-        await widget.session.hideForMe(roomId: e.roomId, itemId: e.id);
-      } on Object {
-        if (mounted) {
-          setState(() {
-            _hidden.remove((e.roomId, e.id));
-            error = "Could not delete this message for you.";
-          });
-        }
-      }
-      return;
-    }
-    if (mounted && picked == _delete) {
-      try {
-        await widget.session.redact(roomId: e.roomId, itemId: e.id);
-      } on Object {
-        if (mounted) setState(() => error = "Delete not confirmed.");
-      }
-      return;
-    }
-    if (mounted && picked != null) {
-      try {
-        await widget.session.react(
-          roomId: e.roomId,
-          itemId: e.id,
-          key: _reactions[picked]!,
+      case MessageAction.selectLong:
+        await go<void>(
+          context,
+          SelectTextPage(
+            body: e.body,
+            sender: own ? "You" : widget.person.name,
+            time: e.time,
+          ),
         );
-      } on Object {
-        if (mounted) setState(() => error = "Reaction not confirmed.");
-      }
+      case MessageAction.moreReactions:
+        field.unfocus();
+        setState(() {
+          panel = true;
+          reactTo = e;
+        });
+      case MessageAction.edit:
+        return await edit(e);
+      case MessageAction.delete:
+        final net = networkOf(e.roomId);
+        final ok = await confirm(
+          context,
+          title: "Delete this message?",
+          action: "Delete",
+          icon: Symbols.delete_rounded,
+          subject: Align(
+            alignment: own ? Alignment.centerRight : Alignment.centerLeft,
+            child: PlainBubble(e.body, own: own),
+          ),
+          network: net,
+          note: net == Network.matrix
+              ? "Removed for everyone in this chat"
+              : "Also removed on ${net.label} for everyone",
+        );
+        if (!ok || !mounted) return;
+        try {
+          await widget.session.redact(roomId: e.roomId, itemId: e.id);
+        } on Object {
+          if (mounted) setState(() => error = "Delete not confirmed.");
+        }
+      case ReactWith(:final key):
+        try {
+          await widget.session.react(roomId: e.roomId, itemId: e.id, key: key);
+        } on Object {
+          if (mounted) setState(() => error = "Reaction not confirmed.");
+        }
     }
   }
 
@@ -481,6 +555,10 @@ class _ConversationState extends ConsumerState<Conversation> {
       for (final Event e in s.value?.unlock ?? const <Event>[])
         if (!_hidden.contains((e.roomId, e.id))) e,
     ];
+    if (list.length > seen) {
+      if (seen > 0 && scrolledUp) freshBelow = true;
+      seen = list.length;
+    }
     final command = ref.watch(sendMessage((widget.session, route.roomId)));
     final sending = command is MutationPending || uploading;
     final rooms = {
@@ -508,30 +586,80 @@ class _ConversationState extends ConsumerState<Conversation> {
     final lastRead = list
         .where((e) => facesAt.containsKey((e.roomId, e.id)))
         .lastOrNull;
+    // Header per the mocks: 64 dp, 40 dp avatar with its badge, name, and a
+    // status line ("Active on X · 2m", from their latest message here).
+    final heard = list.where((e) => e.delivery == Delivery.received).lastOrNull;
+    final heardOn = heard == null
+        ? null
+        : p.routes.where((r) => r.roomId == heard.roomId).firstOrNull?.network;
+    // Connection trouble lives in the header, in the error colour (stock1, 2).
+    final sync = ref.watch(syncStatusProvider(widget.session));
+    final offline =
+        sync.hasError ||
+        sync.value == "terminated" ||
+        (sync.value?.startsWith("error") ?? false);
     return Scaffold(
-      backgroundColor: dark(c) ? null : Colors.white,
       appBar: AppBar(
+        toolbarHeight: 64,
         actions: [
-          IconButton(
-            tooltip: "Shared media",
-            icon: const Icon(Symbols.photo_library_rounded),
-            onPressed: () => go<void>(c, SharedMediaPage(p, widget.session)),
+          PopupMenuButton<String>(
+            tooltip: "More",
+            icon: Icon(Symbols.more_vert_rounded, color: muted(c), size: 22),
+            onSelected: (_) => go<void>(c, SharedMediaPage(p, widget.session)),
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: "media", child: Text("Shared media")),
+            ],
           ),
+          const SizedBox(width: 4),
         ],
         titleSpacing: 0,
         title: Row(
           children: [
-            Hero(tag: p.id, child: Avatar(p, size: 36, badges: false)),
-            const SizedBox(width: 10),
+            Hero(
+              tag: p.id,
+              child: Avatar(p, size: 40, active: route.roomId),
+            ),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(p.name, style: type(18, FontWeight.w600)),
                   Text(
-                    p.routes.map((r) => r.network.label).join(" · "),
-                    style: type(12, FontWeight.w400, muted(c)),
+                    p.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: type(16, FontWeight.w500),
                   ),
+                  if (offline)
+                    Row(
+                      spacing: 4,
+                      children: [
+                        Icon(
+                          Symbols.cloud_off_rounded,
+                          size: 14,
+                          color: Theme.of(c).colorScheme.error,
+                        ),
+                        Text(
+                          "Offline · reconnecting",
+                          style: type(
+                            12,
+                            FontWeight.w400,
+                            Theme.of(c).colorScheme.error,
+                          ),
+                        ),
+                      ],
+                    )
+                  else if (heard != null && heardOn != null)
+                    Ago(
+                      heard.time,
+                      prefix: "Active on ${heardOn.label} · ",
+                      style: type(12, FontWeight.w400, muted(c)),
+                    )
+                  else
+                    Text(
+                      route.network.label,
+                      style: type(12, FontWeight.w400, muted(c)),
+                    ),
                 ],
               ),
             ),
@@ -551,255 +679,271 @@ class _ConversationState extends ConsumerState<Conversation> {
             else
               const SizedBox(height: 4),
             Expanded(
-              child: Builder(
-                builder: (c) {
-                  if (!s.hasValue || s.hasError) {
-                    return Center(
-                      child: Text(
-                        s.hasError
-                            ? "Timeline unavailable."
-                            : "Loading messages…",
-                      ),
-                    );
-                  }
-                  return ListView.builder(
-                    controller: scroll,
-                    reverse: true,
-                    physics: const BouncingScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                    itemCount: list.length,
-                    itemBuilder: (c, j) {
-                      final i = list.length - j - 1;
-                      final e = list[i];
-                      final prev = i > 0 ? list[i - 1] : null;
-                      final next = j > 0 ? list[i + 1] : null;
-                      if (e.delivery == Delivery.system) {
-                        return Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(8),
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: Builder(
+                      builder: (c) {
+                        if (!s.hasValue || s.hasError) {
+                          return Center(
                             child: Text(
-                              e.body,
-                              style: type(13, FontWeight.w400, muted(c)),
+                              s.hasError
+                                  ? "Timeline unavailable."
+                                  : "Loading messages…",
                             ),
-                          ),
-                        );
-                      }
-                      final own = e.delivery != Delivery.received;
-                      bool same(Event? x) =>
-                          x != null &&
-                          x.delivery != Delivery.system &&
-                          x.roomId == e.roomId &&
-                          (x.delivery != Delivery.received) == own;
-                      final tail =
-                          !same(next) ||
-                          next!.time.difference(e.time).inMinutes.abs() > 1;
-                      final key = (e.roomId, e.id);
-                      final reaction = e.reactions.keys.firstOrNull;
-                      final read =
-                          annotations?.readTime(e.roomId, e.id) ?? e.readAt;
-                      final tapped = expanded == key;
-                      final status = read != null
-                          ? "Read"
-                          : switch (e.delivery) {
-                              Delivery.received => "Received",
-                              Delivery.queued => "Sending…",
-                              Delivery.failed => "Not sent",
-                              Delivery.delivered => "Delivered",
-                              Delivery.read => "Read",
-                              _ => "Sent",
-                            };
-                      return Padding(
-                        key: ValueKey(key),
-                        padding: EdgeInsets.only(
-                          top: prev == null
-                              ? 0
-                              : same(prev) &&
-                                    e.time
-                                            .difference(prev.time)
-                                            .inMinutes
-                                            .abs() <=
-                                        1
-                              ? 2
-                              : 7,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: own
-                              ? CrossAxisAlignment.end
-                              : CrossAxisAlignment.start,
-                          children: [
-                            if (p.routes.length > 1 &&
-                                (prev == null || prev.roomId != e.roomId))
-                              _Bookend(network: networkOf(e.roomId)),
-                            if (prev == null ||
-                                e.time.difference(prev.time).inMinutes.abs() >
-                                    30)
-                              Center(
+                          );
+                        }
+                        return ListView.builder(
+                          controller: scroll,
+                          reverse: true,
+                          physics: const BouncingScrollPhysics(),
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                          itemCount: list.length,
+                          itemBuilder: (c, j) {
+                            final i = list.length - j - 1;
+                            final e = list[i];
+                            final prev = i > 0 ? list[i - 1] : null;
+                            if (e.delivery == Delivery.system) {
+                              return Center(
                                 child: Padding(
-                                  padding: const EdgeInsets.all(14),
-                                  child: _stamp(
-                                    DateUtils.isSameDay(e.time, DateTime.now())
-                                        ? "Today"
-                                        : MaterialLocalizations.of(c)
-                                              .formatShortDate(e.time),
-                                    clock(e.time),
+                                  padding: const EdgeInsets.all(8),
+                                  child: Text(
+                                    e.body,
+                                    style: type(13, FontWeight.w400, muted(c)),
                                   ),
                                 ),
-                              ),
-                            Padding(
+                              );
+                            }
+                            final own = e.delivery != Delivery.received;
+                            final key = (e.roomId, e.id);
+                            final reaction = e.reactions.keys.firstOrNull;
+                            final read =
+                                annotations?.readTime(e.roomId, e.id) ??
+                                e.readAt;
+                            final tapped = expanded == key;
+                            final status = read != null
+                                ? "Read"
+                                : switch (e.delivery) {
+                                    Delivery.received => "Received",
+                                    Delivery.queued => "Sending…",
+                                    Delivery.failed => "Not sent",
+                                    Delivery.delivered => "Delivered",
+                                    Delivery.read => "Read",
+                                    _ => "Sent",
+                                  };
+                            return Padding(
+                              key:
+                                  unreadAtOpen > 0 &&
+                                      i == list.length - unreadAtOpen
+                                  ? firstUnread
+                                  : ValueKey(key),
+                              // Mock spacing: 4 dp between bubbles.
                               padding: EdgeInsets.only(
-                                top: reaction != null ? 12 : 0,
+                                top: prev == null ? 0 : 4,
                               ),
-                              child: GestureDetector(
-                                onTap:
-                                    e.delivery == Delivery.failed &&
-                                        e.rejected == null
-                                    ? () => unawaited(retry(e))
-                                    : () => setState(
-                                        () => expanded = tapped ? null : key,
-                                      ),
-                                onLongPress: () => react(e),
-                                child: Stack(
-                                  clipBehavior: Clip.none,
-                                  children: [
-                                    ClipRRect(
-                                      borderRadius: BorderRadius.only(
-                                        topLeft: const Radius.circular(20),
-                                        topRight: const Radius.circular(20),
-                                        bottomLeft: Radius.circular(
-                                          !own && tail ? 6 : 20,
-                                        ),
-                                        bottomRight: Radius.circular(
-                                          own && tail ? 6 : 20,
-                                        ),
-                                      ),
-                                      child: Container(
-                                        constraints: BoxConstraints(
-                                          maxWidth: math.min(
-                                            480,
-                                            MediaQuery.sizeOf(c).width * .78,
-                                          ),
-                                          minHeight: 40,
-                                        ),
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 13,
-                                          vertical: 9,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: e.delivery == Delivery.failed
-                                              ? null
-                                              : own
-                                              ? _sent
-                                              : _received(c),
-                                          border: e.delivery == Delivery.failed
-                                              ? Border.all(
-                                                  color: Theme.of(
-                                                    c,
-                                                  ).colorScheme.error,
-                                                  width: 1.5,
-                                                )
-                                              : null,
-                                          borderRadius: BorderRadius.circular(
-                                            20,
-                                          ),
-                                        ),
-                                        child: _content(c, e, own),
-                                      ),
+                              child: Column(
+                                crossAxisAlignment: own
+                                    ? CrossAxisAlignment.end
+                                    : CrossAxisAlignment.start,
+                                children: [
+                                  if (p.routes.length > 1 &&
+                                      (prev == null || prev.roomId != e.roomId))
+                                    _Bookend(network: networkOf(e.roomId)),
+                                  // Quiet day dividers (stock2, 3), only where
+                                  // the calendar day changes.
+                                  if (prev == null ||
+                                      !DateUtils.isSameDay(prev.time, e.time))
+                                    _DayDivider(
+                                      dayLabel(e.time, DateTime.now()),
                                     ),
-                                    if (reaction != null)
-                                      Positioned(
-                                        top: -14,
-                                        left: own ? -20 : null,
-                                        right: own ? null : -20,
-                                        child: Semantics(
-                                          label:
-                                              'Reactions: ${e.reactions.entries.map((r) => "${r.key} ${r.value}").join(", ")}',
-                                          child: Stack(
-                                            children: [
-                                              ClipPath(
-                                                clipper: ReactionBorderClipper(
-                                                  isFromMe: own,
-                                                ),
-                                                child: ColoredBox(
-                                                  color: dark(c)
-                                                      ? Theme.of(
-                                                          c,
-                                                        ).scaffoldBackgroundColor
-                                                      : Colors.white,
-                                                  child: const SizedBox.square(
-                                                    dimension: 37,
+                                  Padding(
+                                    padding: EdgeInsets.only(
+                                      top: reaction != null ? 12 : 0,
+                                    ),
+                                    child: Builder(
+                                      builder: (bubble) => GestureDetector(
+                                        onTap:
+                                            e.delivery == Delivery.failed &&
+                                                e.rejected == null
+                                            ? () => unawaited(retry(e))
+                                            : () => setState(
+                                                () => expanded = tapped
+                                                    ? null
+                                                    : key,
+                                              ),
+                                        onLongPress: () => react(e, bubble),
+                                        child: Stack(
+                                          clipBehavior: Clip.none,
+                                          children: [
+                                            ClipRRect(
+                                              borderRadius:
+                                                  BorderRadius.circular(20),
+                                              child: Container(
+                                                constraints: BoxConstraints(
+                                                  maxWidth: math.min(
+                                                    480,
+                                                    MediaQuery.sizeOf(c).width *
+                                                        .78,
                                                   ),
                                                 ),
-                                              ),
-                                              ClipPath(
-                                                clipper: ReactionClipper(
-                                                  isFromMe: own,
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 13,
+                                                      vertical: 9,
+                                                    ),
+                                                decoration: BoxDecoration(
+                                                  color:
+                                                      e.delivery ==
+                                                          Delivery.failed
+                                                      ? null
+                                                      : own
+                                                      ? _sent(c)
+                                                      : _received(c),
+                                                  border:
+                                                      e.delivery ==
+                                                          Delivery.failed
+                                                      ? Border.all(
+                                                          color: Theme.of(
+                                                            c,
+                                                          ).colorScheme.error,
+                                                          width: 1.5,
+                                                        )
+                                                      : null,
+                                                  borderRadius:
+                                                      BorderRadius.circular(20),
                                                 ),
-                                                child: Container(
-                                                  width: 35,
-                                                  height: 35,
-                                                  color: _sent,
-                                                  alignment: own
-                                                      ? Alignment.topRight
-                                                      : Alignment.topLeft,
-                                                  child: SizedBox.square(
-                                                    dimension: 28,
-                                                    child: Center(
-                                                      child: Text(
-                                                        _reactions[reaction] ??
-                                                            reaction,
-                                                        style: const TextStyle(
-                                                          fontSize: 16,
+                                                child: _content(c, e, own),
+                                              ),
+                                            ),
+                                            if (reaction != null)
+                                              Positioned(
+                                                top: -14,
+                                                left: own ? -20 : null,
+                                                right: own ? null : -20,
+                                                child: Semantics(
+                                                  label:
+                                                      'Reactions: ${e.reactions.entries.map((r) => "${r.key} ${r.value}").join(", ")}',
+                                                  child: Stack(
+                                                    children: [
+                                                      ClipPath(
+                                                        clipper:
+                                                            ReactionBorderClipper(
+                                                              isFromMe: own,
+                                                            ),
+                                                        child: ColoredBox(
+                                                          color: dark(c)
+                                                              ? Theme.of(
+                                                                  c,
+                                                                ).scaffoldBackgroundColor
+                                                              : Colors.white,
+                                                          child:
+                                                              const SizedBox.square(
+                                                                dimension: 37,
+                                                              ),
                                                         ),
                                                       ),
-                                                    ),
+                                                      ClipPath(
+                                                        clipper:
+                                                            ReactionClipper(
+                                                              isFromMe: own,
+                                                            ),
+                                                        child: Container(
+                                                          width: 35,
+                                                          height: 35,
+                                                          color: _sent(c),
+                                                          alignment: own
+                                                              ? Alignment
+                                                                    .topRight
+                                                              : Alignment
+                                                                    .topLeft,
+                                                          child: SizedBox.square(
+                                                            dimension: 28,
+                                                            child: Center(
+                                                              child: Text(
+                                                                _reactions[reaction] ??
+                                                                    reaction,
+                                                                style:
+                                                                    const TextStyle(
+                                                                      fontSize:
+                                                                          16,
+                                                                    ),
+                                                              ),
+                                                            ),
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ],
                                                   ),
                                                 ),
                                               ),
-                                            ],
-                                          ),
+                                          ],
                                         ),
                                       ),
-                                  ],
-                                ),
+                                    ),
+                                  ),
+                                  if (own && !tapped)
+                                    DeliveryLine(
+                                      event: e,
+                                      readers: facesAt[key] ?? const [],
+                                      group: group,
+                                      showRead: e == lastRead,
+                                      names: (id) => _name(list, id),
+                                    ),
+                                  if (tapped)
+                                    Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                        15,
+                                        3,
+                                        15,
+                                        0,
+                                      ),
+                                      child: _stamp(
+                                        status,
+                                        e.delivery == Delivery.read &&
+                                                read == null
+                                            ? ""
+                                            : clock(read ?? e.time),
+                                        tapped
+                                            ? p.routes
+                                                  .firstWhere(
+                                                    (r) => r.roomId == e.roomId,
+                                                  )
+                                                  .network
+                                                  .label
+                                            : null,
+                                      ),
+                                    ),
+                                ],
                               ),
-                            ),
-                            if (own && !tapped)
-                              DeliveryLine(
-                                event: e,
-                                readers: facesAt[key] ?? const [],
-                                group: group,
-                                showRead: e == lastRead,
-                                names: (id) => _name(list, id),
-                              ),
-                            if (tapped)
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  15,
-                                  3,
-                                  15,
-                                  0,
-                                ),
-                                child: _stamp(
-                                  status,
-                                  e.delivery == Delivery.read && read == null
-                                      ? ""
-                                      : clock(read ?? e.time),
-                                  tapped
-                                      ? p.routes
-                                            .firstWhere(
-                                              (r) => r.roomId == e.roomId,
-                                            )
-                                            .network
-                                            .label
-                                      : null,
-                                ),
-                              ),
-                          ],
+                            );
+                          },
+                        );
+                      },
+                    ),
+                  ),
+                  // Jump up (jumpdown2, P2): a tonal pill under the header that
+                  // jumps to the first unread from when the chat was opened.
+                  if (unreadAtOpen > 0 && list.length >= unreadAtOpen)
+                    Positioned(
+                      top: 8,
+                      left: 0,
+                      right: 0,
+                      child: Center(
+                        child: _JumpPill(
+                          "$unreadAtOpen unread since ${clock(list[list.length - unreadAtOpen].time)}",
+                          onTap: () => unawaited(jumpToUnread(list.length)),
                         ),
-                      );
-                    },
-                  );
-                },
+                      ),
+                    ),
+                  // Jump down: a 40 dp circle centred over the send button,
+                  // only while scrolled up, with a dot when new messages came.
+                  if (scrolledUp)
+                    Positioned(
+                      right: 16,
+                      bottom: 8,
+                      child: _JumpDown(fresh: freshBelow, onTap: jumpDown),
+                    ),
+                ],
               ),
             ),
             if (error != null || command is MutationError)
@@ -852,28 +996,38 @@ class _ConversationState extends ConsumerState<Conversation> {
               onTap: routes,
               onPick: pickRoute,
             ),
+            // Composer per the mocks: add_circle, a 48 dp surfaceContainer
+            // field with the emoji button, and a separate 48 dp
+            // primaryContainer circle (mic when empty on devices that can
+            // record, otherwise send).
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  IconButton(
-                    tooltip: "Attachments",
-                    onPressed:
-                        sending ||
-                            capturing ||
-                            voice != null ||
-                            photo != null ||
-                            document != null
-                        ? null
-                        : attach,
-                    icon: const Icon(Symbols.add_rounded),
+                  SizedBox(
+                    height: 48,
+                    child: IconButton(
+                      tooltip: "Attachments",
+                      color: Theme.of(c).colorScheme.onSurfaceVariant,
+                      onPressed:
+                          sending ||
+                              capturing ||
+                              voice != null ||
+                              photo != null ||
+                              document != null
+                          ? null
+                          : attach,
+                      icon: const Icon(Symbols.add_circle_rounded, size: 24),
+                    ),
                   ),
+                  const SizedBox(width: 4),
                   Expanded(
                     child: Container(
+                      constraints: const BoxConstraints(minHeight: 48),
                       decoration: BoxDecoration(
-                        color: plate(c),
-                        borderRadius: BorderRadius.circular(26),
+                        color: Theme.of(c).colorScheme.surfaceContainer,
+                        borderRadius: BorderRadius.circular(24),
                       ),
                       clipBehavior: Clip.antiAlias,
                       // With a hardware keyboard, Enter sends and Shift+Enter
@@ -894,20 +1048,15 @@ class _ConversationState extends ConsumerState<Conversation> {
                           children: [
                             if (replyTo case final r?)
                               Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  14,
-                                  6,
-                                  4,
-                                  0,
-                                ),
+                                padding: const EdgeInsets.fromLTRB(16, 8, 4, 0),
                                 child: Row(
+                                  spacing: 6,
                                   children: [
                                     Icon(
                                       Symbols.reply_rounded,
                                       size: 16,
                                       color: muted(c),
                                     ),
-                                    const SizedBox(width: 6),
                                     Text(
                                       r.delivery == Delivery.received
                                           ? p.name
@@ -918,7 +1067,6 @@ class _ConversationState extends ConsumerState<Conversation> {
                                         Theme.of(c).colorScheme.primary,
                                       ),
                                     ),
-                                    const SizedBox(width: 6),
                                     Expanded(
                                       child: Text(
                                         r.media != null ? "Photo" : r.body,
@@ -944,17 +1092,21 @@ class _ConversationState extends ConsumerState<Conversation> {
                               ),
                             TextField(
                               controller: draft,
+                              focusNode: field,
+                              onTap: () => setState(() => panel = false),
                               readOnly: sending,
                               maxLines: 14,
                               minLines: 1,
                               keyboardType: TextInputType.multiline,
                               textCapitalization: TextCapitalization.sentences,
-                              style: const TextStyle(
-                                fontSize: 15,
-                                fontFamily: textFamily,
+                              style: type(
+                                15,
+                                FontWeight.w400,
+                                Theme.of(c).colorScheme.onSurface,
                               ),
                               decoration: InputDecoration(
                                 hintText: "Message",
+                                hintStyle: type(15, FontWeight.w400, muted(c)),
                                 filled: false,
                                 isDense: true,
                                 contentPadding: const EdgeInsets.fromLTRB(
@@ -966,60 +1118,15 @@ class _ConversationState extends ConsumerState<Conversation> {
                                 enabledBorder: InputBorder.none,
                                 focusedBorder: InputBorder.none,
                                 border: InputBorder.none,
-                                suffixIcon: ValueListenableBuilder(
-                                  valueListenable: draft,
-                                  builder: (c, v, _) => Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      IconButton(
-                                        tooltip: "Emoji",
-                                        onPressed: sending ? null : emoji,
-                                        icon: const Icon(
-                                          Symbols.sentiment_satisfied_rounded,
-                                        ),
-                                      ),
-                                      if (recording)
-                                        IconButton(
-                                          tooltip: "Stop recording",
-                                          onPressed: capturing
-                                              ? null
-                                              : () => media(null),
-                                          icon: const Icon(
-                                            Symbols.stop_rounded,
-                                          ),
-                                        )
-                                      else if (!recording &&
-                                          (photo != null ||
-                                              document != null ||
-                                              voice != null))
-                                        IconButton(
-                                          tooltip: "Send attachment",
-                                          onPressed: sending ? null : sendDraft,
-                                          icon: const Icon(
-                                            Symbols.arrow_circle_up_rounded,
-                                            color: _sent,
-                                            size: 28,
-                                          ),
-                                        )
-                                      else if (v.text.trim().isNotEmpty)
-                                        IconButton(
-                                          tooltip: "Send message",
-                                          onPressed:
-                                              sending ||
-                                                  voice != null ||
-                                                  photo != null ||
-                                                  document != null
-                                              ? null
-                                              : send,
-                                          icon: Icon(
-                                            Symbols.arrow_circle_up_rounded,
-                                            color: v.text.trim().isEmpty
-                                                ? muted(c)
-                                                : _sent,
-                                            size: 28,
-                                          ),
-                                        ),
-                                    ],
+                                suffixIcon: IconButton(
+                                  tooltip: panel ? "Keyboard" : "Emoji",
+                                  color: muted(c),
+                                  onPressed: sending ? null : emoji,
+                                  icon: Icon(
+                                    panel
+                                        ? Symbols.keyboard_rounded
+                                        : Symbols.mood_rounded,
+                                    size: 22,
                                   ),
                                 ),
                               ),
@@ -1029,9 +1136,62 @@ class _ConversationState extends ConsumerState<Conversation> {
                       ),
                     ),
                   ),
+                  const SizedBox(width: 8),
+                  ValueListenableBuilder(
+                    valueListenable: draft,
+                    builder: (c, v, _) {
+                      final cs = Theme.of(c).colorScheme;
+                      final typed = v.text.trim().isNotEmpty;
+                      final (tip, icon, action) = recording
+                          ? (
+                              "Stop recording",
+                              Symbols.stop_rounded,
+                              capturing ? null : () => media(null),
+                            )
+                          : typed ||
+                                kIsWeb ||
+                                photo != null ||
+                                document != null ||
+                                voice != null
+                          ? (
+                              "Send message",
+                              Symbols.arrow_upward_rounded,
+                              sending
+                                  ? null
+                                  : photo != null ||
+                                        document != null ||
+                                        voice != null
+                                  ? sendDraft
+                                  : typed
+                                  ? send
+                                  : null,
+                            )
+                          : (
+                              "Record voice",
+                              Symbols.mic_rounded,
+                              capturing || sending ? null : () => media(null),
+                            );
+                      return SizedBox.square(
+                        dimension: 48,
+                        child: IconButton.filled(
+                          tooltip: tip,
+                          style: IconButton.styleFrom(
+                            backgroundColor: cs.primaryContainer,
+                            foregroundColor: cs.onPrimaryContainer,
+                            disabledBackgroundColor: cs.primaryContainer,
+                            disabledForegroundColor: cs.onPrimaryContainer
+                                .withValues(alpha: .5),
+                          ),
+                          onPressed: action,
+                          icon: Icon(icon, size: 22),
+                        ),
+                      );
+                    },
+                  ),
                 ],
               ),
             ),
+            if (panel) EmojiPanel(onPick: (e) => unawaited(pickEmoji(e))),
           ],
         ),
       ),
@@ -1044,17 +1204,12 @@ class _ConversationState extends ConsumerState<Conversation> {
     final scheme = Theme.of(c).colorScheme;
     final ink = e.delivery == Delivery.failed
         ? scheme.error
-        : own || dark(c)
-        ? Colors.white
-        : Colors.black;
+        : own
+        ? scheme.onPrimaryContainer
+        : scheme.onSurface;
     final text = Text(
       e.body,
-      style: Typography.englishLike2021.bodyMedium!.copyWith(
-        fontFamily: textFamily,
-        fontSize: 15,
-        height: Typography.englishLike2021.bodyMedium!.height! * .85,
-        color: ink,
-      ),
+      style: type(15, FontWeight.w400, ink).copyWith(height: 20 / 15),
     );
     final media = e.media;
     return Column(
@@ -1198,13 +1353,151 @@ class _ConversationState extends ConsumerState<Conversation> {
       ..add(DiagnosticsProperty<XFile?>("photo", photo))
       ..add(DiagnosticsProperty<XFile?>("document", document))
       ..add(DiagnosticsProperty<File?>("voice", voice))
+      ..add(DiagnosticsProperty<bool>("panel", panel))
+      ..add(DiagnosticsProperty<Event?>("reactTo", reactTo))
+      ..add(DiagnosticsProperty<FocusNode>("field", field))
+      ..add(IntProperty("unreadAtOpen", unreadAtOpen))
+      ..add(DiagnosticsProperty<GlobalKey>("firstUnread", firstUnread))
+      ..add(DiagnosticsProperty<bool>("scrolledUp", scrolledUp))
+      ..add(DiagnosticsProperty<bool>("freshBelow", freshBelow))
+      ..add(IntProperty("seen", seen))
       ..add(DiagnosticsProperty<bool>("uploading", uploading))
-      ..add(DiagnosticsProperty<Event?>("replyTo", replyTo));
+      ..add(DiagnosticsProperty<Event?>("replyTo", replyTo))
+      ..add(DiagnosticsProperty<bool>("paging", paging))
+      ..add(DiagnosticsProperty<bool>("atStart", atStart));
   }
 }
 
 /// Combined timeline: where one network's stretch starts, its logo, name and
 /// a hairline (Parker 23:58, bookend A).
+class _JumpPill extends StatelessWidget {
+  const new(this.label, {required this.onTap});
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext c) {
+    final s = Theme.of(c).colorScheme;
+    return Material(
+      color: s.surfaceContainerHigh,
+      shape: const StadiumBorder(),
+      elevation: 1,
+      shadowColor: Colors.black,
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 16, 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 6,
+            children: [
+              Icon(Symbols.arrow_upward_rounded, size: 18, color: s.onSurface),
+              Text(label, style: type(13, FontWeight.w500, s.onSurface)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(StringProperty("label", label))
+      ..add(ObjectFlagProperty<VoidCallback>.has("onTap", onTap));
+  }
+}
+
+class _JumpDown extends StatelessWidget {
+  const new({required this.fresh, required this.onTap});
+  final bool fresh;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext c) {
+    final s = Theme.of(c).colorScheme;
+    return Tooltip(
+      message: "Jump to newest",
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Material(
+            color: s.surfaceContainerHigh,
+            shape: const CircleBorder(),
+            elevation: 1,
+            shadowColor: Colors.black,
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: onTap,
+              child: SizedBox.square(
+                dimension: 40,
+                child: Icon(
+                  Symbols.arrow_downward_rounded,
+                  size: 20,
+                  color: s.onSurface,
+                ),
+              ),
+            ),
+          ),
+          if (fresh)
+            Positioned(
+              top: -1,
+              right: -1,
+              child: Container(
+                width: 10,
+                height: 10,
+                decoration: BoxDecoration(
+                  color: s.primary,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: s.surface, width: 2),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(FlagProperty("fresh", value: fresh, ifTrue: "new below"))
+      ..add(ObjectFlagProperty<VoidCallback>.has("onTap", onTap));
+  }
+}
+
+class _DayDivider extends StatelessWidget {
+  const new(this.label);
+  final String label;
+
+  @override
+  Widget build(BuildContext c) {
+    final line = Expanded(
+      child: Divider(height: 1, color: Theme.of(c).colorScheme.outlineVariant),
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 16, 8, 12),
+      child: Row(
+        spacing: 12,
+        children: [
+          line,
+          Text(label, style: type(12, FontWeight.w500, muted(c))),
+          line,
+        ],
+      ),
+    );
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties.add(StringProperty("label", label));
+  }
+}
+
 class _Bookend extends StatelessWidget {
   const new({required this.network});
   final Network network;

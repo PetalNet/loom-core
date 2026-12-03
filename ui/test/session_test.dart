@@ -95,7 +95,9 @@ void main() {
       final scroll = find.byType(CustomScrollView);
       await tester.fling(scroll, const Offset(0, -1300), 2400);
       await tester.pumpAndSettle();
-      final last = tester.getRect(find.widgetWithText(ListTile, "Ruth Finn"));
+      final last = tester.getRect(
+        find.widgetWithText(InkWell, "Ruth Finn").first,
+      );
       final fab = tester.getRect(find.byType(FloatingActionButton));
       check(last.bottom).isLessOrEqual(fab.top);
       check(find.text("Low")).findsNothing();
@@ -200,6 +202,51 @@ void main() {
       check(rows.map((r) => r.unread)).deepEquals([1, 1]);
     },
   );
+  test("bridged DMs merge on an exact phone or email, never a username", () {
+    RoomSummary dm(
+      String id,
+      String name,
+      int ts,
+      String network,
+      List<String> ids, {
+      bool direct = true,
+    }) => RoomSummary(
+      id: id,
+      name: name,
+      lastTs: BigInt.from(ts),
+      unread: BigInt.one,
+      encrypted: true,
+      network: network,
+      dmIdentifiers: ids,
+      isDirect: direct,
+      markedUnread: false,
+      invite: false,
+      isSpace: false,
+    );
+    final book = PeopleBook([], {}, {}, fromRooms: true);
+    final rows = book.inbox("@me:x", [
+      dm("!voice:x", "Robin", 10, "gvoice", ["tel:+1 (314) 555-0100"]),
+      dm("!chat:x", "Robin Vale", 20, "googlechat", [
+        "mailto:Robin@Example.com",
+        "tel:+13145550100",
+        "instagram:robin",
+      ]),
+      dm("!ig:x", "Robin", 30, "instagramgo", ["instagram:robin"]),
+      dm("!group:x", "Robin's group", 5, "googlechat", [
+        "tel:+13145550100",
+      ], direct: false),
+    ]);
+    final merged = rows.singleWhere((r) => r.contact.routes.length > 1);
+    check(
+      merged.contact.routes.map((r) => (r.roomId, r.network)),
+    ).unorderedEquals([
+      ("!voice:x", Network.voice),
+      ("!chat:x", Network.chat),
+    ]);
+    check(merged.contact.name).equals("Robin Vale");
+    check(merged.unread).equals(2);
+    check(rows).length.equals(3);
+  });
   test("two rooms share one inbox row and timeline; a send uses only the selected room", () async {
     final s = MockLoom();
     final book = s.book;
@@ -385,4 +432,14 @@ void ageTests() {
           .equals(("Dec 25, 2025", null));
     },
   );
+  test("day dividers go by calendar day: Today, weekday, then date", () {
+    // 00:10 today is still Today; 23:59 yesterday is already a weekday.
+    check(dayLabel(DateTime(2026, 12, 3, 0, 10), now, "en_US")).equals("Today");
+    check(dayLabel(DateTime(2026, 12, 2, 23, 59), now, "en_US"))
+        .equals("Wednesday");
+    check(dayLabel(DateTime(2026, 11, 27, 9), now, "en_US")).equals("Friday");
+    check(dayLabel(DateTime(2026, 11, 26, 23), now, "en_US")).equals("Nov 26");
+    check(dayLabel(DateTime(2025, 12, 31), now, "en_US"))
+        .equals("Dec 31, 2025");
+  });
 }
