@@ -195,7 +195,11 @@ class _EmojiPanelState extends State<EmojiPanel> {
                         child: Center(
                           child: Text(
                             list[i],
-                            style: const TextStyle(fontSize: 26, height: 1),
+                            style: const TextStyle(
+                              fontFamily: emojiFamily,
+                              fontSize: 26,
+                              height: 1,
+                            ),
                           ),
                         ),
                       ),
