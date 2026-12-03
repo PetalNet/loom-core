@@ -80,6 +80,9 @@ abstract interface class LoomSession {
     String? caption,
     int? width,
     int? height,
+
+    /// A video's length, sent as `info.duration`.
+    int? durationMs,
   });
 
   /// Downloaded and decrypted bytes for `MediaInfo.source` or `.thumbnail`.

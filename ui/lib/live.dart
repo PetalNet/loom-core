@@ -163,6 +163,7 @@ class LiveSession implements LoomSession {
     String? caption,
     int? width,
     int? height,
+    int? durationMs,
   }) => handle.sendMedia(
     roomId: roomId,
     bytes: Uint8List.fromList(bytes),
@@ -171,6 +172,7 @@ class LiveSession implements LoomSession {
     caption: caption,
     width: width,
     height: height,
+    durationMs: durationMs == null ? null : BigInt.from(durationMs),
   );
 
   /// Cached per source for the life of the process, so scrolling back over a

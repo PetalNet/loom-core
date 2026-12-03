@@ -28,6 +28,7 @@ import "providers.dart";
 import "select_text.dart";
 import "shared_media.dart";
 import "style.dart";
+import "video_source.dart";
 
 // Bubbles use M3 roles, per the mocks: yours primaryContainer, theirs
 // surfaceContainerHigh.
@@ -1648,12 +1649,20 @@ class _ConversationState extends ConsumerState<Conversation> {
               "webp" => "image/webp",
               "heic" => "image/heic",
               "m4a" => "audio/mp4",
+              "mp4" || "m4v" => "video/mp4",
+              "mov" => "video/quicktime",
+              "webm" => "video/webm",
               "pdf" => "application/pdf",
               _ => "application/octet-stream",
             };
         int? w;
         int? h;
-        if (mime.startsWith("image/")) {
+        int? ms;
+        if (mime.startsWith("video/")) {
+          // The player reads the length and frame size from the file's
+          // metadata (the browser's video element on web).
+          (w, h, ms) = await videoInfo(bytes, mime, name);
+        } else if (mime.startsWith("image/")) {
           try {
             final img = await decodeImageFromList(bytes);
             (w, h) = (img.width, img.height);
@@ -1670,6 +1679,7 @@ class _ConversationState extends ConsumerState<Conversation> {
           caption: caption.isEmpty ? null : caption,
           width: w,
           height: h,
+          durationMs: ms,
         );
         caption = "";
         // A sent photo leaves the field at once, so a later failure

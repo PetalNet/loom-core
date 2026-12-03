@@ -463,10 +463,11 @@ impl LoomSession {
         caption: Option<String>,
         width: Option<u32>,
         height: Option<u32>,
+        duration_ms: Option<u64>,
     ) -> Result<()> {
         let c = self.inner.clone();
         on_rt(async move {
-            c.send_media(&room_id, bytes, &filename, &mimetype, caption, width, height).await
+            c.send_media(&room_id, bytes, &filename, &mimetype, caption, width, height, duration_ms).await
         })
         .await
     }

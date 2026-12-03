@@ -764,6 +764,7 @@ class MockLoom implements LoomSession, EventAnnotations {
     String? caption,
     int? width,
     int? height,
+    int? durationMs,
   }) async =>
       throw UnsupportedError("Media sending is unavailable in preview.");
   @override

@@ -282,12 +282,23 @@ impl LoomClient {
         caption: Option<String>,
         width: Option<u32>,
         height: Option<u32>,
+        duration_ms: Option<u64>,
     ) -> Result<()> {
-        use matrix_sdk::attachment::{AttachmentInfo, BaseFileInfo, BaseImageInfo};
+        use matrix_sdk::attachment::{AttachmentInfo, BaseFileInfo, BaseImageInfo, BaseVideoInfo};
         let mime: mime::Mime = mimetype.parse().context("mimetype")?;
         let size = Some(matrix_sdk::ruma::UInt::try_from(bytes.len() as u64)?);
         let info = if mime.type_() == "image" {
             AttachmentInfo::Image(BaseImageInfo {
+                width: width.map(Into::into),
+                height: height.map(Into::into),
+                size,
+                ..Default::default()
+            })
+        } else if mime.type_() == "video" {
+            // info.duration, width and height let every client show the
+            // length and reserve the frame before it downloads.
+            AttachmentInfo::Video(BaseVideoInfo {
+                duration: duration_ms.map(std::time::Duration::from_millis),
                 width: width.map(Into::into),
                 height: height.map(Into::into),
                 size,

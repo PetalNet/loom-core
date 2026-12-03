@@ -94,6 +94,7 @@ abstract class LoomSession implements RustOpaqueInterface {
     String? caption,
     int? width,
     int? height,
+    BigInt? durationMs,
   });
 
   Future<void> sendText({required String roomId, required String body});

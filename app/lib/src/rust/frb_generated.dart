@@ -155,6 +155,7 @@ abstract class RustLibApi extends BaseApi {
     String? caption,
     int? width,
     int? height,
+    BigInt? durationMs,
   });
 
   Future<void> crateApiLoomLoomSessionSendText({
@@ -746,6 +747,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     String? caption,
     int? width,
     int? height,
+    BigInt? durationMs,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -762,6 +764,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_opt_String(caption, serializer);
           sse_encode_opt_box_autoadd_u_32(width, serializer);
           sse_encode_opt_box_autoadd_u_32(height, serializer);
+          sse_encode_opt_box_autoadd_u_64(durationMs, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -783,6 +786,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           caption,
           width,
           height,
+          durationMs,
         ],
         apiImpl: this,
       ),
@@ -801,6 +805,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           "caption",
           "width",
           "height",
+          "durationMs",
         ],
       );
 
@@ -3597,6 +3602,7 @@ class LoomSessionImpl extends RustOpaque implements LoomSession {
     String? caption,
     int? width,
     int? height,
+    BigInt? durationMs,
   }) => RustLib.instance.api.crateApiLoomLoomSessionSendMedia(
     that: this,
     roomId: roomId,
@@ -3606,6 +3612,7 @@ class LoomSessionImpl extends RustOpaque implements LoomSession {
     caption: caption,
     width: width,
     height: height,
+    durationMs: durationMs,
   );
 
   Future<void> sendText({required String roomId, required String body}) =>

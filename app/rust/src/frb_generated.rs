@@ -809,6 +809,7 @@ fn wire__crate__api__loom__LoomSession_send_media_impl(
             let api_caption = <Option<String>>::sse_decode(&mut deserializer);
             let api_width = <Option<u32>>::sse_decode(&mut deserializer);
             let api_height = <Option<u32>>::sse_decode(&mut deserializer);
+            let api_duration_ms = <Option<u64>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
@@ -839,6 +840,7 @@ fn wire__crate__api__loom__LoomSession_send_media_impl(
                             api_caption,
                             api_width,
                             api_height,
+                            api_duration_ms,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
