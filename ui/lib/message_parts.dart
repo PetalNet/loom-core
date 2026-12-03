@@ -52,7 +52,7 @@ class MediaView extends HookWidget {
   static Size tileSize(BuildContext c, MediaInfo m) {
     final maxW = math.min<double>(360, MediaQuery.sizeOf(c).width * .72);
     final aspect = switch ((m.width, m.height)) {
-      (final w?, final h?) when w > 0 && h > 0 => (w / h).clamp(.25, 4.0),
+      (final w?, final h?) when w > 0 && h > 0 => (w / h).clamp(.5, 4.0),
       _ => 4 / 3,
     };
     var w = maxW;
@@ -67,8 +67,6 @@ class MediaView extends HookWidget {
   @override
   Widget build(BuildContext c) {
     final size = tileSize(c, media);
-    final width = size.width;
-    final aspect = size.width / size.height;
     final bytes = useMemoized(
       () async => _visual
           ? Uint8List.fromList(
@@ -79,39 +77,10 @@ class MediaView extends HookWidget {
               ),
             )
           : null,
-      [media.source],
+      [session, media.source, media.thumbnail, _visual],
     );
-    final data = useFuture(bytes);
-    // A video with no poster (most clients send none) is a dark tile with
-    // a play mark; it still opens the lightbox.
-    if (!_visual && (media.mimetype ?? "").startsWith("video/")) {
-      return GestureDetector(
-        onTap: onOpen,
-        child: Container(
-          width: width,
-          height: width / aspect,
-          decoration: BoxDecoration(
-            color: Colors.black,
-            borderRadius: BorderRadius.circular(20),
-          ),
-          alignment: Alignment.center,
-          child: Container(
-            width: 44,
-            height: 44,
-            decoration: const BoxDecoration(
-              color: Color(0x33ffffff),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(
-              Symbols.play_arrow_rounded,
-              color: Colors.white,
-              size: 28,
-            ),
-          ),
-        ),
-      );
-    }
-    if (!_visual) {
+    final data = useFuture(bytes, preserveState: false);
+    if (!isTile(media)) {
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -124,45 +93,60 @@ class MediaView extends HookWidget {
       );
     }
     final tile = SizedBox(
-      width: width,
-      height: width / aspect,
-      child: switch (data) {
-        AsyncSnapshot(:final Uint8List data) => GestureDetector(
-          onTap: onOpen ?? () => _open(c),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              Image.memory(data, fit: BoxFit.cover, gaplessPlayback: true),
-              // Videos show their poster with a play mark.
-              if ((media.mimetype ?? "").startsWith("video/"))
-                Center(
-                  child: Container(
-                    width: 44,
-                    height: 44,
-                    decoration: const BoxDecoration(
-                      color: Color(0x99000000),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Symbols.play_arrow_rounded,
-                      color: Colors.white,
-                      size: 28,
+      width: size.width,
+      child: AspectRatio(
+        aspectRatio: size.aspectRatio,
+        child: switch (data) {
+          _ when !_visual => GestureDetector(
+            onTap: onOpen,
+            child: const ColoredBox(
+              color: Colors.black,
+              child: Center(
+                child: Icon(
+                  Symbols.play_arrow_rounded,
+                  color: Colors.white,
+                  size: 44,
+                ),
+              ),
+            ),
+          ),
+          AsyncSnapshot(:final Uint8List data) => GestureDetector(
+            onTap: onOpen ?? () => _open(c),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Image.memory(data, fit: BoxFit.contain),
+                // Videos show their poster with a play mark.
+                if ((media.mimetype ?? "").startsWith("video/"))
+                  Center(
+                    child: Container(
+                      width: 44,
+                      height: 44,
+                      decoration: const BoxDecoration(
+                        color: Color(0x99000000),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Symbols.play_arrow_rounded,
+                        color: Colors.white,
+                        size: 28,
+                      ),
                     ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
-        ),
-        AsyncSnapshot(hasError: true) => ColoredBox(
-          color: Theme.of(c).colorScheme.surfaceContainerHigh,
-          child: const Center(child: Icon(Symbols.broken_image_rounded)),
-        ),
-        // A tonal block at the final size: no layout jump when it loads.
-        _ => ColoredBox(color: Theme.of(c).colorScheme.surfaceContainerHigh),
-      },
+          AsyncSnapshot(hasError: true) => ColoredBox(
+            color: Theme.of(c).colorScheme.surfaceContainerHigh,
+            child: const Center(child: Icon(Symbols.broken_image_rounded)),
+          ),
+          // A tonal block at the final size: no layout jump when it loads.
+          _ => ColoredBox(color: Theme.of(c).colorScheme.surfaceContainerHigh),
+        },
+      ),
     );
     return ClipRRect(
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: BorderRadius.circular(corner == null ? 12 : 20),
       child: Stack(
         children: [
           tile,
