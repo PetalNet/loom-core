@@ -227,6 +227,9 @@ pub struct LoomClient {
     /// (overlapping responses decrypt to-device events twice).
     sync_lock: Arc<tokio::sync::Mutex<()>>,
     timelines: Mutex<HashMap<OwnedRoomId, Arc<Timeline>>>,
+    /// Rooms `fill_preview` already fetched, with the newest event's time
+    /// when none of the fetched events makes a preview.
+    filled: Arc<Mutex<HashMap<OwnedRoomId, Option<u64>>>>,
     /// "Delete for me": event IDs hidden on this account's devices only.
     pub(crate) hidden: Arc<Mutex<std::collections::HashSet<String>>>,
     /// Events whose bridge failure this process already re-sent, so a second
@@ -326,6 +329,7 @@ impl LoomClient {
             syncing: Default::default(),
             sync_lock: Default::default(),
             timelines: Mutex::new(HashMap::new()),
+            filled: Default::default(),
             hidden: Default::default(),
             resent: Default::default(),
             tasks: Mutex::new(Vec::new()),
@@ -518,7 +522,10 @@ impl LoomClient {
     ) -> Result<()> {
         let client = self.client.clone();
         let mut changes = self.changes.subscribe();
+        let mut notable = client.room_info_notable_update_receiver();
+        let filled = self.filled.clone();
         self.spawn(async move {
+            use matrix_sdk_base::RoomInfoNotableUpdateReasons as R;
             let started = Instant::now();
             let mut first = true;
             let mut listening = std::collections::HashSet::new();
@@ -533,7 +540,11 @@ impl LoomClient {
                     {
                         listening.insert(room.room_id().to_owned());
                     }
-                    out.push(summarize(&room).await);
+                    let mut s = summarize(&room).await;
+                    if s.last_ts.is_none() {
+                        s.last_ts = filled.lock().unwrap().get(room.room_id()).copied().flatten();
+                    }
+                    out.push(s);
                 }
                 out.sort_by(|a, b| b.last_ts.cmp(&a.last_ts));
                 if first && !out.is_empty() {
@@ -541,11 +552,50 @@ impl LoomClient {
                     info!(rooms = out.len(), ms = started.elapsed().as_millis() as u64, "first room list");
                 }
                 on_rooms(out);
-                if changes.changed().await.is_err() {
-                    break;
+                // After a sync, or when a room's latest event changes (it is
+                // computed in the background, and `fill_preview` fetches it).
+                let latest_changed = async {
+                    loop {
+                        match notable.recv().await {
+                            Ok(u) if u.reasons.contains(R::LATEST_EVENT) => return true,
+                            Ok(_) => {}
+                            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => return true,
+                            Err(_) => return false,
+                        }
+                    }
+                };
+                tokio::select! {
+                    r = changes.changed() => if r.is_err() { break },
+                    open = latest_changed => {
+                        if !open { break }
+                        // Coalesce a burst of updates into one rebuild.
+                        sleep(std::time::Duration::from_millis(300)).await;
+                        while notable.try_recv().is_ok() {}
+                    }
                 }
             }
         });
+        Ok(())
+    }
+
+    /// For a room with no latest event yet, fetches its newest events once so
+    /// the room list gets a preview and time without the room being opened.
+    pub async fn fill_preview(&self, room_id: &str) -> Result<()> {
+        let room = self.room(room_id)?;
+        if room.latest_event_timestamp().is_some()
+            || self.filled.lock().unwrap().contains_key(room.room_id())
+        {
+            return Ok(());
+        }
+        self.filled.lock().unwrap().insert(room.room_id().to_owned(), None);
+        let (cache, _drop) =
+            self.client.event_cache().context("event cache")?.room(room.room_id()).await.sdk()?;
+        // A batch of 10 gets past trailing state, reactions and receipts to a
+        // message in most rooms; LatestEvents picks it up from the cache.
+        let out = cache.pagination().run_backwards_once(10).await.sdk()?;
+        let ts = out.events.first().and_then(|e| e.timestamp()).map(|t| t.0.into());
+        self.filled.lock().unwrap().insert(room.room_id().to_owned(), ts);
+        self.changes.send_modify(|n| *n += 1);
         Ok(())
     }
 

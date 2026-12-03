@@ -1940,6 +1940,7 @@ dependencies = [
  "eyeball-im",
  "futures-util",
  "matrix-sdk",
+ "matrix-sdk-base",
  "matrix-sdk-common",
  "matrix-sdk-ui",
  "mime",
