@@ -1,0 +1,643 @@
+import "dart:async";
+
+import "package:checks/checks.dart";
+import "package:flutter/services.dart";
+import "package:flutter_checks/flutter_checks.dart";
+import "package:flutter_test/flutter_test.dart" hide expect;
+import "package:hooks_riverpod/experimental/mutation.dart";
+import "package:hooks_riverpod/hooks_riverpod.dart";
+import "package:loom_ui_shell/ago.dart";
+import "package:loom_ui_shell/conversation.dart";
+import "package:loom_ui_shell/location.dart";
+import "package:loom_ui_shell/main.dart" show LoomApp;
+import "package:loom_ui_shell/mock.dart";
+import "package:loom_ui_shell/providers.dart";
+import "package:loom_ui_shell/select_text.dart";
+import "package:loom_ui_shell/style.dart";
+import "package:shared_preferences/shared_preferences.dart";
+
+ProviderContainer containerFor(MockLoom session) => ProviderContainer.test(
+  overrides: [accountProvider.overrideWithBuild((ref, notifier) => session)],
+);
+
+class _Counting extends MockLoom {
+  final statuses = StreamController<String>.broadcast();
+  int starts = 0;
+  int lists = 0;
+  int attempts = 0;
+  final timelines = <String, int>{};
+  @override
+  Stream<String> startSync() {
+    starts++;
+    return statuses.stream;
+  }
+
+  @override
+  Stream<List<RoomSummary>> rooms() {
+    lists++;
+    return super.rooms();
+  }
+
+  @override
+  Stream<List<TimelineEntry>> timeline({required String roomId}) {
+    timelines.update(roomId, (n) => n + 1, ifAbsent: () => 1);
+    return super.timeline(roomId: roomId);
+  }
+
+  @override
+  Future<void> sendText({required String roomId, required String body}) async {
+    attempts++;
+    throw StateError("offline");
+  }
+}
+
+class _SameNames extends MockLoom {
+  @override
+  Stream<List<RoomSummary>> rooms() => Stream.value([
+    for (final id in ["!one:x", "!two:x"])
+      RoomSummary(
+        id: id,
+        name: "Alex",
+        unread: BigInt.one,
+        encrypted: true,
+        network: "matrix",
+        dmIdentifiers: const [],
+        isDirect: true,
+        markedUnread: false,
+        invite: false,
+        isSpace: false,
+        favourite: false,
+        lowPriority: false,
+        muted: false,
+        archived: false,
+      ),
+  ]);
+}
+
+class _DelayedSend extends MockLoom {
+  final sent = Completer<void>();
+  @override
+  Future<void> sendText({required String roomId, required String body}) =>
+      sent.future;
+}
+
+void main() {
+  ageTests();
+  testWidgets(
+    "last chat clears the floating bar; Low and Archive are in Search",
+    (tester) async {
+      tester.view.devicePixelRatio = 450 / 160;
+      tester.view.physicalSize = const Size(1080, 2340);
+      addTearDown(tester.view.reset);
+      final session = MockLoom();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [accountProvider.overrideWithBuild((_, _) => session)],
+          child: const LoomApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final scroll = find.byType(CustomScrollView);
+      await tester.fling(scroll, const Offset(0, -1300), 2400);
+      await tester.pumpAndSettle();
+      final last = tester.getRect(
+        find.widgetWithText(InkWell, "Ruth Finn").first,
+      );
+      final fab = tester.getRect(find.byType(FloatingActionButton));
+      check(last.bottom).isLessOrEqual(fab.top);
+      check(find.text("Low")).findsNothing();
+      await tester.tap(find.byTooltip("Search"));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text("Low"));
+      await tester.pumpAndSettle();
+      check(find.text("Rowan Chen")).findsOne();
+      await tester.tap(find.text("Archive"));
+      await tester.pumpAndSettle();
+      check(find.text("Alex Bell")).findsOne();
+      check(find.text("Rowan Chen")).findsNothing();
+    },
+  );
+  test(
+    "All hides only the selected network; its setting survives reopening",
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = await SharedPreferences.getInstance();
+      final s = MockLoom();
+      ProviderContainer open() => ProviderContainer.test(
+        overrides: [
+          deviceSettingsProvider.overrideWithValue(store),
+          accountProvider.overrideWithBuild((_, _) => s),
+        ],
+      );
+      final c = open();
+      final all = c.listen(inboxRowsProvider(s, all: true), (_, _) {});
+      final chats = c.listen(inboxRowsProvider(s), (_, _) {});
+      await c.read(roomListProvider(s).future);
+      await c
+          .read(networkOptionsProvider(Network.chat).notifier)
+          .change(NetworkOption.inAll, enabled: false);
+      check(
+        all.read().requireValue.map((r) => r.contact.id),
+      ).not((it) => it.contains("june"));
+      check(chats.read().requireValue.map((r) => r.contact.id))
+          .contains("june");
+      check(
+        all
+            .read()
+            .requireValue
+            .singleWhere((r) => r.contact.id == "ines")
+            .latest
+            .roomId,
+      ).equals("!ines-discord:example.org");
+      check(
+        open().read(networkOptionsProvider(Network.chat)),
+      ).not((it) => it.contains(NetworkOption.inAll));
+    },
+  );
+  testWidgets("reopening a room restores only its own unsent draft", (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final store = await SharedPreferences.getInstance();
+    final session = MockLoom();
+    final p = session.book.contacts.firstWhere((p) => p.id == "ines");
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel("com.llfbandit.record/messages"),
+      (_) async => null,
+    );
+    Future<void> open(String room) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            deviceSettingsProvider.overrideWithValue(store),
+            accountProvider.overrideWithBuild((_, _) => session),
+          ],
+          child: MaterialApp(
+            home: Conversation(
+              key: ValueKey(room),
+              session: session,
+              person: p,
+              initialRoom: room,
+              tick: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    final field = find.byType(TextField);
+    await open(p.routes.first.roomId);
+    await tester.enterText(field, "Unsent on first route");
+    await open(p.routes.last.roomId);
+    check(tester.widget<TextField>(field).controller!.text).equals("");
+    await open(p.routes.first.roomId);
+    check(tester.widget<TextField>(field).controller!.text)
+        .equals("Unsent on first route");
+  });
+  testWidgets("a late send completion cannot clear the other route draft", (
+    tester,
+  ) async {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel("com.llfbandit.record/messages"),
+      (_) async => null,
+    );
+    final s = _DelayedSend();
+    final p = s.book.contacts.firstWhere((p) => p.id == "ines");
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [accountProvider.overrideWithBuild((_, _) => s)],
+        child: MaterialApp(
+          home: Conversation(
+            session: s,
+            person: p,
+            initialRoom: p.routes
+                .firstWhere((r) => r.network == Network.chat)
+                .roomId,
+            tick: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), "Same text");
+    await tester.pump();
+    await tester.tap(find.byTooltip("Send message"));
+    await tester.pump();
+    check(tester.widget<TextField>(find.byType(TextField)).readOnly).isTrue();
+    await tester.tap(find.byTooltip("Send via Google Chat"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text("Discord").last);
+    await tester.pumpAndSettle();
+    check(tester.widget<TextField>(find.byType(TextField)).readOnly).isFalse();
+    s.sent.complete();
+    await tester.pumpAndSettle();
+    check(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+    ).equals("Same text");
+  });
+  test(
+    "without identity metadata, equal display names stay separate",
+    () async {
+      final book = PeopleBook([], {}, {}, fromRooms: true);
+      final s = _SameNames();
+      final rows = book.inbox(s.userId(), await s.rooms().first);
+      check(
+        rows.map((r) => r.contact.routes.single.roomId),
+      ).unorderedEquals(["!one:x", "!two:x"]);
+      check(rows.map((r) => r.unread)).deepEquals([1, 1]);
+    },
+  );
+  test("bridged DMs merge on an exact phone or email, never a username", () {
+    RoomSummary dm(
+      String id,
+      String name,
+      int ts,
+      String network,
+      List<String> ids, {
+      bool direct = true,
+      bool archived = false,
+    }) => RoomSummary(
+      id: id,
+      name: name,
+      lastTs: BigInt.from(ts),
+      unread: BigInt.one,
+      encrypted: true,
+      network: network,
+      dmIdentifiers: ids,
+      isDirect: direct,
+      markedUnread: false,
+      invite: false,
+      isSpace: false,
+      favourite: false,
+      lowPriority: false,
+      muted: false,
+      archived: archived,
+    );
+    final book = PeopleBook([], {}, {}, fromRooms: true);
+    final rows = book.inbox("@me:x", [
+      dm("!voice:x", "Robin", 10, "gvoice", ["tel:+1 (314) 555-0100"]),
+      dm("!chat:x", "Robin Vale", 20, "googlechat", [
+        "mailto:Robin@Example.com",
+        "tel:+13145550100",
+        "instagram:robin",
+      ]),
+      dm("!ig:x", "Robin", 30, "instagramgo", ["instagram:robin"]),
+      dm("!group:x", "Robin's group", 5, "googlechat", [
+        "tel:+13145550100",
+      ], direct: false),
+    ]);
+    final merged = rows.singleWhere((r) => r.contact.routes.length > 1);
+    check(
+      merged.contact.routes.map((r) => (r.roomId, r.network)),
+    ).unorderedEquals([
+      ("!voice:x", Network.voice),
+      ("!chat:x", Network.chat),
+    ]);
+    check(merged.contact.name).equals("Robin Vale");
+    check(merged.unread).equals(2);
+    check(rows).length.equals(3);
+    check(merged.folder).equals(Folder.inbox);
+
+    // A merged person leaves the inbox only once every room is archived.
+    Folder folderOf({required bool voice, required bool chat}) => book
+        .inbox("@me:x", [
+          dm("!voice:x", "Robin", 10, "gvoice", [
+            "tel:+13145550100",
+          ], archived: voice),
+          dm("!chat:x", "Robin", 20, "googlechat", [
+            "tel:+13145550100",
+          ], archived: chat),
+        ])
+        .single
+        .folder;
+    check(folderOf(voice: true, chat: false)).equals(Folder.inbox);
+    check(folderOf(voice: true, chat: true)).equals(Folder.archive);
+  });
+  test("two rooms share one inbox row and timeline; a send uses only the selected room", () async {
+    final s = MockLoom();
+    final book = s.book;
+    final p = book.contacts.firstWhere((p) => p.name == "Inés Park");
+    final chat = p.routes.firstWhere((r) => r.network == Network.chat);
+    final discord = p.routes.firstWhere((r) => r.network == Network.discord);
+    final c = containerFor(s);
+    final updated = Completer<void>();
+    final inboxUpdated = Completer<void>();
+    final merged = c.listen(mergedConversationProvider(s, p.id), (_, v) {
+      if (!updated.isCompleted && v.value?.lastOrNull?.body == "Meet at ten.") {
+        updated.complete();
+      }
+    });
+    final inbox = c.listen(inboxRowsProvider(s), (_, v) {
+      if (!inboxUpdated.isCompleted &&
+          v.value?.firstOrNull?.latest.body == "Meet at ten.") {
+        inboxUpdated.complete();
+      }
+    });
+    await c.read(timelineProvider(s, discord.roomId).future);
+    await c.read(timelineProvider(s, chat.roomId).future);
+    await c.pump();
+    final before = merged.read().requireValue;
+    check(before.map((e) => e.roomId).toSet())
+        .unorderedEquals({chat.roomId, discord.roomId});
+    check(before.first.body)
+        .equals("Did you see the listening room is open again?");
+    check(before.last.body).equals("See you by the west doors.");
+    check(await submitText(c, s, discord.roomId, "Meet at ten.")).isTrue();
+    await Future.wait([updated.future, inboxUpdated.future]);
+    final rows = inbox.read().requireValue;
+    check(
+      rows.where((r) => r.contact.id == p.id).single.latest.roomId,
+    ).equals(discord.roomId);
+    check(merged.read().requireValue.last.body).equals("Meet at ten.");
+    check(
+      (await s.timeline(roomId: chat.roomId).first).where(
+        (e) => e.body == "Meet at ten.",
+      ),
+    ).isEmpty();
+  });
+  test(
+    "replacement releases unopened views and isolates identical room IDs",
+    () async {
+      final old = MockLoom();
+      final next = MockLoom();
+      final c = containerFor(old);
+      final room = old.book.contacts.first.routes.first.roomId;
+      await old.sendText(roomId: room, body: "Only old account");
+      final timeline = timelineProvider(old, room);
+      final view = c.listen(timeline, (_, _) {});
+      final inbox = c.listen(roomListProvider(old), (_, _) {});
+      await c.read(roomListProvider(old).future);
+      check((await c.read(timeline.future)).last.body)
+          .equals("Only old account");
+      view.close();
+      inbox.close();
+      await c.pump();
+      c.read(accountProvider.notifier).replace(next);
+      await c.pump();
+      check(c.read(timeline.exists)).isFalse();
+      await c.pump();
+      check(c.read(roomListProvider(old).exists)).isFalse();
+      check(c.read(syncStatusProvider(old).exists)).isFalse();
+      c.listen(timelineProvider(next, room), (_, _) {});
+      check(c.read(timelineProvider(next, room)).hasValue).isFalse();
+      check(
+        (await c.read(timelineProvider(next, room).future)).map((e) => e.body),
+      ).not((it) => it.contains("Only old account"));
+    },
+  );
+  test(
+    "inbox, directory and revisited conversation share session subscriptions",
+    () async {
+      final s = _Counting();
+      final c = containerFor(s);
+      addTearDown(s.statuses.close);
+      final offline = Completer<void>();
+      final inbox = c.listen(inboxRowsProvider(s), (_, v) {
+        if (v.hasError && !offline.isCompleted) offline.complete();
+      });
+      c.listen(contactsProvider(s), (_, _) {});
+      check(s.lists).equals(0);
+      s.statuses.add("error:offline");
+      await offline.future;
+      check(inbox.read().hasError).isTrue();
+      s.statuses.add("running");
+      await c.read(roomListProvider(s).future);
+      final p = s.book.contacts.firstWhere((p) => p.id == "ines");
+      final view = mergedConversationProvider(s, p.id);
+      final first = c.listen(view, (_, _) {});
+      for (final r in p.routes) {
+        await c.read(timelineProvider(s, r.roomId).future);
+      }
+      first.close();
+      await c.pump();
+      c.listen(view, (_, _) {});
+      s.statuses.add("error:offline");
+      await c.pump();
+      check(inbox.read().requireValue).isNotEmpty();
+      s.statuses.add("running");
+      await c.pump();
+      check((s.starts, s.lists)).equals((1, 1));
+      check(s.timelines).deepEquals({for (final r in p.routes) r.roomId: 1});
+    },
+  );
+  test(
+    "observing a failed command never replays it or fails another room",
+    () async {
+      final s = _Counting();
+      final c = containerFor(s);
+      final a = sendMessage((s, "a"));
+      final b = sendMessage((s, "b"));
+      final obs = c.listen(a, (_, _) {});
+      final attempt = submitText(c, s, "a", "hello");
+      check(c.read(a)).isA<MutationPending<void>>();
+      check(c.read(b)).isA<MutationIdle<void>>();
+      check(await submitText(c, s, "a", "duplicate")).isFalse();
+      check(await attempt).isFalse();
+      check(obs.read()).isA<MutationError<void>>();
+      check(c.read(b)).isA<MutationIdle<void>>();
+      obs.close();
+      await c.pump();
+      c.listen(a, (_, _) {});
+      await c.pump();
+      check(s.attempts).equals(1);
+    },
+  );
+  test(
+    "vector edits preserve unaffected rows and delete the replaced range",
+    () async {
+      final edits = Stream<ListEdit<int>>.fromIterable([
+        (index: 0, remove: 0, insert: [1, 3, 4]),
+        (index: 1, remove: 1, insert: [2, 3]),
+        (index: 3, remove: 1, insert: []),
+      ]);
+      check(await applyEdits(edits).toList()).deepEquals([
+        [1, 3, 4],
+        [1, 2, 3, 4],
+        [1, 2, 3],
+      ]);
+    },
+  );
+  test("preview code must match the active request", () async {
+    final id = await beeperRequestCode(email: "avery@example.org");
+    await check(
+      beeperLogin(dataDir: "preview", request: id, code: "999999"),
+    ).throws<FormatException>();
+    final s = await beeperLogin(
+      dataDir: "preview",
+      request: id,
+      code: "123456",
+    );
+    check(await restoreSession(dataDir: "preview")).identicalTo(s);
+    await check(
+      beeperLogin(dataDir: "preview", request: id, code: "123456"),
+    ).throws<FormatException>();
+  });
+}
+
+void ageTests() {
+  final now = DateTime(2026, 12, 3, 9, 30);
+  test(
+    "relative labels pick the right text and shared tick at each boundary",
+    () {
+      (String, Tick?) at(Duration d) => ago(now.subtract(d), now, "en_US");
+      check(at(const Duration(seconds: 5))).equals(("5s", Tick.second));
+      check(at(const Duration(seconds: 29))).equals(("29s", Tick.second));
+      check(at(const Duration(seconds: 37))).equals(("35s", Tick.fiveSeconds));
+      check(at(const Duration(seconds: 60))).equals(("1m", Tick.minute));
+      check(at(const Duration(minutes: 59, seconds: 59)))
+          .equals(("59m", Tick.minute));
+      check(at(const Duration(hours: 2)).$2).equals(Tick.day);
+      // 00:10 yesterday is 33 h ago but still "Yesterday" by calendar day.
+      check(ago(DateTime(2026, 12, 2, 0, 10), now, "en_US"))
+          .equals(("Yesterday", Tick.day));
+      check(ago(DateTime(2026, 11, 27, 23, 59), now, "en_US"))
+          .equals(("Fri", Tick.day));
+      check(ago(DateTime(2026, 11, 26, 12), now, "en_US"))
+          .equals(("Nov 26", null));
+      check(ago(DateTime(2025, 12, 25), now, "en_US"))
+          .equals(("Dec 25, 2025", null));
+    },
+  );
+  test("bridge bodies decode HTML entities once", () {
+    check(plain("Janet &lt;j@x.com&gt; &amp; co"))
+        .equals("Janet <j@x.com> & co");
+    // A literal "&lt;" typed by someone arrives as "&amp;lt;" and must stay.
+    check(plain("type &amp;lt; here")).equals("type &lt; here");
+    check(plain("no entities")).equals("no entities");
+  });
+  test("day dividers go by calendar day: Today, weekday, then date", () {
+    // 00:10 today is still Today; 23:59 yesterday is already a weekday.
+    check(dayLabel(DateTime(2026, 12, 3, 0, 10), now, "en_US")).equals("Today");
+    check(dayLabel(DateTime(2026, 12, 2, 23, 59), now, "en_US"))
+        .equals("Wednesday");
+    check(dayLabel(DateTime(2026, 11, 27, 9), now, "en_US")).equals("Friday");
+    check(dayLabel(DateTime(2026, 11, 26, 23), now, "en_US")).equals("Nov 26");
+    check(dayLabel(DateTime(2025, 12, 31), now, "en_US"))
+        .equals("Dec 31, 2025");
+  });
+
+  testWidgets("four networks show two marks and +2, inside the avatar", (
+    tester,
+  ) async {
+    final p = (
+      id: "fan",
+      name: "Fan Out",
+      kind: Kind.chats,
+      routes: [
+        for (final (i, n) in [
+          Network.matrix,
+          Network.chat,
+          Network.discord,
+          Network.instagram,
+        ].indexed)
+          (roomId: "!$i:x", network: n, handle: "h$i"),
+      ],
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          theme: ThemeData.dark(),
+          home: Center(
+            child: RepaintBoundary(
+              key: const Key("badges"),
+              child: Padding(
+                padding: const EdgeInsets.all(8),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 16,
+                  children: [
+                    Avatar(p, size: 40),
+                    Avatar(p, size: 64),
+                    Avatar((
+                      id: "one",
+                      name: "One Net",
+                      kind: Kind.chats,
+                      routes: [p.routes.first],
+                    ), size: 40),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final fan = find.byType(Avatar).first;
+    check(find.descendant(of: fan, matching: find.byType(Mark)))
+        .findsExactly(2);
+    check(find.descendant(of: fan, matching: find.text("+2"))).findsOne();
+    for (final a in find.byType(Avatar).evaluate()) {
+      final box = tester.getRect(find.byWidget(a.widget));
+      final marks = find.descendant(
+        of: find.byWidget(a.widget),
+        matching: find.byType(Mark),
+      );
+      for (final m in marks.evaluate()) {
+        final r = tester.getRect(find.byWidget(m.widget));
+        check(r.right).isLessOrEqual(box.right);
+        check(r.bottom).isLessOrEqual(box.bottom);
+      }
+    }
+    await expectLater(
+      find.byKey(const Key("badges")),
+      matchesGoldenFile("goldens/avatar_badges.png"),
+    );
+  });
+
+  testWidgets("selection uses primary handles and wash (smartcopy2)", (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 2;
+    tester.view.physicalSize = const Size(824, 900);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: const Key("app"),
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: theme(night: true),
+          home: SelectTextPage(
+            body: "After dinner we walk to the Pageant, doors at 9.",
+            sender: "Ava",
+            time: DateTime(2026, 12, 3, 9, 38),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final field = find.byType(TextField);
+    await tester.longPressAt(tester.getTopLeft(field) + const Offset(30, 12));
+    await tester.pumpAndSettle();
+    final t = tester.widget<TextField>(field).controller!.selection;
+    check(t.isCollapsed).isFalse();
+    final scheme = theme(night: true).colorScheme;
+    check(
+      theme(night: true).textSelectionTheme.selectionHandleColor,
+    ).equals(scheme.primary);
+    await expectLater(
+      find.byKey(const Key("app")),
+      matchesGoldenFile("goldens/selection_handles.png"),
+    );
+  });
+
+  test("geo: URIs parse with accuracy and reject out-of-range points", () {
+    check(parseGeo("geo:38.627,-90.199;u=35")).equals((
+      lat: 38.627,
+      lon: -90.199,
+      accuracy: 35.0,
+    ));
+    check(parseGeo("GEO:-33.9,151.2,12")).equals((
+      lat: -33.9,
+      lon: 151.2,
+      accuracy: null,
+    ));
+    check(parseGeo("geo:91,0")).isNull();
+    check(parseGeo("geo:0,181")).isNull();
+    check(parseGeo("https://example.org")).isNull();
+    check(
+      geoUri((lat: 38.6270004, lon: -90.199, accuracy: 34.6)),
+    ).equals("geo:38.627000,-90.199000;u=35");
+  });
+}

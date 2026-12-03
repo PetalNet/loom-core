@@ -6,12 +6,15 @@
 
 pub mod beeper;
 pub mod actions;
+pub mod bridged;
+
+pub use bridged::{BridgeStatus, Tapback};
+use bridged::{Bridged, delivery};
 
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, OnceLock},
-    time::Instant,
+    sync::{Arc, Mutex},
 };
 
 use anyhow::{Context, Result, anyhow};
@@ -22,23 +25,51 @@ use matrix_sdk::{
     authentication::matrix::MatrixSession,
     encryption::{BackupDownloadStrategy, EncryptionSettings},
     ruma::{OwnedRoomId, events::room::message::RoomMessageEventContent},
+    config::SyncSettings,
+    ruma::events::{StateEventType, room::message::MessageType},
     sliding_sync::VersionBuilder,
 };
-use matrix_sdk_ui::{
-    room_list_service::filters::new_filter_non_left,
-    sync_service::{State as SyncState, SyncService},
-    timeline::{
-        LatestEventValue, MsgLikeKind, Profile, RoomExt, Timeline, TimelineDetails, TimelineItem,
-        TimelineItemContent,
-    },
+use matrix_sdk_ui::timeline::{
+    LatestEventValue, MsgLikeKind, Profile, RoomExt, Timeline, TimelineDetails, TimelineItem,
+    TimelineItemContent,
 };
 use serde::{Deserialize, Serialize};
-use tokio::{runtime::Runtime, task::JoinHandle};
+use matrix_sdk_common::{SendOutsideWasm, SyncOutsideWasm, executor::JoinHandle, sleep::sleep};
 use tracing::{info, warn};
+use web_time::Instant;
+
+/// matrix-sdk's errors are not `Send` on wasm, so anyhow can't hold them there;
+/// the web build keeps their message instead.
+pub(crate) trait SdkResult<T> {
+    fn sdk(self) -> Result<T>;
+}
+
+#[cfg(not(target_family = "wasm"))]
+impl<T, E: Into<anyhow::Error>> SdkResult<T> for std::result::Result<T, E> {
+    fn sdk(self) -> Result<T> {
+        self.map_err(Into::into)
+    }
+}
+
+#[cfg(target_family = "wasm")]
+impl<T, E: std::fmt::Display> SdkResult<T> for std::result::Result<T, E> {
+    fn sdk(self) -> Result<T> {
+        self.map_err(|e| anyhow!("{e:#}"))
+    }
+}
+
+/// A plain HTTP client for non-Matrix requests (native: trusts `root_certs`).
+pub(crate) fn http() -> Result<reqwest::Client> {
+    let builder = reqwest::Client::builder();
+    #[cfg(not(target_family = "wasm"))]
+    let builder = builder.tls_certs_only(root_certs());
+    Ok(builder.build()?)
+}
 
 /// Mozilla's roots, bundled. reqwest 0.13's default rustls verifier is
 /// rustls-platform-verifier, which on Android needs a JNI init with a Context;
 /// trusting only these roots skips that (Phase 1: do the JNI init instead).
+#[cfg(not(target_family = "wasm"))]
 pub(crate) fn root_certs() -> Vec<reqwest::Certificate> {
     webpki_root_certs::TLS_SERVER_ROOT_CERTS
         .iter()
@@ -47,9 +78,11 @@ pub(crate) fn root_certs() -> Vec<reqwest::Certificate> {
 }
 
 /// matrix-sdk needs tokio; FFI callers are not on a tokio runtime, so all
-/// async work is spawned here.
-pub fn runtime() -> &'static Runtime {
-    static RT: OnceLock<Runtime> = OnceLock::new();
+/// async work is spawned here. The web build has no runtime: work runs on the
+/// browser's event loop through `wasm_bindgen_futures`.
+#[cfg(not(target_family = "wasm"))]
+pub fn runtime() -> &'static tokio::runtime::Runtime {
+    static RT: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
     RT.get_or_init(|| {
         tokio::runtime::Builder::new_multi_thread()
             .worker_threads(4)
@@ -65,6 +98,16 @@ struct StoredSession {
     user_id: String,
     device_id: String,
     access_token: String,
+    /// SQLite directory name (native) or IndexedDB name (web).
+    #[serde(default = "default_store")]
+    store: String,
+}
+
+/// Beeper's Archive, as room account data (see `set_archived`).
+pub(crate) const INBOX_DONE: &str = "com.beeper.inbox.done";
+
+fn default_store() -> String {
+    "store".to_owned()
 }
 
 #[derive(Clone, Debug)]
@@ -76,6 +119,62 @@ pub struct RoomSummary {
     pub last_ts: Option<u64>,
     pub unread: u64,
     pub encrypted: bool,
+    /// The bridge's protocol ID from `m.bridge` (gvoice, instagramgo,
+    /// googlechat, whatsapp, ...), or "matrix" for an unbridged room.
+    pub network: String,
+    /// The bridged person's handles (`tel:+1555…`, `mailto:…`) from the DM
+    /// ghost's `com.beeper.bridge.identifiers`; empty for groups and Matrix.
+    pub dm_identifiers: Vec<String>,
+    pub is_direct: bool,
+    /// The user flagged the room unread (`m.marked_unread`).
+    pub marked_unread: bool,
+    pub invite: bool,
+    /// A space (`m.room.create` type `m.space`), such as Beeper's
+    /// per-account bridge spaces; not a chat.
+    pub is_space: bool,
+    /// Tagged `m.favourite`: Loom shows these as pinned.
+    pub favourite: bool,
+    /// Tagged `m.lowpriority`: Loom's Low folder.
+    pub low_priority: bool,
+    /// The user muted this room's notifications (a push rule).
+    pub muted: bool,
+    /// The room's avatar, or for a DM without one its partner's, as the
+    /// `MediaSource` JSON `media_bytes` takes.
+    pub avatar: Option<String>,
+    /// Archived in Beeper (`com.beeper.inbox.done`) with no activity since.
+    pub archived: bool,
+}
+
+/// An image, video, audio clip or file. `source` is the SDK's `MediaSource`
+/// as JSON (plain mxc or encrypted file); pass it back to `media_bytes`.
+#[derive(Clone, Debug)]
+pub struct MediaInfo {
+    pub source: String,
+    pub thumbnail: Option<String>,
+    pub filename: String,
+    pub mimetype: Option<String>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub size: Option<u64>,
+    pub caption: Option<String>,
+    /// A video's or audio clip's length, from its `info.duration`.
+    pub duration_ms: Option<u64>,
+}
+
+#[derive(Clone, Debug)]
+pub struct ReadReceipt {
+    pub user_id: String,
+    pub ts: Option<u64>,
+}
+
+/// The event a message replies to, as far as the timeline knows it.
+#[derive(Clone, Debug)]
+pub struct ReplyQuote {
+    pub event_id: String,
+    pub sender: Option<String>,
+    pub sender_name: Option<String>,
+    /// None while the SDK is still fetching it.
+    pub body: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -83,18 +182,52 @@ pub struct TimelineEntry {
     pub id: String,
     pub sender: String,
     pub sender_name: Option<String>,
+    /// The sender's avatar as `MediaSource` JSON for `media_bytes`.
+    pub sender_avatar: Option<String>,
     pub body: String,
     pub ts: u64,
     pub is_own: bool,
-    /// "text", "utd" (unable to decrypt), "state", "other", "virtual".
+    /// "text", "notice", "emote", "image", "video", "audio", "file",
+    /// "sticker", "utd" (unable to decrypt), "redacted", "state", "other".
     pub kind: String,
     /// None for remote events; "sending", "failed" or "sent" for local echoes.
+    /// "failed" is final until `Retry` (same transaction ID) or `Cancel`.
     pub send_state: Option<String>,
     pub event_id: Option<String>,
     pub reply_to: Option<String>,
     pub edited: bool,
     pub reactions: HashMap<String, u32>,
+    /// Reaction keys this account sent, so the UI can show and toggle them.
+    pub my_reactions: Vec<String>,
+    /// Delivery of each of this account's reactions, by key; same values as
+    /// `delivery`.
+    pub reaction_states: HashMap<String, String>,
+    /// The bridge's latest MSS for each of this account's reactions, by key.
+    pub reaction_bridge: HashMap<String, BridgeStatus>,
+    /// Tapback receipt step of each of this account's reactions, by key.
+    pub tapbacks: HashMap<String, Tapback>,
+    /// This account's events only: "sending", "sent" (homeserver has it),
+    /// "delivered" (bridge SUCCESS), "failed" (local failure or bridge
+    /// FAIL_RETRIABLE: `Retry` it) or "failed_permanent" (bridge
+    /// FAIL_PERMANENT: show `bridge_status`, no retry).
+    pub delivery: Option<String>,
+    /// The bridge's latest MSS for this event.
+    pub bridge_status: Option<BridgeStatus>,
+    /// The bridge's MSS for this account's newest edit of this event.
+    pub edit_status: Option<BridgeStatus>,
+    /// The bridge's MSS for this account's redaction of this event. A
+    /// failure is final: Beeper ignores a second redaction, so show that the
+    /// message may still exist on the network.
+    pub redaction_status: Option<BridgeStatus>,
     pub read_by: Vec<String>,
+    /// Who has read up to this event (the SDK puts each reader's receipt on
+    /// the newest visible event they read), with the receipt time.
+    pub read_receipts: Vec<ReadReceipt>,
+    pub media: Option<MediaInfo>,
+    pub reply: Option<ReplyQuote>,
+    pub thread_root: Option<String>,
+    /// m.location only: the RFC 5870 `geo:` URI.
+    pub geo_uri: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -109,26 +242,104 @@ pub struct E2eeStatus {
 pub struct LoomClient {
     client: Client,
     data_dir: PathBuf,
-    sync: tokio::sync::OnceCell<Arc<SyncService>>,
-    notifications: tokio::sync::OnceCell<matrix_sdk_ui::notification_client::NotificationClient>,
+    /// Bumped after every sync response; room list subscribers recompute.
+    changes: tokio::sync::watch::Sender<u64>,
+    syncing: std::sync::atomic::AtomicBool,
+    /// Held around every /sync so the loop and push catch-ups never overlap
+    /// (overlapping responses decrypt to-device events twice).
+    sync_lock: Arc<tokio::sync::Mutex<()>>,
     timelines: Mutex<HashMap<OwnedRoomId, Arc<Timeline>>>,
+    /// Rooms `fill_preview` already fetched, with the newest event's time
+    /// when none of the fetched events makes a preview.
+    filled: Arc<Mutex<HashMap<OwnedRoomId, Fallback>>>,
+    /// "room|session" pairs `rescue_utds` already fetched from backup.
+    rescued: Arc<Mutex<std::collections::HashSet<String>>>,
+    /// "Delete for me": event IDs hidden on this account's devices only.
+    pub(crate) hidden: Arc<Mutex<std::collections::HashSet<String>>>,
+    /// Events whose bridge failure this process already re-sent, so a second
+    /// tap never sends a second copy.
+    pub(crate) resent: Mutex<std::collections::HashSet<String>>,
     tasks: Mutex<Vec<JoinHandle<()>>>,
+    /// The newest verification request another of this account's devices
+    /// sent us, by flow ID.
+    pub(crate) incoming_verification: Arc<Mutex<Option<String>>>,
+    /// Chats done and total while history is decrypted from the backup
+    /// after recovery; None when idle.
+    history: Arc<Mutex<Option<(u32, u32)>>>,
+    fill: Arc<Mutex<FillState>>,
 }
 
-fn session_path(data_dir: &Path) -> PathBuf {
-    data_dir.join("session.json")
+/// Session record and SDK store. Native keeps both under the app's private
+/// directory; the browser keeps the record in localStorage and the SDK store
+/// in IndexedDB.
+mod disk {
+    use std::path::Path;
+
+    #[cfg(not(target_family = "wasm"))]
+    pub fn read(dir: &Path) -> Option<String> {
+        std::fs::read_to_string(dir.join("session.json")).ok()
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    pub fn write(dir: &Path, raw: &str) -> anyhow::Result<()> {
+        std::fs::create_dir_all(dir)?;
+        Ok(std::fs::write(dir.join("session.json"), raw)?)
+    }
+
+    #[cfg(target_family = "wasm")]
+    fn storage() -> anyhow::Result<web_sys::Storage> {
+        web_sys::window()
+            .and_then(|w| w.local_storage().ok().flatten())
+            .ok_or_else(|| anyhow::anyhow!("localStorage unavailable"))
+    }
+
+    #[cfg(target_family = "wasm")]
+    pub fn read(dir: &Path) -> Option<String> {
+        storage().ok()?.get_item(&format!("{}/session.json", dir.display())).ok().flatten()
+    }
+
+    #[cfg(target_family = "wasm")]
+    pub fn write(dir: &Path, raw: &str) -> anyhow::Result<()> {
+        storage()?
+            .set_item(&format!("{}/session.json", dir.display()), raw)
+            .map_err(|e| anyhow::anyhow!("localStorage: {e:?}"))
+    }
+
+    /// A new device must not reuse another device's crypto store. Native
+    /// deletes it; the browser gives each login its own IndexedDB name.
+    pub fn fresh_store(dir: &Path) -> String {
+        #[cfg(not(target_family = "wasm"))]
+        {
+            let _ = std::fs::remove_dir_all(dir.join("store"));
+            "store".to_owned()
+        }
+        #[cfg(target_family = "wasm")]
+        {
+            let ms: u64 = matrix_sdk::ruma::MilliSecondsSinceUnixEpoch::now().0.into();
+            format!("{}-{ms}", dir.display())
+        }
+    }
 }
 
-async fn build_client(data_dir: &Path, homeserver: &str) -> Result<Client> {
-    std::fs::create_dir_all(data_dir)?;
+async fn build_client(data_dir: &Path, store: &str, homeserver: &str) -> Result<Client> {
+    let builder = Client::builder().homeserver_url(homeserver);
+    #[cfg(not(target_family = "wasm"))]
+    let builder = {
+        std::fs::create_dir_all(data_dir)?;
+        builder
+            .disable_built_in_root_certificates()
+            .add_root_certificates(root_certs())
+            .sqlite_store(data_dir.join(store), None)
+    };
+    #[cfg(target_family = "wasm")]
+    let builder = {
+        let _ = data_dir;
+        builder.indexeddb_store(store, None)
+    };
     // Beeper (hungryserv) serves MSC4186 at
     // /_matrix/client/unstable/org.matrix.simplified_msc3575/sync but does not
     // advertise it in /versions, so discovery would fail: force it.
-    Ok(Client::builder()
-        .homeserver_url(homeserver)
-        .disable_built_in_root_certificates()
-        .add_root_certificates(root_certs())
-        .sqlite_store(data_dir.join("store"), None)
+    Ok(builder
         .sliding_sync_version_builder(VersionBuilder::Unstable)
         .with_encryption_settings(EncryptionSettings {
             auto_enable_cross_signing: false,
@@ -137,17 +348,74 @@ async fn build_client(data_dir: &Path, homeserver: &str) -> Result<Client> {
         })
         .handle_refresh_tokens()
         .build()
-        .await?)
+        .await.sdk()?)
+}
+
+/// Where an account signs in, found before asking for a password.
+pub struct LoginServer {
+    /// The homeserver's client URL.
+    pub homeserver: String,
+    /// It offers `m.login.password`.
+    pub password: bool,
+    /// It is Beeper's, whose clients sign in with an emailed code.
+    pub beeper: bool,
+}
+
+/// Resolves the homeserver for a sign-in: a full Matrix ID's server name
+/// wins over the typed homeserver, and either may be a server name (looked up
+/// through `.well-known/matrix/client`) or a URL. Then reads its login flows.
+pub async fn discover_login(user: &str, homeserver: &str) -> Result<LoginServer> {
+    let user = user.trim();
+    let server = match user.strip_prefix('@').and_then(|u| u.split_once(':')) {
+        Some((_, server)) if !server.is_empty() => server.to_owned(),
+        _ => homeserver.trim().trim_end_matches('/').to_owned(),
+    };
+    if server.is_empty() {
+        anyhow::bail!("no homeserver");
+    }
+    let builder = Client::builder().server_name_or_homeserver_url(&server);
+    #[cfg(not(target_family = "wasm"))]
+    let builder = builder.disable_built_in_root_certificates().add_root_certificates(root_certs());
+    let client = builder.build().await.sdk().context("discovery")?;
+    let flows = client.matrix_auth().get_login_types().await.sdk().context("login flows")?;
+    use matrix_sdk::ruma::api::client::session::get_login_types::v3::LoginType;
+    let homeserver = client.homeserver().to_string();
+    Ok(LoginServer {
+        beeper: client.homeserver().host_str() == Some("matrix.beeper.com"),
+        password: flows.flows.iter().any(|f| matches!(f, LoginType::Password(_))),
+        homeserver,
+    })
 }
 
 impl LoomClient {
     fn new(client: Client, data_dir: PathBuf) -> Self {
+        let incoming: Arc<Mutex<Option<String>>> = Default::default();
+        {
+            use matrix_sdk::ruma::events::key::verification::request::ToDeviceKeyVerificationRequestEvent;
+            let incoming = incoming.clone();
+            client.add_event_handler(move |ev: ToDeviceKeyVerificationRequestEvent, c: Client| {
+                let incoming = incoming.clone();
+                async move {
+                    if c.user_id() == Some(&*ev.sender) {
+                        *incoming.lock().unwrap() = Some(ev.content.transaction_id.to_string());
+                    }
+                }
+            });
+        }
         Self {
             client,
             data_dir,
-            sync: Default::default(),
-            notifications: Default::default(),
+            changes: tokio::sync::watch::channel(0).0,
+            syncing: Default::default(),
+            sync_lock: Default::default(),
             timelines: Mutex::new(HashMap::new()),
+            filled: Default::default(),
+            rescued: Default::default(),
+            hidden: Default::default(),
+            incoming_verification: incoming,
+            history: Default::default(),
+            fill: Default::default(),
+            resent: Default::default(),
             tasks: Mutex::new(Vec::new()),
         }
     }
@@ -155,16 +423,19 @@ impl LoomClient {
     /// Restores the session this app saved earlier, if any.
     pub async fn restore(data_dir: impl AsRef<Path>) -> Result<Option<Self>> {
         let data_dir = data_dir.as_ref().to_path_buf();
-        let Ok(raw) = std::fs::read_to_string(session_path(&data_dir)) else { return Ok(None) };
+        let Some(raw) = disk::read(&data_dir) else { return Ok(None) };
         let s: StoredSession = serde_json::from_str(&raw)?;
-        let client = build_client(&data_dir, &s.homeserver).await?;
+        let start = Instant::now();
+        let client = build_client(&data_dir, &s.store, &s.homeserver).await?;
+        let opened = Instant::now();
         client
             .restore_session(MatrixSession {
                 meta: SessionMeta { user_id: s.user_id.parse()?, device_id: s.device_id.into() },
                 tokens: SessionTokens { access_token: s.access_token, refresh_token: None },
             })
-            .await?;
-        info!(user = %s.user_id, "restored session");
+            .await.sdk()?;
+        info!(store_client_ms = (opened - start).as_millis() as u64,
+              restore_crypto_ms = opened.elapsed().as_millis() as u64, "restored session");
         Ok(Some(Self::new(client, data_dir)))
     }
 
@@ -175,34 +446,75 @@ impl LoomClient {
         jwt: &str,
         device_name: &str,
     ) -> Result<Self> {
-        let data_dir = data_dir.as_ref().to_path_buf();
-        // A new device must not reuse another device's crypto store.
-        let _ = std::fs::remove_dir_all(data_dir.join("store"));
-        let client = build_client(&data_dir, homeserver).await?;
         let mut data = serde_json::Map::new();
         data.insert("token".into(), jwt.into());
-        let resp = client
-            .matrix_auth()
-            .login_custom("org.matrix.login.jwt", data)?
-            .initial_device_display_name(device_name)
-            .send()
-            .await
-            .context("org.matrix.login.jwt")?;
+        Self::login(data_dir.as_ref(), homeserver, |c| async move {
+            Ok(c.matrix_auth()
+                .login_custom("org.matrix.login.jwt", data)?
+                .initial_device_display_name(device_name)
+                .send()
+                .await
+                .sdk()
+                .context("org.matrix.login.jwt")?)
+        })
+        .await
+    }
+
+    /// Logs in with a Matrix ID or localpart and password as a new device.
+    pub async fn login_password(
+        data_dir: impl AsRef<Path>,
+        homeserver: &str,
+        user: &str,
+        password: &str,
+        device_name: &str,
+    ) -> Result<Self> {
+        Self::login(data_dir.as_ref(), homeserver, |c| async move {
+            Ok(c.matrix_auth()
+                .login_username(user, password)
+                .initial_device_display_name(device_name)
+                .send()
+                .await
+                .sdk()
+                .context("m.login.password")?)
+        })
+        .await
+    }
+
+    async fn login<F, Fut>(data_dir: &Path, homeserver: &str, send: F) -> Result<Self>
+    where
+        F: FnOnce(Client) -> Fut,
+        Fut: Future<Output = Result<matrix_sdk::ruma::api::client::session::login::v3::Response>>,
+    {
+        let store = disk::fresh_store(data_dir);
+        let client = build_client(data_dir, &store, homeserver).await?;
+        let resp = send(client.clone()).await?;
         let stored = StoredSession {
-            homeserver: homeserver.to_owned(),
+            homeserver: client.homeserver().to_string(),
             user_id: resp.user_id.to_string(),
             device_id: resp.device_id.to_string(),
             access_token: resp.access_token.clone(),
+            store,
         };
-        // Spike only: plaintext token in the app's private dir. Phase 1 should
-        // wrap it with Android Keystore.
-        std::fs::write(session_path(&data_dir), serde_json::to_vec(&stored)?)?;
+        // Spike only: plaintext token in the app's private storage. Phase 1
+        // should wrap it with Android Keystore (and WebCrypto on the web).
+        disk::write(data_dir, &serde_json::to_string(&stored)?)?;
         info!(user = %stored.user_id, device = %stored.device_id, "logged in");
-        Ok(Self::new(client, data_dir))
+        Ok(Self::new(client, data_dir.to_path_buf()))
     }
 
     pub fn user_id(&self) -> String {
         self.client.user_id().map(|u| u.to_string()).unwrap_or_default()
+    }
+
+    /// This account's avatar as a `media_bytes` source: the cached one,
+    /// else the server's.
+    pub async fn own_avatar(&self) -> Option<String> {
+        let account = self.client.account();
+        let url = match account.get_cached_avatar_url().await {
+            Ok(Some(u)) => Some(u),
+            _ => account.get_avatar_url().await.ok().flatten(),
+        };
+        url.and_then(|u| avatar_source(&u))
     }
 
     pub fn data_dir(&self) -> &Path {
@@ -213,75 +525,275 @@ impl LoomClient {
         &self.client
     }
 
-    /// Starts SyncService (MSC4186 room list + encryption sync).
-    pub async fn start_sync(&self, on_state: impl Fn(String) + Send + Sync + 'static) -> Result<()> {
-        let svc = self.sync.get_or_try_init(|| async {
-            SyncService::builder(self.client.clone()).build().await.map(Arc::new)
-        }).await?;
-        let mut states = svc.state();
-        svc.start().await;
+    /// Starts the classic `/v3/sync` loop. Beeper's sliding sync only returns
+    /// its Synapse rooms, not the bridged `beeper.local` ones, so Loom uses
+    /// v3 everywhere. Reports "running" at once (the store already holds the
+    /// rooms from the last run), "synced" once the first response is in,
+    /// then "error: …"/"running" as requests fail and recover.
+    pub async fn start_sync(&self, on_state: impl Fn(String) + SendOutsideWasm + SyncOutsideWasm + 'static) -> Result<()> {
+        use std::sync::atomic::Ordering;
+        if self.syncing.swap(true, Ordering::SeqCst) {
+            on_state("running".to_owned());
+            return Ok(());
+        }
+        let client = self.client.clone();
+        let changes = self.changes.clone();
+        let lock = self.sync_lock.clone();
+        on_state("running".to_owned());
         self.spawn(async move {
-            let mut state = Some(states.next_now());
-            while let Some(s) = state {
-                let s = match s {
-                    SyncState::Idle => "idle".to_owned(),
-                    SyncState::Running => "running".to_owned(),
-                    SyncState::Terminated => "terminated".to_owned(),
-                    SyncState::Error(e) => format!("error: {e}"),
-                    SyncState::Offline => "offline".to_owned(),
+            let settings = SyncSettings::default().timeout(std::time::Duration::from_secs(30));
+            let mut failing = false;
+            let mut synced = false;
+            let mut backoff = 1;
+            loop {
+                let res = {
+                    let _g = lock.lock().await;
+                    client.sync_once(settings.clone()).await
                 };
-                info!(state = %s, "sync state");
-                on_state(s);
-                state = states.next().await;
+                match res {
+                    Ok(_) => {
+                        // A network error disables only that room's queue;
+                        // the server is reachable again, so resume it (same
+                        // transaction IDs, so nothing is sent twice).
+                        if !client.send_queue().is_enabled() {
+                            client.send_queue().set_enabled(true).await;
+                        }
+                        for room in client.joined_rooms() {
+                            let q = room.send_queue();
+                            if !q.is_enabled() {
+                                q.set_enabled(true);
+                            }
+                        }
+                        if failing {
+                            failing = false;
+                            on_state("running".to_owned());
+                        }
+                        backoff = 1;
+                        changes.send_modify(|n| *n += 1);
+                        if !synced {
+                            synced = true;
+                            on_state("synced".to_owned());
+                        }
+                    }
+                    Err(e) => {
+                        warn!("sync: {e}");
+                        if !failing {
+                            failing = true;
+                            on_state(format!("error: {e}"));
+                        }
+                        sleep(std::time::Duration::from_secs(backoff)).await;
+                        backoff = (backoff * 2).min(30);
+                    }
+                }
             }
         });
         Ok(())
     }
 
-    fn sync_service(&self) -> Result<Arc<SyncService>> {
-        self.sync.get().cloned().ok_or_else(|| anyhow!("sync not started"))
+    /// Runs one short sync when no sync loop is running, such as when a push
+    /// arrives while the app is closed, so room keys and the event are known.
+    pub async fn catch_up(&self) -> Result<()> {
+        if self.syncing.load(std::sync::atomic::Ordering::SeqCst) {
+            return Ok(());
+        }
+        // When another sync holds the lock, waiting for it is enough: it
+        // fetches the same events.
+        let Ok(_g) = self.sync_lock.try_lock() else {
+            drop(self.sync_lock.lock().await);
+            return Ok(());
+        };
+        self.client
+            .sync_once(SyncSettings::default().timeout(std::time::Duration::ZERO))
+            .await
+            .sdk()?;
+        Ok(())
     }
 
-    fn spawn(&self, fut: impl Future<Output = ()> + Send + 'static) {
-        self.tasks.lock().unwrap().push(runtime().spawn(fut));
+    fn spawn(&self, fut: impl Future<Output = ()> + SendOutsideWasm + 'static) {
+        #[cfg(not(target_family = "wasm"))]
+        let task = runtime().spawn(fut);
+        #[cfg(target_family = "wasm")]
+        let task = matrix_sdk_common::executor::spawn(fut);
+        self.tasks.lock().unwrap().push(task);
     }
 
-    /// Calls `on_rooms` with the full, sorted room list on every change.
+    /// Calls `on_rooms` with every joined and invited room, newest activity
+    /// first, now and after every sync response.
     pub async fn subscribe_rooms(
         &self,
-        on_rooms: impl Fn(Vec<RoomSummary>) + Send + Sync + 'static,
+        on_rooms: impl Fn(Vec<RoomSummary>) + SendOutsideWasm + SyncOutsideWasm + 'static,
     ) -> Result<()> {
-        let rls = self.sync_service()?.room_list_service();
-        let list = rls.all_rooms().await?;
         let client = self.client.clone();
+        let mut changes = self.changes.subscribe();
+        let mut notable = client.room_info_notable_update_receiver();
+        let filled = self.filled.clone();
         self.spawn(async move {
+            use matrix_sdk_base::RoomInfoNotableUpdateReasons as R;
             let started = Instant::now();
             let mut first = true;
-            let (stream, controller) = list.entries_with_dynamic_adapters(200);
-            controller.set_filter(Box::new(new_filter_non_left()));
-            futures_util::pin_mut!(stream);
-            let mut items = Vector::new();
-            let latest = client.latest_events().await;
-            while let Some(diffs) = stream.next().await {
-                for d in diffs {
-                    d.apply(&mut items);
-                }
-                let mut out = Vec::with_capacity(items.len());
-                for item in items.iter() {
-                    let room: &matrix_sdk::Room = item;
-                    if let Some(latest) = latest {
-                        let _ = latest.listen_to_room(room.room_id()).await;
+            let mut listening = std::collections::HashSet::new();
+            loop {
+                changes.mark_unchanged();
+                let latest = client.latest_events().await;
+                let mut out = Vec::new();
+                for room in client.joined_rooms().into_iter().chain(client.invited_rooms()) {
+                    if let Some(latest) = latest
+                        && !listening.contains(room.room_id())
+                        && matches!(latest.listen_to_room(room.room_id()).await, Ok(true))
+                    {
+                        listening.insert(room.room_id().to_owned());
                     }
-                    out.push(summarize(room).await);
+                    let mut s = summarize(&room).await;
+                    // No previewable latest event: say what the newest event is.
+                    if s.last_message.is_none()
+                        && let Some(f) = filled.lock().unwrap().get(room.room_id())
+                    {
+                        s.last_ts = s.last_ts.or(f.ts);
+                        s.last_message = f.text.clone();
+                    }
+                    out.push(s);
                 }
+                out.sort_by(|a, b| b.last_ts.cmp(&a.last_ts));
                 if first && !out.is_empty() {
                     first = false;
                     info!(rooms = out.len(), ms = started.elapsed().as_millis() as u64, "first room list");
                 }
                 on_rooms(out);
+                // After a sync, or when a room's latest event changes (it is
+                // computed in the background, and `fill_preview` fetches it).
+                let latest_changed = async {
+                    loop {
+                        match notable.recv().await {
+                            Ok(u) if u.reasons.contains(R::LATEST_EVENT) => return true,
+                            Ok(_) => {}
+                            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => return true,
+                            Err(_) => return false,
+                        }
+                    }
+                };
+                tokio::select! {
+                    r = changes.changed() => if r.is_err() { break },
+                    open = latest_changed => {
+                        if !open { break }
+                        // Coalesce a burst of updates into one rebuild.
+                        sleep(std::time::Duration::from_millis(300)).await;
+                        while notable.try_recv().is_ok() {}
+                    }
+                }
             }
         });
         Ok(())
+    }
+
+    /// For a room with no previewable latest event, fetches its newest
+    /// events once so the room list gets a preview and time without the
+    /// room being opened. Gives up after [`FILL_TIMEOUT`]: the room then
+    /// keeps an empty preview and counts as done, so one stuck room never
+    /// holds up the rest.
+    pub async fn fill_preview(&self, room_id: &str) -> Result<()> {
+        let room = self.room(room_id)?;
+        if self.filled.lock().unwrap().contains_key(room.room_id()) {
+            return Ok(());
+        }
+        // A latest event timestamp alone is not a preview: rooms whose newest
+        // events are state, receipts or unknown types have one and no text.
+        if !matches!(RoomExt::latest_event(&room).await, LatestEventValue::None) {
+            return Ok(());
+        }
+        self.filled.lock().unwrap().insert(room.room_id().to_owned(), Fallback::default());
+        self.fill.lock().unwrap().pending.insert(room.room_id().to_owned(), Instant::now());
+        let fetch = async {
+            let (cache, _drop) =
+                self.client.event_cache().context("event cache")?.room(room.room_id()).await.sdk()?;
+            // A batch of 10 gets past trailing state, reactions and receipts
+            // to a message in most rooms; LatestEvents picks it up from the
+            // cache.
+            anyhow::Ok(cache.pagination().run_backwards_once(10).await.sdk()?.events)
+        };
+        let res = matrix_sdk_common::timeout::timeout(fetch, FILL_TIMEOUT).await;
+        self.fill.lock().unwrap().pending.remove(room.room_id());
+        let events = match res {
+            Ok(Ok(events)) => events,
+            Ok(Err(e)) => {
+                warn!(room = %room.room_id(), "preview fill: {e}");
+                return Err(e);
+            }
+            Err(_) => {
+                warn!(room = %room.room_id(), "preview fill timed out");
+                self.fill.lock().unwrap().timed_out.push(room.room_id().to_string());
+                return Ok(());
+            }
+        };
+        self.filled.lock().unwrap().insert(room.room_id().to_owned(), fallback(&events));
+        self.changes.send_modify(|n| *n += 1);
+        rescue_utds(&self.client, &self.rescued, room.room_id(), &events).await;
+        Ok(())
+    }
+
+    /// Fills the preview of every joined room that has none,
+    /// [`FILL_CONCURRENCY`] rooms at a time, including rooms that arrive
+    /// while it runs. Progress is a hint for the room list: the list is
+    /// usable throughout.
+    pub async fn fill_previews(&self) {
+        {
+            // One run at a time; a call during a run (more rooms arrived)
+            // makes it go round again.
+            let mut f = self.fill.lock().unwrap();
+            if f.running {
+                f.again = true;
+                return;
+            }
+            f.running = true;
+            f.started.get_or_insert_with(Instant::now);
+        }
+        loop {
+            let mut todo = Vec::new();
+            for room in self.client.joined_rooms() {
+                if !room.is_space()
+                    && !self.filled.lock().unwrap().contains_key(room.room_id())
+                    && matches!(RoomExt::latest_event(&room).await, LatestEventValue::None)
+                {
+                    todo.push(room.room_id().to_string());
+                }
+            }
+            self.fill.lock().unwrap().total += todo.len() as u32;
+            futures_util::stream::iter(todo)
+                .for_each_concurrent(FILL_CONCURRENCY, |id| async move {
+                    let _ = self.fill_preview(&id).await;
+                    self.fill.lock().unwrap().done += 1;
+                })
+                .await;
+            let mut f = self.fill.lock().unwrap();
+            if !std::mem::take(&mut f.again) {
+                f.running = false;
+                info!(
+                    rooms = f.total,
+                    timed_out = f.timed_out.len(),
+                    ms = f.started.map(|s| s.elapsed().as_millis() as u64).unwrap_or_default(),
+                    "preview fill done"
+                );
+                return;
+            }
+        }
+    }
+
+    /// Preview fill progress: rooms done, rooms to fill, milliseconds since
+    /// it started, and the rooms still pending after [`FILL_STALE`] or given
+    /// up on, for `?debug=1`.
+    pub fn fill_progress(&self) -> FillProgress {
+        let f = self.fill.lock().unwrap();
+        FillProgress {
+            done: f.done,
+            total: f.total,
+            ms: f.started.map(|s| s.elapsed().as_millis() as u64).unwrap_or_default(),
+            stale: f
+                .pending
+                .iter()
+                .filter(|(_, t)| t.elapsed() >= FILL_STALE)
+                .map(|(id, _)| id.to_string())
+                .collect(),
+            timed_out: f.timed_out.clone(),
+        }
     }
 
     fn room(&self, room_id: &str) -> Result<matrix_sdk::Room> {
@@ -294,7 +806,7 @@ impl LoomClient {
         if let Some(t) = self.timelines.lock().unwrap().get(room.room_id()) {
             return Ok(t.clone());
         }
-        let t = Arc::new(room.timeline().await?);
+        let t = Arc::new(room.timeline().await.sdk()?);
         self.timelines.lock().unwrap().insert(room.room_id().to_owned(), t.clone());
         Ok(t)
     }
@@ -303,21 +815,93 @@ impl LoomClient {
     pub async fn subscribe_timeline(
         &self,
         room_id: &str,
-        on_items: impl Fn(Vec<TimelineEntry>) + Send + Sync + 'static,
+        on_items: impl Fn(Vec<TimelineEntry>) + SendOutsideWasm + SyncOutsideWasm + 'static,
     ) -> Result<()> {
         let tl = self.timeline(room_id).await?;
-        if let Ok(rls) = self.sync_service().map(|s| s.room_list_service()) {
-            rls.set_room_subscriptions(&[self.room(room_id)?.room_id()]).await;
-        }
+        let room = self.room(room_id)?;
         let (mut items, stream) = tl.subscribe().await;
-        on_items(items.iter().filter_map(|i| entry(i)).collect());
+        let mut fetched = std::collections::HashSet::new();
+        let me = self.client.user_id().map(ToOwned::to_owned);
+        fetch_replies(&tl, &items, &mut fetched);
+        self.load_hidden().await;
+        let hidden = self.hidden.clone();
+        let visible = move |e: &TimelineEntry| {
+            e.event_id.as_ref().is_none_or(|id| !hidden.lock().unwrap().contains(id))
+        };
+        // MSS events are not timeline items; the room's event cache has them
+        // and wakes this task when one arrives.
+        let bots = bridge_bots(&room).await;
+        let cache = self.client.event_cache().context("event cache")?.room(room.room_id()).await.sdk()?;
+        let (events, mut updates) = cache.0.subscribe().await.sdk()?;
+        let me_str = me.as_ref().map(|m| m.to_string()).unwrap_or_default();
+        let bridged = Bridged::new(&me_str, &bots, &events)
+            .with_receipts(author_receipts(&room, &items, me.as_deref()).await);
+        on_items(items.iter().filter_map(|i| entry(i, me.as_deref(), &bridged)).filter(&visible).collect());
+        rescue_utds(&self.client, &self.rescued, room.room_id(), &events).await;
+        let (client, rescued, room_id) = (self.client.clone(), self.rescued.clone(), room.room_id().to_owned());
         self.spawn(async move {
+            let _keep = cache.1;
             futures_util::pin_mut!(stream);
-            while let Some(diffs) = stream.next().await {
-                for d in diffs {
-                    d.apply(&mut items);
+            let mut cache_open = true;
+            loop {
+                tokio::select! {
+                    diffs = stream.next() => {
+                        let Some(diffs) = diffs else { break };
+                        for d in diffs {
+                            d.apply(&mut items);
+                        }
+                    }
+                    update = updates.recv(), if cache_open => {
+                        use tokio::sync::broadcast::error::RecvError;
+                        if matches!(update, Err(RecvError::Closed)) {
+                            cache_open = false;
+                        }
+                    }
                 }
-                on_items(items.iter().filter_map(|i| entry(i)).collect());
+                fetch_replies(&tl, &items, &mut fetched);
+                let events = cache.0.events().await.unwrap_or_default();
+                let bridged = Bridged::new(&me_str, &bots, &events)
+                    .with_receipts(author_receipts(&room, &items, me.as_deref()).await);
+                on_items(items.iter().filter_map(|i| entry(i, me.as_deref(), &bridged)).filter(&visible).collect());
+                rescue_utds(&client, &rescued, &room_id, &events).await;
+            }
+        });
+        Ok(())
+    }
+
+    /// Calls `on_typing` with the people typing in the room
+    /// (never this account), now and on every change, until it returns
+    /// false, which drops the SDK's typing handler.
+    pub async fn subscribe_typing(
+        &self,
+        room_id: &str,
+        on_typing: impl Fn(Vec<Typer>) -> bool + SendOutsideWasm + SyncOutsideWasm + 'static,
+    ) -> Result<()> {
+        let room = self.room(room_id)?;
+        let (guard, mut rx) = room.subscribe_to_typing_notifications();
+        if !on_typing(Vec::new()) {
+            return Ok(());
+        }
+        self.spawn(async move {
+            let _guard = guard;
+            loop {
+                let ids = match rx.recv().await {
+                    Ok(ids) => ids,
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(_) => break,
+                };
+                let mut typers = Vec::new();
+                for id in ids {
+                    let member = room.get_member_no_sync(&id).await.ok().flatten();
+                    typers.push(Typer {
+                        user_id: id.to_string(),
+                        name: member.as_ref().map_or_else(|| id.localpart().to_owned(), |m| m.name().to_owned()),
+                        avatar: member.and_then(|m| m.avatar_url().and_then(avatar_source)),
+                    });
+                }
+                if !on_typing(typers) {
+                    break;
+                }
             }
         });
         Ok(())
@@ -325,14 +909,25 @@ impl LoomClient {
 
     /// Back-paginates; returns true when the start of the room is reached.
     pub async fn paginate_back(&self, room_id: &str, count: u16) -> Result<bool> {
-        Ok(self.timeline(room_id).await?.paginate_backwards(count).await?)
+        Ok(self.timeline(room_id).await?.paginate_backwards(count).await.sdk()?)
     }
 
     pub async fn send_text(&self, room_id: &str, body: &str) -> Result<()> {
         self.timeline(room_id)
             .await?
             .send(RoomMessageEventContent::text_markdown(body).into())
-            .await?;
+            .await.sdk()?;
+        Ok(())
+    }
+
+    /// Sends an m.location message; `geo_uri` is an RFC 5870 `geo:` URI.
+    pub async fn send_location(&self, room_id: &str, body: &str, geo_uri: &str) -> Result<()> {
+        use matrix_sdk::ruma::events::room::message::{LocationMessageEventContent, MessageType};
+        let content = LocationMessageEventContent::new(body.to_owned(), geo_uri.to_owned());
+        self.timeline(room_id)
+            .await?
+            .send(RoomMessageEventContent::new(MessageType::Location(content)).into())
+            .await.sdk()?;
         Ok(())
     }
 
@@ -342,8 +937,29 @@ impl LoomClient {
         self.client.encryption().wait_for_e2ee_initialization_tasks().await;
         // Beeper displays recovery keys as dash-separated groups.
         let key = recovery_key.trim().replace('-', " ");
-        self.client.encryption().recovery().recover(&key).await?;
+        self.client.encryption().recovery().recover(&key).await.sdk()?;
+        // Events that failed to decrypt before now never ask the backup again.
+        let (client, rescued, history) = (self.client.clone(), self.rescued.clone(), self.history.clone());
+        self.spawn(async move {
+            let Some(ec) = client.event_cache() else { return };
+            let rooms = client.joined_rooms();
+            let total = rooms.len() as u32;
+            for (i, room) in rooms.iter().enumerate() {
+                *history.lock().unwrap() = Some((i as u32, total));
+                if let Ok((cache, _drop)) = ec.room(room.room_id()).await
+                    && let Ok(events) = cache.events().await
+                {
+                    rescue_utds(&client, &rescued, room.room_id(), &events).await;
+                }
+            }
+            *history.lock().unwrap() = None;
+        });
         Ok(())
+    }
+
+    /// (chats done, total) while recovery decrypts history; None when idle.
+    pub fn history_progress(&self) -> Option<(u32, u32)> {
+        *self.history.lock().unwrap()
     }
 
     pub async fn e2ee_status(&self) -> Result<E2eeStatus> {
@@ -355,7 +971,13 @@ impl LoomClient {
             recovery: format!("{:?}", enc.recovery().state()),
             backup: format!("{:?}", enc.backups().state()),
             cross_signing_complete: cs.map(|c| c.is_complete()).unwrap_or(false),
-            device_verified: dev.map(|d| d.is_verified()).unwrap_or(false),
+            // The SDK always trusts its own device locally, so
+            // `Device::is_verified` is true for every fresh session. Only
+            // the client's verification state says whether this device is
+            // cross-signed by a trusted identity (after recovery or
+            // interactive verification).
+            device_verified: dev.is_some()
+                && enc.verification_state().get() == matrix_sdk::encryption::VerificationState::Verified,
         })
     }
 
@@ -369,18 +991,29 @@ impl LoomClient {
         req.name = Some(name.to_owned());
         req.initial_state =
             vec![InitialStateEvent::with_empty_state_key(RoomEncryptionEventContent::with_recommended_defaults()).to_raw_any()];
-        let room = self.client.create_room(req).await?;
+        let room = self.client.create_room(req).await.sdk()?;
         Ok(room.room_id().to_string())
     }
 
     pub async fn stop(&self) {
-        if let Ok(s) = self.sync_service() {
-            s.stop().await;
-        }
+        self.syncing.store(false, std::sync::atomic::Ordering::SeqCst);
         for t in self.tasks.lock().unwrap().drain(..) {
             t.abort();
         }
     }
+}
+
+/// A plain (unencrypted) avatar as the `MediaSource` JSON `media_bytes` takes.
+fn avatar_source(url: &matrix_sdk::ruma::MxcUri) -> Option<String> {
+    serde_json::to_string(&matrix_sdk::ruma::events::room::MediaSource::Plain(url.to_owned())).ok()
+}
+
+/// Someone typing in a room: their user ID, display name and avatar.
+#[derive(Clone, Debug)]
+pub struct Typer {
+    pub user_id: String,
+    pub name: String,
+    pub avatar: Option<String>,
 }
 
 fn profile_name(p: &TimelineDetails<Profile>) -> Option<String> {
@@ -393,16 +1026,46 @@ fn profile_name(p: &TimelineDetails<Profile>) -> Option<String> {
 fn content_text(c: &TimelineItemContent) -> (String, String) {
     match c {
         TimelineItemContent::MsgLike(m) => match &m.kind {
-            MsgLikeKind::Message(msg) => ("text".into(), msg.body().to_owned()),
+            MsgLikeKind::Message(msg) => {
+                let kind = match msg.msgtype() {
+                    MessageType::Notice(_) => "notice",
+                    MessageType::Emote(_) => "emote",
+                    MessageType::Image(_) => "image",
+                    MessageType::Video(_) => "video",
+                    MessageType::Audio(_) => "audio",
+                    MessageType::File(_) => "file",
+                    MessageType::Location(_) => "location",
+                    _ => "text",
+                };
+                let body = if m.in_reply_to.is_some() {
+                    strip_reply_fallback(msg.body())
+                } else {
+                    msg.body()
+                };
+                (kind.into(), body.to_owned())
+            }
             MsgLikeKind::UnableToDecrypt(_) => ("utd".into(), "🔒 Unable to decrypt".into()),
-            MsgLikeKind::Redacted => ("other".into(), "(deleted)".into()),
-            MsgLikeKind::Sticker(_) => ("other".into(), "(sticker)".into()),
+            MsgLikeKind::Redacted => ("redacted".into(), "(deleted)".into()),
+            MsgLikeKind::Sticker(s) => ("sticker".into(), s.content().body.clone()),
             MsgLikeKind::Poll(_) => ("other".into(), "(poll)".into()),
             _ => ("other".into(), "(unsupported message)".into()),
         },
         TimelineItemContent::MembershipChange(m) => (
             "state".into(),
-            format!("{} {:?}", m.display_name().unwrap_or_else(|| m.user_id().to_string()), m.change()),
+            {
+                use matrix_sdk_ui::timeline::MembershipChange as C;
+                let who = m.display_name().unwrap_or_else(|| m.user_id().to_string());
+                let what = match m.change() {
+                    Some(C::Joined | C::InvitationAccepted | C::KnockAccepted) => "joined",
+                    Some(C::Left) => "left",
+                    Some(C::Invited) => "was invited",
+                    Some(C::Kicked | C::KickedAndBanned) => "was removed",
+                    Some(C::Banned) => "was banned",
+                    Some(C::InvitationRejected | C::InvitationRevoked) => "declined",
+                    _ => "updated membership",
+                };
+                format!("{who} {what}")
+            },
         ),
         TimelineItemContent::ProfileChange(_) => ("state".into(), "profile changed".into()),
         TimelineItemContent::OtherState(s) => ("state".into(), format!("{:?}", s.content().event_type())),
@@ -410,33 +1073,487 @@ fn content_text(c: &TimelineItemContent) -> (String, String) {
     }
 }
 
-fn entry(item: &Arc<TimelineItem>) -> Option<TimelineEntry> {
+/// Drops a rich reply's plain-text fallback: the leading quoted lines and
+/// the blank line after them. The SDK strips only fallbacks that open with
+/// `> <@sender>`; bridges and edits also send ones without the mention or
+/// with bare `>` lines. Only call it when the event is a reply.
+pub fn strip_reply_fallback(body: &str) -> &str {
+    let mut rest = body;
+    while rest.starts_with('>') {
+        match rest.split_once('\n') {
+            Some((_, tail)) => rest = tail,
+            None => return body,
+        }
+    }
+    if rest.len() == body.len() {
+        return body;
+    }
+    // A fallback is always followed by a blank line and the reply itself.
+    match rest.strip_prefix("\r\n").or_else(|| rest.strip_prefix('\n')) {
+        Some(reply) if !reply.trim().is_empty() => reply,
+        _ => body,
+    }
+}
+
+/// Room list previews read "📷 Photo" rather than a bridge's file name.
+fn preview_text(c: &TimelineItemContent) -> String {
+    let (kind, body) = content_text(c);
+    match kind.as_str() {
+        "image" => "📷 Photo".into(),
+        "video" => "🎥 Video".into(),
+        "audio" => "🎤 Audio".into(),
+        "file" => format!("📎 {body}"),
+        "sticker" => "Sticker".into(),
+        "redacted" => "Message deleted".into(),
+        // Bridges sometimes send a message with no text (Google Voice MMS).
+        _ if body.trim().is_empty() => "Message".into(),
+        _ => body,
+    }
+}
+
+fn media_info(c: &TimelineItemContent) -> Option<MediaInfo> {
+    use matrix_sdk::ruma::events::room::MediaSource;
+    let src = |s: &MediaSource| serde_json::to_string(s).ok();
+    let msg = c.as_message()?;
+    let n = |v: Option<matrix_sdk::ruma::UInt>| v.map(|v| u64::from(v));
+    let (source, thumbnail, filename, mimetype, w, h, size) = match msg.msgtype() {
+        MessageType::Image(i) => {
+            let info = i.info.as_deref();
+            (
+                src(&i.source)?,
+                info.and_then(|i| i.thumbnail_source.as_ref()).and_then(src),
+                i.filename().to_owned(),
+                info.and_then(|i| i.mimetype.clone()),
+                info.and_then(|i| n(i.width)),
+                info.and_then(|i| n(i.height)),
+                info.and_then(|i| n(i.size)),
+            )
+        }
+        MessageType::Video(v) => {
+            let info = v.info.as_deref();
+            (
+                src(&v.source)?,
+                info.and_then(|i| i.thumbnail_source.as_ref()).and_then(src),
+                v.filename().to_owned(),
+                info.and_then(|i| i.mimetype.clone()),
+                info.and_then(|i| n(i.width)),
+                info.and_then(|i| n(i.height)),
+                info.and_then(|i| n(i.size)),
+            )
+        }
+        MessageType::Audio(a) => {
+            let info = a.info.as_deref();
+            (
+                src(&a.source)?,
+                None,
+                a.filename().to_owned(),
+                info.and_then(|i| i.mimetype.clone()),
+                None,
+                None,
+                info.and_then(|i| n(i.size)),
+            )
+        }
+        MessageType::File(f) => {
+            let info = f.info.as_deref();
+            (
+                src(&f.source)?,
+                info.and_then(|i| i.thumbnail_source.as_ref()).and_then(src),
+                f.filename().to_owned(),
+                info.and_then(|i| i.mimetype.clone()),
+                None,
+                None,
+                info.and_then(|i| n(i.size)),
+            )
+        }
+        _ => return None,
+    };
+    let caption = match msg.msgtype() {
+        MessageType::Image(c) => c.caption(),
+        MessageType::Video(c) => c.caption(),
+        MessageType::Audio(c) => c.caption(),
+        MessageType::File(c) => c.caption(),
+        _ => None,
+    }
+    .map(ToOwned::to_owned);
+    let duration_ms = match msg.msgtype() {
+        MessageType::Video(v) => v.info.as_ref().and_then(|i| i.duration),
+        MessageType::Audio(a) => a.info.as_ref().and_then(|i| i.duration),
+        _ => None,
+    }
+    .map(|d| d.as_millis() as u64);
+    Some(MediaInfo {
+        source,
+        thumbnail,
+        filename,
+        mimetype,
+        width: w.map(|v| v as u32),
+        height: h.map(|v| v as u32),
+        size,
+        caption,
+        duration_ms,
+    })
+}
+
+/// Asks the SDK once for each replied-to event the timeline doesn't have.
+fn fetch_replies(
+    tl: &Arc<Timeline>,
+    items: &Vector<Arc<TimelineItem>>,
+    fetched: &mut std::collections::HashSet<String>,
+) {
+    for item in items.iter() {
+        let Some(ev) = item.as_event() else { continue };
+        let Some(reply) = ev.content().in_reply_to() else { continue };
+        if !matches!(reply.event, TimelineDetails::Unavailable) {
+            continue;
+        }
+        let Some(own) = ev.event_id() else { continue };
+        if !fetched.insert(own.to_string()) {
+            continue;
+        }
+        let tl = tl.clone();
+        let own = own.to_owned();
+        let fut = async move {
+            if let Err(e) = tl.fetch_details_for_event(&own).await {
+                warn!("reply details for {own}: {e}");
+            }
+        };
+        #[cfg(not(target_family = "wasm"))]
+        runtime().spawn(fut);
+        #[cfg(target_family = "wasm")]
+        matrix_sdk_common::executor::spawn(fut);
+    }
+}
+
+/// Latest read receipt of each author whose message carries one of our
+/// reactions, for the tapback "seen" step.
+async fn author_receipts(
+    room: &matrix_sdk::Room,
+    items: &eyeball_im::Vector<Arc<TimelineItem>>,
+    me: Option<&matrix_sdk::ruma::UserId>,
+) -> HashMap<String, (String, Option<u64>)> {
+    use matrix_sdk::ruma::events::receipt::{ReceiptThread, ReceiptType};
+    let mut authors = std::collections::BTreeSet::new();
+    for i in items {
+        if let Some(ev) = i.as_event()
+            && me.is_some_and(|me| ev.reactions().iter().any(|(_, by)| by.contains_key(me)))
+            && Some(ev.sender()) != me
+        {
+            authors.insert(ev.sender().to_owned());
+        }
+    }
+    let mut out = HashMap::new();
+    for a in authors {
+        let mut best: Option<(String, Option<u64>)> = None;
+        for thread in [ReceiptThread::Unthreaded, ReceiptThread::Main] {
+            if let Ok(Some((id, r))) = room.load_user_receipt(ReceiptType::Read, &thread, &a).await {
+                let ts = r.ts.map(|t| t.0.into());
+                if best.as_ref().is_none_or(|(_, b)| ts > *b) {
+                    best = Some((id.to_string(), ts));
+                }
+            }
+        }
+        if let Some(b) = best {
+            out.insert(a.to_string(), b);
+        }
+    }
+    out
+}
+
+fn send_label(s: &matrix_sdk_ui::timeline::EventSendState) -> String {
+    use matrix_sdk_ui::timeline::EventSendState::*;
+    match s {
+        NotSentYet { .. } => "sending",
+        // Recoverable failures go out again once the send queue is
+        // re-enabled after the next successful sync.
+        SendingFailed { is_recoverable: true, .. } => "sending",
+        SendingFailed { .. } => "failed",
+        Sent { .. } => "sent",
+    }
+    .to_owned()
+}
+
+fn entry(item: &Arc<TimelineItem>, me: Option<&matrix_sdk::ruma::UserId>, bridged: &Bridged) -> Option<TimelineEntry> {
     let ev = item.as_event()?;
     let (kind, body) = content_text(ev.content());
-    let send_state = ev.send_state().map(|s| {
-        use matrix_sdk_ui::timeline::EventSendState::*;
-        match s {
-            NotSentYet { .. } => "sending",
-            SendingFailed { .. } => "failed",
-            Sent { .. } => "sent",
+    let send_state = ev.send_state().map(send_label);
+    let event_id = ev.event_id().map(ToString::to_string).unwrap_or_default();
+    let mut reaction_states = HashMap::new();
+    let mut reaction_bridge = HashMap::new();
+    let mut tapbacks = HashMap::new();
+    for (k, by) in ev.reactions().iter() {
+        let Some(info) = me.and_then(|me| by.get(me)) else { continue };
+        {
+            use matrix_sdk_ui::timeline::EventSendState::*;
+            let local = info.send_state.as_ref().map(|s| match s {
+                SendingFailed { error, is_recoverable: false } => ("failed", Some(error.to_string())),
+                other => (if send_label(other) == "sending" { "sending" } else { "sent" }, None),
+            });
+            let sent = match &info.send_state {
+                Some(Sent { event_id }) => Some(event_id.to_string()),
+                Some(_) => None,
+                None => bridged.reaction_event(&event_id, k).map(ToOwned::to_owned),
+            };
+            let local = local.as_ref().map(|(s, e)| (*s, e.clone()));
+            tapbacks.insert(
+                k.clone(),
+                bridged::tapback(bridged, local, sent.as_deref(), ev.sender().as_str(), me.map(|m| m.as_str()).unwrap_or_default()),
+            );
         }
-        .to_owned()
+        let bridge = bridged.reaction(&event_id, k);
+        let local = info.send_state.as_ref().map(send_label);
+        reaction_states.insert(k.clone(), delivery(local.as_deref(), bridge));
+        if let Some(b) = bridge {
+            reaction_bridge.insert(k.clone(), b.clone());
+        }
+    }
+    let bridge_status = bridged.event(&event_id).cloned();
+    let reply = ev.content().in_reply_to().map(|r| {
+        let (sender, sender_name, body) = match &r.event {
+            TimelineDetails::Ready(e) => (
+                Some(e.sender.to_string()),
+                profile_name(&e.sender_profile),
+                Some(preview_text(&e.content)),
+            ),
+            _ => (None, None, None),
+        };
+        ReplyQuote { event_id: r.event_id.to_string(), sender, sender_name, body }
     });
+    let my_reactions = ev
+        .reactions()
+        .iter()
+        .filter(|(_, by)| me.is_some_and(|me| by.contains_key(me)))
+        .map(|(k, _)| k.clone())
+        .collect();
     Some(TimelineEntry {
         id: item.unique_id().0.clone(),
         sender: ev.sender().to_string(),
         sender_name: profile_name(ev.sender_profile()),
+        sender_avatar: match ev.sender_profile() {
+            TimelineDetails::Ready(p) => p.avatar_url.as_ref().and_then(|u| avatar_source(u)),
+            _ => None,
+        },
         body,
         ts: ev.timestamp().0.into(),
         is_own: ev.is_own(),
         kind,
-        send_state,
         event_id: ev.event_id().map(ToString::to_string),
-        reply_to: ev.content().in_reply_to().map(|r| r.event_id.to_string()),
+        reply_to: reply.as_ref().map(|r| r.event_id.clone()),
         edited: ev.content().as_message().is_some_and(|m| m.is_edited()),
         reactions: ev.reactions().iter().map(|(k, senders)| (k.clone(), senders.len() as u32)).collect(),
+        my_reactions,
+        reaction_states,
+        reaction_bridge,
+        tapbacks,
+        delivery: ev.is_own().then(|| delivery(send_state.as_deref(), bridge_status.as_ref())),
+        send_state,
+        edit_status: bridged.edit(&event_id).cloned(),
+        redaction_status: bridged.redaction(&event_id).cloned(),
+        bridge_status,
         read_by: ev.read_receipts().keys().map(ToString::to_string).collect(),
+        read_receipts: ev
+            .read_receipts()
+            .iter()
+            .map(|(u, r)| ReadReceipt { user_id: u.to_string(), ts: r.ts.map(|t| t.0.into()) })
+            .collect(),
+        media: media_info(ev.content()),
+        reply,
+        thread_root: ev.content().thread_root().map(|e| e.to_string()),
+        geo_uri: ev.content().as_message().and_then(|m| match m.msgtype() {
+            MessageType::Location(l) => Some(l.geo_uri.clone()),
+            _ => None,
+        }),
     })
+}
+
+/// Reads a state event's raw content without a typed schema, since bridge
+/// metadata uses unstable keys.
+async fn raw_state(room: &matrix_sdk::Room, kind: &str) -> Vec<serde_json::Value> {
+    use matrix_sdk::deserialized_responses::RawAnySyncOrStrippedState as R;
+    room.get_state_events(StateEventType::from(kind))
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|e| match e {
+            R::Sync(raw) => raw.deserialize_as::<serde_json::Value>().ok(),
+            R::Stripped(raw) => raw.deserialize_as::<serde_json::Value>().ok(),
+        })
+        .collect()
+}
+
+/// The bridge bots allowed to report delivery status in this room.
+pub(crate) async fn bridge_bots(room: &matrix_sdk::Room) -> std::collections::HashSet<String> {
+    let mut bots = std::collections::HashSet::new();
+    for kind in ["m.bridge", "uk.half-shot.bridge"] {
+        for e in raw_state(room, kind).await {
+            // mautrix sends m.bridge as the bot or, in DMs, as the ghost; both
+            // live on the bridge's server. A member elsewhere can't name a bot.
+            let server = |u: &str| u.split_once(':').map(|(_, s)| s.to_owned());
+            if let Some(b) = e["content"]["bridgebot"].as_str()
+                && server(b).is_some()
+                && server(b) == e["sender"].as_str().and_then(server)
+            {
+                bots.insert(b.to_owned());
+            }
+        }
+    }
+    bots
+}
+
+/// Bridge metadata from room state: the network (`m.bridge` protocol ID),
+/// whether the bridge calls the room a DM, and the DM ghost's handles.
+struct Bridge {
+    network: String,
+    dm: bool,
+    identifiers: Vec<String>,
+}
+
+async fn bridge_info(room: &matrix_sdk::Room, me: Option<&matrix_sdk::ruma::UserId>) -> Bridge {
+    let mut network = None;
+    let mut dm = false;
+    for kind in ["m.bridge", "uk.half-shot.bridge"] {
+        for e in raw_state(room, kind).await {
+            let c = &e["content"];
+            dm |= c["com.beeper.room_type"] == "dm";
+            // Beeper's per-account rooms carry a bridge UUID, not a protocol.
+            let id = c["protocol"]["id"].as_str().filter(|id| !id.is_empty() && !(id.len() == 36 && id.matches('-').count() == 4));
+            if network.is_none() {
+                network = id.map(ToOwned::to_owned);
+            }
+        }
+    }
+    let mut identifiers = Vec::new();
+    // Bridged DMs are small; skip the member scan for big groups.
+    if dm || room.joined_members_count() <= 4 {
+        for m in raw_state(room, "m.room.member").await {
+            let user = m["state_key"].as_str().unwrap_or_default();
+            let c = &m["content"];
+            if Some(user) == me.map(|u| u.as_str()) || c["membership"] != "join" {
+                continue;
+            }
+            if network.is_none() {
+                network = c["com.beeper.bridge.service"].as_str().map(ToOwned::to_owned);
+            }
+            if c["com.beeper.bridge.is_bridge_bot"] == true {
+                continue;
+            }
+            if let Some(ids) = c["com.beeper.bridge.identifiers"].as_array() {
+                identifiers.extend(ids.iter().filter_map(|v| v.as_str().map(ToOwned::to_owned)));
+            }
+        }
+    }
+    Bridge { network: network.unwrap_or_else(|| "matrix".to_owned()), dm, identifiers }
+}
+
+const FILL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+const FILL_STALE: std::time::Duration = std::time::Duration::from_secs(10);
+const FILL_CONCURRENCY: usize = 8;
+
+#[derive(Default)]
+struct FillState {
+    running: bool,
+    again: bool,
+    total: u32,
+    done: u32,
+    started: Option<Instant>,
+    pending: HashMap<OwnedRoomId, Instant>,
+    timed_out: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct FillProgress {
+    pub done: u32,
+    pub total: u32,
+    pub ms: u64,
+    pub stale: Vec<String>,
+    pub timed_out: Vec<String>,
+}
+
+/// A room list row's preview when no latest event can be shown.
+#[derive(Clone, Default)]
+struct Fallback {
+    ts: Option<u64>,
+    text: Option<String>,
+}
+
+/// The newest event worth naming in `events` (newest first): "Encrypted
+/// message" for one we can't decrypt yet, or what kind of event it is.
+fn fallback(events: &[matrix_sdk::deserialized_responses::TimelineEvent]) -> Fallback {
+    for e in events {
+        let Ok(v) = e.raw().deserialize_as::<serde_json::Value>() else { continue };
+        let c = &v["content"];
+        let text = match v["type"].as_str().unwrap_or_default() {
+            "m.room.encrypted" => "Encrypted message".to_owned(),
+            "m.room.message" => match c["msgtype"].as_str().unwrap_or_default() {
+                "m.image" => "📷 Photo".into(),
+                "m.video" => "🎥 Video".into(),
+                "m.audio" => "🎤 Audio".into(),
+                "m.file" => "📎 File".into(),
+                _ => match c["body"].as_str() {
+                    Some(b) if !b.is_empty() => b.to_owned(),
+                    _ => "Message".into(),
+                },
+            },
+            "m.sticker" => "Sticker".into(),
+            "m.reaction" => format!("Reacted {}", c["m.relates_to"]["key"].as_str().unwrap_or_default()),
+            "m.room.redaction" => "Message deleted".into(),
+            t if t.starts_with("m.call.") || t.ends_with("call.notify") || t == "m.rtc.notification" => {
+                "Call".into()
+            }
+            "m.room.member" => {
+                let who = c["displayname"].as_str().or(v["state_key"].as_str()).unwrap_or("Someone");
+                let what = match c["membership"].as_str().unwrap_or_default() {
+                    "join" => "joined",
+                    "leave" => "left",
+                    "invite" => "was invited",
+                    "ban" => "was banned",
+                    _ => continue,
+                };
+                format!("{who} {what}")
+            }
+            _ => continue,
+        };
+        let ts = v["origin_server_ts"].as_u64();
+        return Fallback { ts, text: Some(text) };
+    }
+    Fallback { ts: events.first().and_then(|e| e.timestamp()).map(|t| t.0.into()), text: None }
+}
+
+/// The SDK fetches a backup key only when an event first fails to decrypt.
+/// Events that failed before recovery, or that later load from the store,
+/// never ask again; this downloads their keys and has the event cache retry.
+async fn rescue_utds(
+    client: &Client,
+    tried: &Mutex<std::collections::HashSet<String>>,
+    room_id: &matrix_sdk::ruma::RoomId,
+    events: &[matrix_sdk::deserialized_responses::TimelineEvent],
+) {
+    use matrix_sdk::encryption::backups::BackupState;
+    if client.encryption().backups().state() != BackupState::Enabled {
+        return;
+    }
+    let sessions: std::collections::BTreeSet<String> = events
+        .iter()
+        .filter_map(|e| {
+            let v = e.raw().deserialize_as::<serde_json::Value>().ok()?;
+            (v["type"] == "m.room.encrypted").then(|| v["content"]["session_id"].as_str().map(ToOwned::to_owned))?
+        })
+        .filter(|s| tried.lock().unwrap().insert(format!("{room_id}|{s}")))
+        .collect();
+    if sessions.is_empty() {
+        return;
+    }
+    for s in &sessions {
+        if let Err(e) = client.encryption().backups().download_room_key(room_id, s).await {
+            warn!("backup key {s}: {e}");
+        }
+    }
+    if let Some(ec) = client.event_cache() {
+        ec.request_decryption(matrix_sdk::event_cache::DecryptionRetryRequest {
+            room_id: room_id.to_owned(),
+            utd_session_ids: sessions.into_iter().map(Into::into).collect(),
+            refresh_info_session_ids: Default::default(),
+        });
+    }
 }
 
 async fn summarize(room: &matrix_sdk::Room) -> RoomSummary {
@@ -451,13 +1568,22 @@ async fn summarize(room: &matrix_sdk::Room) -> RoomSummary {
         LatestEventValue::Remote { timestamp, sender, profile, content, .. }
         | LatestEventValue::Local { timestamp, sender, profile, content, .. } => (
             Some(profile_name(&profile).unwrap_or_else(|| sender.to_string())),
-            Some(content_text(&content).1),
+            Some(preview_text(&content)),
             Some(timestamp.0.into()),
         ),
         LatestEventValue::RemoteInvite { timestamp, .. } => {
             (None, Some("Invite".into()), Some(timestamp.0.into()))
         }
         LatestEventValue::None => (None, None, room.latest_event_timestamp().map(|t| t.0.into())),
+    };
+    let bridge = bridge_info(room, room.own_user_id().into()).await;
+    let is_direct = bridge.dm || room.is_direct().await.unwrap_or(false);
+    let (network, dm_identifiers) =
+        (bridge.network, if is_direct { bridge.identifiers } else { Vec::new() });
+    let avatar = match room.avatar_url() {
+        Some(u) => Some(u),
+        None if is_direct => dm_avatar(room).await,
+        None => None,
     };
     RoomSummary {
         id: room.room_id().to_string(),
@@ -467,5 +1593,141 @@ async fn summarize(room: &matrix_sdk::Room) -> RoomSummary {
         last_ts,
         unread: room.num_unread_messages(),
         encrypted: room.encryption_state().is_encrypted(),
+        network,
+        dm_identifiers,
+        is_direct,
+        marked_unread: room.is_marked_unread(),
+        invite: room.state() == matrix_sdk::RoomState::Invited,
+        is_space: room.is_space(),
+        favourite: room.is_favourite(),
+        low_priority: room.is_low_priority(),
+        muted: room.user_defined_notification_mode().await
+            == Some(matrix_sdk::notification_settings::RoomNotificationMode::Mute),
+        archived: archived(room, last_ts).await,
+        avatar: avatar.and_then(|u| avatar_source(&u)),
+    }
+}
+
+/// A DM's partner's avatar: from the room's heroes, else their member
+/// event in the store (bridged DMs often send only that).
+async fn dm_avatar(room: &matrix_sdk::Room) -> Option<matrix_sdk::ruma::OwnedMxcUri> {
+    let heroes = room.heroes().await;
+    if let Some(u) = heroes.iter().find_map(|h| h.avatar_url.clone()) {
+        return Some(u);
+    }
+    for h in &heroes {
+        if let Ok(Some(m)) = room.get_member_no_sync(&h.user_id).await {
+            if let Some(u) = m.avatar_url() {
+                return Some(u.to_owned());
+            }
+        }
+    }
+    None
+}
+
+/// Archived while nothing happened after it was archived: Beeper brings a
+/// chat back on any new activity, and writes `at_order` 0 to unarchive.
+async fn archived(room: &matrix_sdk::Room, last_ts: Option<u64>) -> bool {
+    let Ok(Some(raw)) = room.account_data(INBOX_DONE.into()).await else { return false };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(raw.json().get()) else { return false };
+    is_archived(&v["content"], last_ts)
+}
+
+fn is_archived(done: &serde_json::Value, last_ts: Option<u64>) -> bool {
+    done["at_order"].as_u64().unwrap_or(0) > 0
+        && done["at_ts"].as_u64().is_some_and(|at| last_ts.is_none_or(|t| t <= at))
+}
+
+#[cfg(test)]
+mod tests {
+    use matrix_sdk::{deserialized_responses::TimelineEvent, ruma::serde::Raw};
+
+    fn ev(v: serde_json::Value) -> TimelineEvent {
+        TimelineEvent::from_plaintext(Raw::from_json(serde_json::value::to_raw_value(&v).unwrap()))
+    }
+
+    /// One room whose /messages never answers must not hold up the others:
+    /// the fill runs rooms concurrently and gives each up after 15 s.
+    #[cfg(not(target_family = "wasm"))]
+    #[tokio::test]
+    async fn one_stuck_room_does_not_hold_up_the_preview_fill() {
+        use matrix_sdk::{ruma::room_id, test_utils::mocks::MatrixMockServer};
+        use wiremock::{Mock, ResponseTemplate, matchers::{method, path_regex}};
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        server.sync_joined_room(&client, room_id!("!slow:loom.test")).await;
+        server.sync_joined_room(&client, room_id!("!fast:loom.test")).await;
+        let empty = serde_json::json!({"start": "t0", "chunk": [], "state": []});
+        Mock::given(method("GET"))
+            .and(path_regex("^/_matrix/client/v3/rooms/[^/]*slow[^/]*/messages$"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&empty).set_delay(std::time::Duration::from_secs(120)))
+            .mount(server.server())
+            .await;
+        Mock::given(method("GET"))
+            .and(path_regex("^/_matrix/client/v3/rooms/[^/]*fast[^/]*/messages$"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "start": "t0",
+                "chunk": [{"type": "m.room.message", "event_id": "$m", "sender": "@a:loom.test",
+                    "origin_server_ts": 1, "room_id": "!fast:loom.test",
+                    "content": {"msgtype": "m.text", "body": "hi"}}],
+                "state": [],
+            })))
+            .mount(server.server())
+            .await;
+        let loom = super::LoomClient::new(client, std::env::temp_dir());
+        let started = std::time::Instant::now();
+        tokio::time::timeout(std::time::Duration::from_secs(25), loom.fill_previews()).await.expect("fill stuck");
+        assert!(started.elapsed() < std::time::Duration::from_secs(20), "rooms ran one after another");
+        let p = loom.fill_progress();
+        assert_eq!((p.done, p.total), (2, 2));
+        assert_eq!(p.timed_out, vec!["!slow:loom.test".to_owned()]);
+        let fast = loom.filled.lock().unwrap().get(room_id!("!fast:loom.test")).cloned().unwrap();
+        assert_eq!(fast.text.as_deref(), Some("hi"));
+    }
+
+    #[test]
+    fn reply_fallbacks_are_stripped() {
+        use super::strip_reply_fallback as strip;
+        // mautrix-go's fallback (Beeper's bridges), with a multi-line original.
+        assert_eq!(strip("> <@whatsapp_1555:beeper.local> Are we still on for\n> dinner at 7?\n\nYes! See you there"), "Yes! See you there");
+        // Bare `>` on a blank quoted line, and no sender mention: the SDK
+        // leaves both of these in the body.
+        assert_eq!(strip("> <@imessage_x:beeper.local> first\n>\n> second\n\nok"), "ok");
+        assert_eq!(strip("> In reply to Sam\n\nsure"), "sure");
+        // Not a fallback: no blank line after the quote, or nothing after it.
+        assert_eq!(strip("> quoting a poem\nand my take"), "> quoting a poem\nand my take");
+        assert_eq!(strip("> only a quote"), "> only a quote");
+        assert_eq!(strip("plain"), "plain");
+    }
+
+    #[test]
+    fn archive_lasts_until_new_activity() {
+        use serde_json::json;
+        let done = json!({"at_order": 893609165, "at_ts": 2000, "updated_ts": 2000});
+        assert!(super::is_archived(&done, Some(2000)));
+        assert!(super::is_archived(&done, None));
+        // A message after archiving brings the chat back, as in Beeper.
+        assert!(!super::is_archived(&done, Some(2001)));
+        // Beeper unarchives by writing at_order 0 with a fresh at_ts.
+        assert!(!super::is_archived(&json!({"at_order": 0, "at_ts": 9000}), Some(1000)));
+        assert!(!super::is_archived(&json!({}), Some(1000)));
+    }
+
+    #[test]
+    fn fallback_names_the_newest_meaningful_event() {
+        let features = ev(serde_json::json!({"type": "com.beeper.room_features", "state_key": "", "sender": "@b:x",
+            "event_id": "$f", "origin_server_ts": 30, "content": {}}));
+        let utd = ev(serde_json::json!({"type": "m.room.encrypted", "sender": "@g:x", "event_id": "$e",
+            "origin_server_ts": 20, "content": {"algorithm": "m.megolm.v1.aes-sha2", "session_id": "s"}}));
+        let join = ev(serde_json::json!({"type": "m.room.member", "state_key": "@g:x", "sender": "@g:x",
+            "event_id": "$m", "origin_server_ts": 10, "content": {"membership": "join", "displayname": "Gus"}}));
+        // Newest first, as back-pagination returns them; room state is skipped.
+        let f = super::fallback(&[features.clone(), utd, join.clone()]);
+        assert_eq!((f.ts, f.text.as_deref()), (Some(20), Some("Encrypted message")));
+        let f = super::fallback(&[features.clone(), join]);
+        assert_eq!((f.ts, f.text.as_deref()), (Some(10), Some("Gus joined")));
+        // Nothing nameable: the time alone.
+        let f = super::fallback(&[features]);
+        assert_eq!((f.ts, f.text), (Some(30), None));
     }
 }

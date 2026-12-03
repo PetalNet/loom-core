@@ -1,0 +1,403 @@
+import "dart:async";
+
+import "dto.dart";
+export "dto.dart";
+
+abstract interface class LoomSession {
+  String userId();
+  Stream<String> startSync();
+  Stream<List<RoomSummary>> rooms();
+  Stream<List<TimelineEntry>> timeline({required String roomId});
+  Future<bool> paginateBack({required String roomId, required int count});
+
+  /// Fetches the newest events of a room the inbox has no preview or time
+  /// for yet, so its row fills in without being opened.
+  Future<void> fillPreview({required String roomId});
+  Future<void> sendText({required String roomId, required String body});
+
+  /// Shares a location as m.location; [geoUri] is an RFC 5870 `geo:` URI
+  /// and [body] the plain-text fallback other clients show.
+  Future<void> sendLocation({
+    required String roomId,
+    required String body,
+    required String geoUri,
+  });
+  Future<void> react({
+    required String roomId,
+    required String itemId,
+    required String key,
+  });
+  Future<void> edit({
+    required String roomId,
+    required String itemId,
+    required String body,
+  });
+  Future<void> recover({required String recoveryKey});
+  Future<E2eeStatus> e2EeStatus();
+
+  /// This account's avatar, a source for [mediaBytes].
+  Future<String?> ownAvatar();
+
+  /// Read receipt on the room's newest event; clears its unread count.
+  Future<void> markRead({required String roomId});
+
+  /// Chat-row long-press (stock1, 4). Pin is the `m.favourite` tag, Low is
+  /// `m.lowpriority`, Mute is the room's push rule, and Mark unread sets
+  /// `m.marked_unread`, so each follows the account to other clients.
+  Future<void> setFavourite({required String roomId, required bool on});
+  Future<void> setLowPriority({required String roomId, required bool on});
+
+  /// Beeper's Archive (`com.beeper.inbox.done`); new activity brings the
+  /// chat back to the inbox, as in Beeper.
+  Future<void> setArchived({required String roomId, required bool on});
+
+  /// The people typing in the room right now, never this account; a new
+  /// list on every change.
+  Stream<List<Typer>> typing({required String roomId});
+  Future<void> setMuted({required String roomId, required bool on});
+  Future<void> markUnread({required String roomId});
+  Future<void> reply({
+    required String roomId,
+    required String itemId,
+    required String body,
+  });
+
+  /// "Delete for me": hides a message on this account's devices only; the
+  /// list lives in account data and nothing is sent to the room.
+  Future<void> hideForMe({required String roomId, required String itemId});
+
+  /// Removes a sent message (redaction) for everyone.
+  Future<void> redact({required String roomId, required String itemId});
+
+  /// Re-sends a failed message with its original transaction ID, so a send
+  /// that actually reached the server is never duplicated.
+  Future<void> retry({required String roomId, required String itemId});
+
+  /// Re-sends this account's failed tapback [key] on the item.
+  Future<void> retryReaction({
+    required String roomId,
+    required String itemId,
+    required String key,
+  });
+
+  /// Drops a failed or queued message that has not gone out.
+  Future<void> cancel({required String roomId, required String itemId});
+  Future<void> sendMedia({
+    required String roomId,
+    required List<int> bytes,
+    required String filename,
+    required String mimetype,
+    String? caption,
+    int? width,
+    int? height,
+
+    /// A video's length, sent as `info.duration`.
+    int? durationMs,
+  });
+
+  /// Downloaded and decrypted bytes for `MediaInfo.source` or `.thumbnail`.
+  Future<List<int>> mediaBytes({
+    required String source,
+    int? width,
+    int? height,
+  });
+}
+
+/// Reset is a splice replacing the entire vector. Future SDK deltas can enter
+/// here without changing screens, person merging or stream ownership.
+typedef ListEdit<T> = ({int index, int remove, List<T> insert});
+Stream<ListEdit<T>> snapshots<T>(Stream<List<T>> source) =>
+    Stream.multi((sink) {
+      var length = 0;
+      final sub = source.listen(
+        (items) {
+          sink.add((index: 0, remove: length, insert: items));
+          length = items.length;
+        },
+        onError: sink.addError,
+        onDone: sink.close,
+      );
+      sink.onCancel = sub.cancel;
+    });
+
+Stream<List<T>> applyEdits<T>(Stream<ListEdit<T>> edits) =>
+    Stream.multi((sink) {
+      final values = <T>[];
+      final sub = edits.listen(
+        (e) {
+          values.replaceRange(e.index, e.index + e.remove, e.insert);
+          sink.add(List.unmodifiable(values));
+        },
+        onError: sink.addError,
+        onDone: sink.close,
+      );
+      sink.onCancel = sub.cancel;
+    });
+
+enum Network {
+  matrix("Matrix"),
+  chat("Google Chat"),
+  discord("Discord"),
+  instagram("Instagram"),
+  voice("Google Voice"),
+
+  /// A bridge Loom has no mark for yet.
+  bridge("Bridge");
+
+  new(this.label);
+
+  final String label;
+}
+
+enum Kind { chats, channels, agents }
+
+enum Folder { inbox, archive, low }
+
+enum Delivery { received, sent, delivered, read, queued, failed, system }
+
+typedef Endpoint = ({String roomId, Network network, String handle});
+typedef Contact = ({String id, String name, List<Endpoint> routes, Kind kind});
+typedef Event = ({
+  String id,
+  String roomId,
+  String body,
+  DateTime time,
+  Delivery delivery,
+  DateTime? readAt,
+  Map<String, int> reactions,
+  MediaInfo? media,
+  ReplyQuote? reply,
+
+  /// Readers whose read receipt sits on this event (their latest read).
+  List<ReadReceipt> readers,
+
+  /// Set when the bridge rejected this message for good (FAIL_PERMANENT):
+  /// its reason, shown instead of "Tap to retry".
+  String? rejected,
+
+  /// This account's reactions by key: sending, sent, delivered, failed or
+  /// failed_permanent.
+  Map<String, String> myReactions,
+
+  /// This account's tapbacks by key with their receipt step (#5).
+  Map<String, Tapback> tapbacks,
+
+  /// A shared location: its RFC 5870 `geo:` URI.
+  String? geo,
+
+  /// Who sent it (a Matrix user ID), their display name and avatar (a media
+  /// source for `mediaBytes`); groups show the name and avatar.
+  String? sender,
+  String? senderName,
+  String? senderAvatar,
+});
+typedef ThreadRow = ({
+  Contact contact,
+  Event latest,
+  int unread,
+  bool pinned,
+  Folder folder,
+
+  /// Every room of this row is muted.
+  bool muted,
+});
+
+/// Maps the core's bridge protocol ID to a Network.
+Network networkOf(String protocol) => switch (protocol) {
+  "matrix" => Network.matrix,
+  "googlechat" || "gchat" => Network.chat,
+  "gvoice" => Network.voice,
+  "instagram" || "instagramgo" || "meta" => Network.instagram,
+  "discord" || "discordgo" => Network.discord,
+  _ => Network.bridge,
+};
+
+/// The identity a handle merges on: exact phone (`tel:`) or email
+/// (`mailto:`) only, never usernames.
+String? mergeKey(String handle) {
+  final h = handle.trim().toLowerCase();
+  if (h.startsWith("mailto:") && h.length > 7) return h;
+  if (h.startsWith("tel:")) {
+    final digits = h.substring(4).replaceAll(RegExp("[^0-9+]"), "");
+    return digits.length > 4 ? "tel:$digits" : null;
+  }
+  return null;
+}
+
+class PeopleBook {
+  new(this.contacts, this.pins, this.folders, {this.fromRooms = false});
+  final List<Contact> contacts;
+  final Set<String> pins;
+  final Map<String, Folder> folders;
+  final bool fromRooms;
+  List<Contact> directory(List<RoomSummary> all) {
+    if (!fromRooms) return contacts;
+    // Spaces are containers, not chats.
+    final rooms = [...all.where((r) => !r.isSpace)];
+    // One person per set of DMs that share an exact phone number or email
+    // (decision 8). Usernames and names never merge; groups stay their own.
+    final parent = [for (var i = 0; i < rooms.length; i++) i];
+    int root(int i) => parent[i] == i ? i : parent[i] = root(parent[i]);
+    final owner = <String, int>{};
+    for (final (i, r) in rooms.indexed) {
+      if (!r.isDirect) continue;
+      for (final key in r.dmIdentifiers.map(mergeKey).nonNulls) {
+        final j = owner.putIfAbsent(key, () => i);
+        parent[root(i)] = root(j);
+      }
+    }
+    final groups = <int, List<RoomSummary>>{};
+    for (final (i, r) in rooms.indexed) {
+      (groups[root(i)] ??= []).add(r);
+    }
+    return [
+      for (final g in groups.values)
+        if (g..sort(
+              (a, b) =>
+                  (b.lastTs ?? BigInt.zero).compareTo(a.lastTs ?? BigInt.zero),
+            )
+            case [final newest, ...])
+          (
+            // Stable while rooms reorder: keyed by the smallest room ID.
+            id: g.length == 1
+                ? newest.id
+                : "person:${(g.map((r) => r.id).toList()..sort()).first}",
+            name: newest.name.isEmpty ? newest.id : newest.name,
+            kind: Kind.chats,
+            routes: [
+              for (final r in g)
+                (
+                  roomId: r.id,
+                  network: networkOf(r.network),
+                  handle: r.dmIdentifiers.firstOrNull ?? r.id,
+                ),
+            ],
+          ),
+    ];
+  }
+
+  List<ThreadRow> inbox(String me, List<RoomSummary> rooms) {
+    final byId = {for (final r in rooms) r.id: r};
+    final rows = <ThreadRow>[];
+    for (final p in directory(rooms)) {
+      final group = p.routes.map((r) => byId[r.roomId]).nonNulls.toList()
+        ..sort(
+          (a, b) =>
+              (b.lastTs ?? BigInt.zero).compareTo(a.lastTs ?? BigInt.zero),
+        );
+      if (group.isEmpty) continue;
+      final r = group.first;
+      rows.add((
+        contact: p,
+        // Live rows take pins and Low from the rooms' Matrix tags.
+        pinned: pins.contains(p.id) || group.any((r) => r.favourite),
+        folder:
+            folders[p.id] ??
+            (group.every((r) => r.archived)
+                ? Folder.archive
+                : group.every((r) => r.lowPriority)
+                ? Folder.low
+                : Folder.inbox),
+        muted: group.every((r) => r.muted),
+        unread: group.fold(0, (n, r) => n + r.unread.toInt()),
+        latest: (
+          id: r.id,
+          roomId: r.id,
+          body: plain(r.lastMessage ?? ""),
+          time: DateTime.fromMillisecondsSinceEpoch(r.lastTs?.toInt() ?? 0),
+          delivery: r.lastSender == me ? Delivery.sent : Delivery.received,
+          readAt: null,
+          reactions: const <String, int>{},
+          media: null,
+          reply: null,
+          readers: const <ReadReceipt>[],
+          rejected: null,
+          myReactions: const <String, String>{},
+          tapbacks: const <String, Tapback>{},
+          geo: null,
+          sender: null,
+          senderName: null,
+          senderAvatar: null,
+        ),
+      ));
+    }
+    return rows..sort((a, b) => b.latest.time.compareTo(a.latest.time));
+  }
+}
+
+const _messageKinds = {
+  "text",
+  "notice",
+  "emote",
+  "image",
+  "video",
+  "audio",
+  "file",
+  "sticker",
+  "location",
+};
+
+/// Some bridges put HTML-escaped text in the plain `body` (Google Chat sends
+/// `&lt;name@x&gt;`). Decode the five XML entities once, `&amp;` last, so a
+/// literal "&amp;lt;" stays "&lt;".
+String plain(String body) => !body.contains("&")
+    ? body
+    : body
+          .replaceAll("&lt;", "<")
+          .replaceAll("&gt;", ">")
+          .replaceAll("&quot;", '"')
+          .replaceAll("&#39;", "'")
+          .replaceAll("&#x27;", "'")
+          .replaceAll("&amp;", "&");
+
+List<Event> roomEvents(String me, String roomId, List<TimelineEntry> entries) =>
+    entries
+        .where((e) => e.kind != "state")
+        .map(
+          (e) => (
+            id: e.id,
+            roomId: roomId,
+            body: e.kind == "utd"
+                ? "Unable to decrypt this message"
+                : e.kind == "redacted"
+                ? "Message removed"
+                : plain(e.body),
+            time: DateTime.fromMillisecondsSinceEpoch(e.ts.toInt()),
+            delivery: !_messageKinds.contains(e.kind)
+                ? Delivery.system
+                : !e.isOwn
+                ? Delivery.received
+                : switch (e.delivery ?? e.sendState) {
+                    "failed" || "failed_permanent" => Delivery.failed,
+                    "sending" => Delivery.queued,
+                    _ when e.readBy.any((id) => id != me) => Delivery.read,
+                    "delivered" => Delivery.delivered,
+                    _ => Delivery.sent,
+                  },
+            readAt: null,
+            reactions: e.reactions,
+            media: e.media,
+            reply: e.reply,
+            readers: [
+              for (final r in e.readReceipts)
+                if (r.userId != me) r,
+            ],
+            rejected: e.delivery == "failed_permanent"
+                ? (e.bridgeStatus?.message ??
+                      e.bridgeStatus?.reason ??
+                      "Not delivered")
+                : null,
+            myReactions: e.reactionStates,
+            tapbacks: e.tapbacks,
+            geo: e.geoUri,
+            sender: e.sender,
+            senderName: e.senderName,
+            senderAvatar: e.senderAvatar,
+          ),
+        )
+        .toList();
+
+/// Optional event relations not exposed by the spike DTO. Keys are room + event.
+abstract interface class EventAnnotations {
+  DateTime? readTime(String room, String event);
+}

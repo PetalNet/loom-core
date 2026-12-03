@@ -1,0 +1,1057 @@
+// GENERATED CODE - DO NOT MODIFY BY HAND
+
+part of 'providers.dart';
+
+// **************************************************************************
+// RiverpodGenerator
+// **************************************************************************
+
+// GENERATED CODE - DO NOT MODIFY BY HAND
+// ignore_for_file: type=lint, type=warning
+
+@ProviderFor(deviceSettings)
+final deviceSettingsProvider = DeviceSettingsProvider._();
+
+final class DeviceSettingsProvider
+    extends
+        $FunctionalProvider<
+          SharedPreferences?,
+          SharedPreferences?,
+          SharedPreferences?
+        >
+    with $Provider<SharedPreferences?> {
+  DeviceSettingsProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'deviceSettingsProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$deviceSettingsHash();
+
+  @$internal
+  @override
+  $ProviderElement<SharedPreferences?> $createElement(
+    $ProviderPointer pointer,
+  ) => $ProviderElement(pointer);
+
+  @override
+  SharedPreferences? create(Ref ref) {
+    return deviceSettings(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(SharedPreferences? value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<SharedPreferences?>(value),
+    );
+  }
+}
+
+String _$deviceSettingsHash() => r'35dd8076d2689f7a17a9f860f0b55ce3782c2655';
+
+/// Null when no device settings are injected (tests): nothing is persisted.
+
+@ProviderFor(cacheStorage)
+final cacheStorageProvider = CacheStorageProvider._();
+
+/// Null when no device settings are injected (tests): nothing is persisted.
+
+final class CacheStorageProvider
+    extends
+        $FunctionalProvider<
+          Storage<String, String>?,
+          Storage<String, String>?,
+          Storage<String, String>?
+        >
+    with $Provider<Storage<String, String>?> {
+  /// Null when no device settings are injected (tests): nothing is persisted.
+  CacheStorageProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'cacheStorageProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$cacheStorageHash();
+
+  @$internal
+  @override
+  $ProviderElement<Storage<String, String>?> $createElement(
+    $ProviderPointer pointer,
+  ) => $ProviderElement(pointer);
+
+  @override
+  Storage<String, String>? create(Ref ref) {
+    return cacheStorage(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(Storage<String, String>? value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<Storage<String, String>?>(value),
+    );
+  }
+}
+
+String _$cacheStorageHash() => r'90d20939c2f099f6867f2769aaba28c71e5eb55c';
+
+@ProviderFor(NetworkOptions)
+final networkOptionsProvider = NetworkOptionsFamily._();
+
+final class NetworkOptionsProvider
+    extends $NotifierProvider<NetworkOptions, ISet<NetworkOption>> {
+  NetworkOptionsProvider._({
+    required NetworkOptionsFamily super.from,
+    required Network super.argument,
+  }) : super(
+         retry: null,
+         name: r'networkOptionsProvider',
+         isAutoDispose: false,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$networkOptionsHash();
+
+  @override
+  String toString() {
+    return r'networkOptionsProvider'
+        ''
+        '($argument)';
+  }
+
+  @$internal
+  @override
+  NetworkOptions create() => NetworkOptions();
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(ISet<NetworkOption> value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<ISet<NetworkOption>>(value),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is NetworkOptionsProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$networkOptionsHash() => r'dff0dd5662838b8785575f18b3573083a5501130';
+
+final class NetworkOptionsFamily extends $Family
+    with
+        $ClassFamilyOverride<
+          NetworkOptions,
+          ISet<NetworkOption>,
+          ISet<NetworkOption>,
+          ISet<NetworkOption>,
+          Network
+        > {
+  NetworkOptionsFamily._()
+    : super(
+        retry: null,
+        name: r'networkOptionsProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: false,
+      );
+
+  NetworkOptionsProvider call(Network network) =>
+      NetworkOptionsProvider._(argument: network, from: this);
+
+  @override
+  String toString() => r'networkOptionsProvider';
+}
+
+abstract class _$NetworkOptions extends $Notifier<ISet<NetworkOption>> {
+  late final _$args = ref.$arg as Network;
+  Network get network => _$args;
+
+  ISet<NetworkOption> build(Network network);
+  @$mustCallSuper
+  @override
+  WhenComplete runBuild() {
+    final ref = this.ref as $Ref<ISet<NetworkOption>, ISet<NetworkOption>>;
+    final element =
+        ref.element
+            as $ClassProviderElement<
+              AnyNotifier<ISet<NetworkOption>, ISet<NetworkOption>>,
+              ISet<NetworkOption>,
+              Object?,
+              Object?
+            >;
+    return element.handleCreate(ref, () => build(_$args));
+  }
+}
+
+@ProviderFor(Account)
+final accountProvider = AccountProvider._();
+
+final class AccountProvider
+    extends $AsyncNotifierProvider<Account, LoomSession?> {
+  AccountProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: noRetry,
+        name: r'accountProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$accountHash();
+
+  @$internal
+  @override
+  Account create() => Account();
+}
+
+String _$accountHash() => r'59e14712081b7b0b1c8da69a71dfda9458e9e5e2';
+
+abstract class _$Account extends $AsyncNotifier<LoomSession?> {
+  FutureOr<LoomSession?> build();
+  @$mustCallSuper
+  @override
+  WhenComplete runBuild() {
+    final ref = this.ref as $Ref<AsyncValue<LoomSession?>, LoomSession?>;
+    final element =
+        ref.element
+            as $ClassProviderElement<
+              AnyNotifier<AsyncValue<LoomSession?>, LoomSession?>,
+              AsyncValue<LoomSession?>,
+              Object?,
+              Object?
+            >;
+    return element.handleCreate(ref, build);
+  }
+}
+
+@ProviderFor(Preferences)
+final preferencesProvider = PreferencesProvider._();
+
+final class PreferencesProvider
+    extends $NotifierProvider<Preferences, ({bool haptics, bool night})> {
+  PreferencesProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'preferencesProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$preferencesHash();
+
+  @$internal
+  @override
+  Preferences create() => Preferences();
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(({bool haptics, bool night}) value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<({bool haptics, bool night})>(value),
+    );
+  }
+}
+
+String _$preferencesHash() => r'b58125cc8238df34853a67bc1eb8d175d9fc3e2e';
+
+abstract class _$Preferences extends $Notifier<({bool haptics, bool night})> {
+  ({bool haptics, bool night}) build();
+  @$mustCallSuper
+  @override
+  WhenComplete runBuild() {
+    final ref =
+        this.ref
+            as $Ref<({bool haptics, bool night}), ({bool haptics, bool night})>;
+    final element =
+        ref.element
+            as $ClassProviderElement<
+              AnyNotifier<
+                ({bool haptics, bool night}),
+                ({bool haptics, bool night})
+              >,
+              ({bool haptics, bool night}),
+              Object?,
+              Object?
+            >;
+    return element.handleCreate(ref, build);
+  }
+}
+
+@ProviderFor(SelectedChat)
+final selectedChatProvider = SelectedChatProvider._();
+
+final class SelectedChatProvider
+    extends $NotifierProvider<SelectedChat, Selection?> {
+  SelectedChatProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'selectedChatProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$selectedChatHash();
+
+  @$internal
+  @override
+  SelectedChat create() => SelectedChat();
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(Selection? value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<Selection?>(value),
+    );
+  }
+}
+
+String _$selectedChatHash() => r'62ecc22b9b1bce046f507bb406f64fc5c704b12e';
+
+abstract class _$SelectedChat extends $Notifier<Selection?> {
+  Selection? build();
+  @$mustCallSuper
+  @override
+  WhenComplete runBuild() {
+    final ref = this.ref as $Ref<Selection?, Selection?>;
+    final element =
+        ref.element
+            as $ClassProviderElement<
+              AnyNotifier<Selection?, Selection?>,
+              Selection?,
+              Object?,
+              Object?
+            >;
+    return element.handleCreate(ref, build);
+  }
+}
+
+@ProviderFor(syncStatus)
+final syncStatusProvider = SyncStatusFamily._();
+
+final class SyncStatusProvider
+    extends $FunctionalProvider<AsyncValue<String>, String, Stream<String>>
+    with $FutureModifier<String>, $StreamProvider<String> {
+  SyncStatusProvider._({
+    required SyncStatusFamily super.from,
+    required LoomSession super.argument,
+  }) : super(
+         retry: noRetry,
+         name: r'syncStatusProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$syncStatusHash();
+
+  @override
+  String toString() {
+    return r'syncStatusProvider'
+        ''
+        '($argument)';
+  }
+
+  @$internal
+  @override
+  $StreamProviderElement<String> $createElement($ProviderPointer pointer) =>
+      $StreamProviderElement(pointer);
+
+  @override
+  Stream<String> create(Ref ref) {
+    final argument = this.argument as LoomSession;
+    return syncStatus(ref, argument);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is SyncStatusProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$syncStatusHash() => r'b21b18000564668db7058bd275c8133dceb1d80b';
+
+final class SyncStatusFamily extends $Family
+    with $FunctionalFamilyOverride<Stream<String>, LoomSession> {
+  SyncStatusFamily._()
+    : super(
+        retry: noRetry,
+        name: r'syncStatusProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  SyncStatusProvider call(LoomSession session) =>
+      SyncStatusProvider._(argument: session, from: this);
+
+  @override
+  String toString() => r'syncStatusProvider';
+}
+
+/// Who is typing in one room (never this account). Disposing it when the
+/// chat closes cancels the core's stream, which drops the SDK handler.
+
+@ProviderFor(typing)
+final typingProvider = TypingFamily._();
+
+/// Who is typing in one room (never this account). Disposing it when the
+/// chat closes cancels the core's stream, which drops the SDK handler.
+
+final class TypingProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<List<Typer>>,
+          List<Typer>,
+          Stream<List<Typer>>
+        >
+    with $FutureModifier<List<Typer>>, $StreamProvider<List<Typer>> {
+  /// Who is typing in one room (never this account). Disposing it when the
+  /// chat closes cancels the core's stream, which drops the SDK handler.
+  TypingProvider._({
+    required TypingFamily super.from,
+    required (LoomSession, String) super.argument,
+  }) : super(
+         retry: noRetry,
+         name: r'typingProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$typingHash();
+
+  @override
+  String toString() {
+    return r'typingProvider'
+        ''
+        '$argument';
+  }
+
+  @$internal
+  @override
+  $StreamProviderElement<List<Typer>> $createElement(
+    $ProviderPointer pointer,
+  ) => $StreamProviderElement(pointer);
+
+  @override
+  Stream<List<Typer>> create(Ref ref) {
+    final argument = this.argument as (LoomSession, String);
+    return typing(ref, argument.$1, argument.$2);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is TypingProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$typingHash() => r'45cc1b8b4ea3cfde1b2b898a01f494f0f458436c';
+
+/// Who is typing in one room (never this account). Disposing it when the
+/// chat closes cancels the core's stream, which drops the SDK handler.
+
+final class TypingFamily extends $Family
+    with $FunctionalFamilyOverride<Stream<List<Typer>>, (LoomSession, String)> {
+  TypingFamily._()
+    : super(
+        retry: noRetry,
+        name: r'typingProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  /// Who is typing in one room (never this account). Disposing it when the
+  /// chat closes cancels the core's stream, which drops the SDK handler.
+
+  TypingProvider call(LoomSession session, String roomId) =>
+      TypingProvider._(argument: (session, roomId), from: this);
+
+  @override
+  String toString() => r'typingProvider';
+}
+
+/// The room list, cached on the device so the inbox paints before sync.
+
+@ProviderFor(RoomList)
+final roomListProvider = RoomListFamily._();
+
+/// The room list, cached on the device so the inbox paints before sync.
+final class RoomListProvider
+    extends $StreamNotifierProvider<RoomList, IList<RoomSummary>> {
+  /// The room list, cached on the device so the inbox paints before sync.
+  RoomListProvider._({
+    required RoomListFamily super.from,
+    required LoomSession super.argument,
+  }) : super(
+         retry: noRetry,
+         name: r'roomListProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$roomListHash();
+
+  @override
+  String toString() {
+    return r'roomListProvider'
+        ''
+        '($argument)';
+  }
+
+  @$internal
+  @override
+  RoomList create() => RoomList();
+
+  @override
+  bool operator ==(Object other) {
+    return other is RoomListProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$roomListHash() => r'20c26282605d88c143d8f0bcfe1f31a17475a953';
+
+/// The room list, cached on the device so the inbox paints before sync.
+
+final class RoomListFamily extends $Family
+    with
+        $ClassFamilyOverride<
+          RoomList,
+          AsyncValue<IList<RoomSummary>>,
+          IList<RoomSummary>,
+          Stream<IList<RoomSummary>>,
+          LoomSession
+        > {
+  RoomListFamily._()
+    : super(
+        retry: noRetry,
+        name: r'roomListProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  /// The room list, cached on the device so the inbox paints before sync.
+
+  RoomListProvider call(LoomSession session) =>
+      RoomListProvider._(argument: session, from: this);
+
+  @override
+  String toString() => r'roomListProvider';
+}
+
+/// The room list, cached on the device so the inbox paints before sync.
+
+abstract class _$RoomList extends $StreamNotifier<IList<RoomSummary>> {
+  late final _$args = ref.$arg as LoomSession;
+  LoomSession get session => _$args;
+
+  Stream<IList<RoomSummary>> build(LoomSession session);
+  @$mustCallSuper
+  @override
+  WhenComplete runBuild() {
+    final ref =
+        this.ref as $Ref<AsyncValue<IList<RoomSummary>>, IList<RoomSummary>>;
+    final element =
+        ref.element
+            as $ClassProviderElement<
+              AnyNotifier<AsyncValue<IList<RoomSummary>>, IList<RoomSummary>>,
+              AsyncValue<IList<RoomSummary>>,
+              Object?,
+              Object?
+            >;
+    return element.handleCreate(ref, () => build(_$args));
+  }
+}
+
+@ProviderFor(inboxRows)
+final inboxRowsProvider = InboxRowsFamily._();
+
+final class InboxRowsProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<IList<ThreadRow>>,
+          AsyncValue<IList<ThreadRow>>,
+          AsyncValue<IList<ThreadRow>>
+        >
+    with $Provider<AsyncValue<IList<ThreadRow>>> {
+  InboxRowsProvider._({
+    required InboxRowsFamily super.from,
+    required (LoomSession, {bool all}) super.argument,
+  }) : super(
+         retry: null,
+         name: r'inboxRowsProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$inboxRowsHash();
+
+  @override
+  String toString() {
+    return r'inboxRowsProvider'
+        ''
+        '$argument';
+  }
+
+  @$internal
+  @override
+  $ProviderElement<AsyncValue<IList<ThreadRow>>> $createElement(
+    $ProviderPointer pointer,
+  ) => $ProviderElement(pointer);
+
+  @override
+  AsyncValue<IList<ThreadRow>> create(Ref ref) {
+    final argument = this.argument as (LoomSession, {bool all});
+    return inboxRows(ref, argument.$1, all: argument.all);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(AsyncValue<IList<ThreadRow>> value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<AsyncValue<IList<ThreadRow>>>(value),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is InboxRowsProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$inboxRowsHash() => r'e56df94569d06d86e13d330705dc4d3955670679';
+
+final class InboxRowsFamily extends $Family
+    with
+        $FunctionalFamilyOverride<
+          AsyncValue<IList<ThreadRow>>,
+          (LoomSession, {bool all})
+        > {
+  InboxRowsFamily._()
+    : super(
+        retry: null,
+        name: r'inboxRowsProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  InboxRowsProvider call(LoomSession session, {bool all = false}) =>
+      InboxRowsProvider._(argument: (session, all: all), from: this);
+
+  @override
+  String toString() => r'inboxRowsProvider';
+}
+
+@ProviderFor(contacts)
+final contactsProvider = ContactsFamily._();
+
+final class ContactsProvider
+    extends $FunctionalProvider<IList<Contact>, IList<Contact>, IList<Contact>>
+    with $Provider<IList<Contact>> {
+  ContactsProvider._({
+    required ContactsFamily super.from,
+    required LoomSession super.argument,
+  }) : super(
+         retry: null,
+         name: r'contactsProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$contactsHash();
+
+  @override
+  String toString() {
+    return r'contactsProvider'
+        ''
+        '($argument)';
+  }
+
+  @$internal
+  @override
+  $ProviderElement<IList<Contact>> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  IList<Contact> create(Ref ref) {
+    final argument = this.argument as LoomSession;
+    return contacts(ref, argument);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(IList<Contact> value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<IList<Contact>>(value),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is ContactsProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$contactsHash() => r'bc8eae8ccc95a7bfd079f57c236d5cffcd42fb22';
+
+final class ContactsFamily extends $Family
+    with $FunctionalFamilyOverride<IList<Contact>, LoomSession> {
+  ContactsFamily._()
+    : super(
+        retry: null,
+        name: r'contactsProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  ContactsProvider call(LoomSession session) =>
+      ContactsProvider._(argument: session, from: this);
+
+  @override
+  String toString() => r'contactsProvider';
+}
+
+/// One room's timeline; the newest 60 events are cached for offline opening.
+
+@ProviderFor(Timeline)
+final timelineProvider = TimelineFamily._();
+
+/// One room's timeline; the newest 60 events are cached for offline opening.
+final class TimelineProvider
+    extends $StreamNotifierProvider<Timeline, IList<Event>> {
+  /// One room's timeline; the newest 60 events are cached for offline opening.
+  TimelineProvider._({
+    required TimelineFamily super.from,
+    required (LoomSession, String) super.argument,
+  }) : super(
+         retry: noRetry,
+         name: r'timelineProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$timelineHash();
+
+  @override
+  String toString() {
+    return r'timelineProvider'
+        ''
+        '$argument';
+  }
+
+  @$internal
+  @override
+  Timeline create() => Timeline();
+
+  @override
+  bool operator ==(Object other) {
+    return other is TimelineProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$timelineHash() => r'26dbbe726ab968ad6b9e68100cfb2f693d89f29d';
+
+/// One room's timeline; the newest 60 events are cached for offline opening.
+
+final class TimelineFamily extends $Family
+    with
+        $ClassFamilyOverride<
+          Timeline,
+          AsyncValue<IList<Event>>,
+          IList<Event>,
+          Stream<IList<Event>>,
+          (LoomSession, String)
+        > {
+  TimelineFamily._()
+    : super(
+        retry: noRetry,
+        name: r'timelineProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  /// One room's timeline; the newest 60 events are cached for offline opening.
+
+  TimelineProvider call(LoomSession session, String roomId) =>
+      TimelineProvider._(argument: (session, roomId), from: this);
+
+  @override
+  String toString() => r'timelineProvider';
+}
+
+/// One room's timeline; the newest 60 events are cached for offline opening.
+
+abstract class _$Timeline extends $StreamNotifier<IList<Event>> {
+  late final _$args = ref.$arg as (LoomSession, String);
+  LoomSession get session => _$args.$1;
+  String get roomId => _$args.$2;
+
+  Stream<IList<Event>> build(LoomSession session, String roomId);
+  @$mustCallSuper
+  @override
+  WhenComplete runBuild() {
+    final ref = this.ref as $Ref<AsyncValue<IList<Event>>, IList<Event>>;
+    final element =
+        ref.element
+            as $ClassProviderElement<
+              AnyNotifier<AsyncValue<IList<Event>>, IList<Event>>,
+              AsyncValue<IList<Event>>,
+              Object?,
+              Object?
+            >;
+    return element.handleCreate(ref, () => build(_$args.$1, _$args.$2));
+  }
+}
+
+@ProviderFor(mergedConversation)
+final mergedConversationProvider = MergedConversationFamily._();
+
+final class MergedConversationProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<IList<Event>>,
+          AsyncValue<IList<Event>>,
+          AsyncValue<IList<Event>>
+        >
+    with $Provider<AsyncValue<IList<Event>>> {
+  MergedConversationProvider._({
+    required MergedConversationFamily super.from,
+    required (LoomSession, String) super.argument,
+  }) : super(
+         retry: null,
+         name: r'mergedConversationProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$mergedConversationHash();
+
+  @override
+  String toString() {
+    return r'mergedConversationProvider'
+        ''
+        '$argument';
+  }
+
+  @$internal
+  @override
+  $ProviderElement<AsyncValue<IList<Event>>> $createElement(
+    $ProviderPointer pointer,
+  ) => $ProviderElement(pointer);
+
+  @override
+  AsyncValue<IList<Event>> create(Ref ref) {
+    final argument = this.argument as (LoomSession, String);
+    return mergedConversation(ref, argument.$1, argument.$2);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(AsyncValue<IList<Event>> value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<AsyncValue<IList<Event>>>(value),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is MergedConversationProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$mergedConversationHash() =>
+    r'fc0c883622cf3ce3e2919eb8f9672ddcfc026fcd';
+
+final class MergedConversationFamily extends $Family
+    with
+        $FunctionalFamilyOverride<
+          AsyncValue<IList<Event>>,
+          (LoomSession, String)
+        > {
+  MergedConversationFamily._()
+    : super(
+        retry: null,
+        name: r'mergedConversationProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  MergedConversationProvider call(LoomSession session, String personId) =>
+      MergedConversationProvider._(argument: (session, personId), from: this);
+
+  @override
+  String toString() => r'mergedConversationProvider';
+}
+
+/// The current time, refreshed on [tick]'s next boundary. Auto-dispose and
+/// Riverpod pausing hidden consumers stop the timer for labels off screen.
+
+@ProviderFor(now)
+final nowProvider = NowFamily._();
+
+/// The current time, refreshed on [tick]'s next boundary. Auto-dispose and
+/// Riverpod pausing hidden consumers stop the timer for labels off screen.
+
+final class NowProvider
+    extends $FunctionalProvider<DateTime, DateTime, DateTime>
+    with $Provider<DateTime> {
+  /// The current time, refreshed on [tick]'s next boundary. Auto-dispose and
+  /// Riverpod pausing hidden consumers stop the timer for labels off screen.
+  NowProvider._({required NowFamily super.from, required Tick super.argument})
+    : super(
+        retry: null,
+        name: r'nowProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$nowHash();
+
+  @override
+  String toString() {
+    return r'nowProvider'
+        ''
+        '($argument)';
+  }
+
+  @$internal
+  @override
+  $ProviderElement<DateTime> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  DateTime create(Ref ref) {
+    final argument = this.argument as Tick;
+    return now(ref, argument);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(DateTime value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<DateTime>(value),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is NowProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$nowHash() => r'03ae3e3f787c91aae816b7bd54bf665d0a48806b';
+
+/// The current time, refreshed on [tick]'s next boundary. Auto-dispose and
+/// Riverpod pausing hidden consumers stop the timer for labels off screen.
+
+final class NowFamily extends $Family
+    with $FunctionalFamilyOverride<DateTime, Tick> {
+  NowFamily._()
+    : super(
+        retry: null,
+        name: r'nowProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  /// The current time, refreshed on [tick]'s next boundary. Auto-dispose and
+  /// Riverpod pausing hidden consumers stop the timer for labels off screen.
+
+  NowProvider call(Tick tick) => NowProvider._(argument: tick, from: this);
+
+  @override
+  String toString() => r'nowProvider';
+}

@@ -122,7 +122,7 @@ class _LoginPageState extends State<LoginPage> {
                         setState(() => request = r);
                       } else {
                         final s = await beeperLogin(
-                            dataDir: dataDir, request: request!, code: code.text.trim());
+                            dataDir: dataDir, request: request!, code: code.text.trim(), deviceName: 'Loom spike');
                         if (!context.mounted) return;
                         Navigator.of(context).pushReplacement(
                             MaterialPageRoute(builder: (_) => RoomsPage(session: s)));

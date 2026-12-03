@@ -1,0 +1,2644 @@
+// TextBubble, MessageHolder, TimestampSeparator, DeliveredIndicator, Reaction and
+// ConversationTextField adapted from OpenBubbles / BlueBubbles (Apache-2.0).
+// Loom supplies projected Matrix events and composer routes; see third_party/openbubbles/NOTICE.
+import "dart:async";
+import "dart:io";
+import "dart:math" as math;
+
+import "package:file_selector/file_selector.dart" show openFile;
+import "package:flutter/services.dart";
+import "package:flutter_hooks/flutter_hooks.dart";
+import "package:geolocator/geolocator.dart" show Geolocator;
+import "package:go_router/go_router.dart";
+import "package:hooks_riverpod/experimental/mutation.dart";
+import "package:hooks_riverpod/hooks_riverpod.dart";
+import "package:image_picker/image_picker.dart";
+import "package:path_provider/path_provider.dart";
+import "package:record/record.dart";
+
+import "ago.dart";
+import "attach_panel.dart";
+import "confirm.dart";
+import "emoji_panel.dart";
+import "lightbox.dart";
+import "location.dart";
+import "message_menu.dart";
+import "message_parts.dart";
+import "photo.dart";
+import "providers.dart";
+import "saved_identity.dart"
+    if (dart.library.js_interop) "saved_identity_web.dart";
+import "select_text.dart";
+import "shared_media.dart";
+import "style.dart";
+import "tapback.dart";
+import "video_source.dart";
+
+// Bubbles use M3 roles, per the mocks: yours primaryContainer, theirs
+// surfaceContainerHigh.
+Color _sent(BuildContext c) => Theme.of(c).colorScheme.primaryContainer;
+Color _received(BuildContext c) => Theme.of(c).colorScheme.surfaceContainerHigh;
+
+const _reactions = {
+  "love": "❤️",
+  "like": "👍",
+  "dislike": "👎",
+  "laugh": "😂",
+  "emphasize": "‼️",
+  "question": "❓",
+};
+
+class Conversation extends ConsumerStatefulWidget {
+  const new({
+    required this.session,
+    required this.person,
+    required this.tick,
+    super.key,
+    this.initialRoom,
+  });
+  final LoomSession session;
+  final Contact person;
+  final String? initialRoom;
+  final VoidCallback tick;
+  @override
+  ConsumerState<Conversation> createState() => _ConversationState();
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(DiagnosticsProperty<LoomSession>("session", session))
+      ..add(DiagnosticsProperty<Contact>("person", person))
+      ..add(StringProperty("initialRoom", initialRoom))
+      ..add(ObjectFlagProperty<VoidCallback>.has("tick", tick));
+  }
+}
+
+class _ConversationState extends ConsumerState<Conversation> {
+  late Endpoint route = widget.person.routes.firstWhere(
+    (r) => r.roomId == widget.initialRoom,
+    orElse: () => widget.person.routes.first,
+  );
+  EventAnnotations? get annotations => widget.session is EventAnnotations
+      ? widget.session as EventAnnotations
+      : null;
+  final draft = TextEditingController();
+  final scroll = ScrollController();
+  late final _drafts = RoomDrafts(
+    ref.read(deviceSettingsProvider),
+    widget.session.userId(),
+  );
+  Timer? _draftTimer;
+  late final void Function() _stopPageListener;
+  void saveDraft() {
+    _draftTimer?.cancel();
+    if (editing == null) _drafts.write(route.roomId, draft.text, replyTo);
+  }
+
+  void queueDraft() {
+    _draftTimer?.cancel();
+    _draftTimer = Timer(const Duration(milliseconds: 300), saveDraft);
+  }
+
+  void restoreDraft() {
+    final saved = _drafts.read(route.roomId);
+    draft.text = saved.text;
+    _reply = saved.reply;
+  }
+
+  /// Unread count across this person's rooms when the chat opened; the
+  /// jump-up pill shows until it is used or the first unread is reached.
+  int unreadAtOpen = 0;
+  final GlobalKey firstUnread = GlobalKey();
+  bool scrolledUp = false;
+  bool freshBelow = false;
+
+  /// Newest event seen; only a newer one (not older history) lights the dot.
+  String? seen;
+
+  @override
+  void initState() {
+    super.initState();
+    restoreDraft();
+    draft.addListener(queueDraft);
+    _stopPageListener = onPageExit(saveDraft);
+    final rooms = ref.read(roomListProvider(widget.session)).value;
+    final ids = {for (final r in widget.person.routes) r.roomId};
+    for (final r in rooms ?? const <RoomSummary>[]) {
+      if (!ids.contains(r.id) || r.unread == BigInt.zero) continue;
+      unreadAtOpen += r.unread.toInt();
+    }
+    if (!(ref
+            .read(timelineProvider(widget.session, route.roomId))
+            .value
+            ?.isNotEmpty ??
+        false)) {
+      unawaited(older());
+    }
+    scroll.addListener(() {
+      if (scroll.hasClients &&
+          scroll.position.extentAfter < 600 &&
+          !paging &&
+          !atStart) {
+        unawaited(older());
+      }
+      final up = scroll.hasClients && scroll.offset > 240;
+      if (up != scrolledUp) {
+        setState(() {
+          scrolledUp = up;
+          if (!up) freshBelow = false;
+        });
+      }
+    });
+  }
+
+  /// v3 sync hands the timeline only what arrived live, so history comes
+  /// from back-pagination: on open, then whenever the top is near.
+  bool paging = false;
+  bool atStart = false;
+
+  Future<void> older() async {
+    setState(() => paging = true);
+    try {
+      final done = await Future.wait([
+        for (final r in widget.person.routes)
+          widget.session.paginateBack(roomId: r.roomId, count: 30),
+      ]);
+      atStart = done.every((d) => d);
+    } on Object {
+      // Offline or the room is gone; the header already says so.
+    } finally {
+      if (mounted) setState(() => paging = false);
+    }
+  }
+
+  void jumpDown() {
+    setState(() => freshBelow = false);
+    if (MediaQuery.disableAnimationsOf(context)) return scroll.jumpTo(0);
+    scroll.animateTo(
+      0,
+      duration: const Duration(milliseconds: 250),
+      curve: Curves.easeOut,
+    );
+  }
+
+  /// The list is lazy and reversed, so page up until the first unread is
+  /// built, then bring it into view.
+  Future<void> jumpToUnread(int length) async {
+    for (var i = 0; i < 200 && firstUnread.currentContext == null; i++) {
+      if (!scroll.hasClients) return;
+      final p = scroll.position;
+      if (p.pixels >= p.maxScrollExtent) break;
+      scroll.jumpTo(
+        math.min(p.pixels + p.viewportDimension, p.maxScrollExtent),
+      );
+      await WidgetsBinding.instance.endOfFrame;
+    }
+    final target = firstUnread.currentContext;
+    if (target != null && target.mounted && mounted) {
+      await Scrollable.ensureVisible(
+        target,
+        alignment: .9,
+        duration: motion(target),
+      );
+    }
+    if (mounted) setState(() => unreadAtOpen = 0);
+  }
+
+  (String, String)? expanded;
+  String? error;
+  final recorder = AudioRecorder();
+  bool recording = false;
+  bool capturing = false;
+
+  /// Picked photos waiting in the composer for a caption, in pick order.
+  final picks = <XFile>[];
+
+  /// Web and desktop: photos browsed in this chat, newest first.
+  final library = <XFile>[];
+
+  /// The attach panel (stock2b, 5) in the keyboard's place.
+  bool attaching = false;
+  XFile? document;
+  File? voice;
+  bool uploading = false;
+
+  /// The message the composer replies to (reply bar A1).
+  Event? _reply;
+  Event? get replyTo => _reply;
+  set replyTo(Event? target) {
+    _reply = target;
+    queueDraft();
+  }
+
+  /// Newest event per room this device sent a read receipt for.
+  final _readUpTo = <String, String>{};
+
+  /// Hidden here at once; the core drops them from later snapshots.
+  final _hidden = <(String, String)>{};
+  void insert(String value) {
+    final selection = draft.selection;
+    final start = selection.isValid ? selection.start : draft.text.length;
+    draft.value = TextEditingValue(
+      text: draft.text.replaceRange(
+        start,
+        selection.isValid ? selection.end : start,
+        value,
+      ),
+      selection: TextSelection.collapsed(offset: start + value.length),
+    );
+  }
+
+  /// Emoji panel in the keyboard's place (stock1, 3). When [reactTo] is set,
+  /// the panel picks a reaction for that message instead of typing.
+  bool panel = false;
+  Event? reactTo;
+  final field = FocusNode();
+
+  void emoji() {
+    widget.tick();
+    if (panel) {
+      setState(() => panel = false);
+      field.requestFocus();
+    } else {
+      field.unfocus();
+      setState(() {
+        panel = true;
+        attaching = false;
+        reactTo = null;
+      });
+    }
+  }
+
+  Future<void> pickEmoji(String e) async {
+    final target = reactTo;
+    if (target == null) return insert(e);
+    setState(() {
+      panel = false;
+      reactTo = null;
+    });
+    try {
+      await widget.session.react(
+        roomId: target.roomId,
+        itemId: target.id,
+        key: e,
+      );
+    } on Object {
+      if (mounted) setState(() => error = "Reaction not confirmed.");
+    }
+  }
+
+  /// The add button opens the attach panel; with the panel open it is the
+  /// keyboard button that closes it (stock2b, 5).
+  void attach() {
+    widget.tick();
+    if (attaching) {
+      setState(() => attaching = false);
+      field.requestFocus();
+    } else {
+      field.unfocus();
+      setState(() {
+        attaching = true;
+        panel = false;
+        error = null;
+      });
+    }
+  }
+
+  void togglePick(XFile x) => setState(() {
+    final i = picks.indexWhere((p) => p.path == x.path);
+    if (i >= 0) {
+      picks.removeAt(i);
+    } else {
+      picks.add(x);
+    }
+  });
+
+  /// Adds newly chosen photos to the grid and picks them.
+  void addPhotos(List<XFile> files) => setState(() {
+    library.insertAll(0, files);
+    picks.addAll(files);
+  });
+
+  Future<void> browse() async {
+    try {
+      final files = await ImagePicker().pickMultiImage();
+      if (mounted && files.isNotEmpty) addPhotos(files);
+    } on Object {
+      if (mounted) setState(() => error = "Could not open these photos.");
+    }
+  }
+
+  Future<void> attachAction(String action) async {
+    switch (action) {
+      case "Camera":
+        try {
+          final f = await ImagePicker().pickImage(source: ImageSource.camera);
+          if (mounted && f != null) addPhotos([f]);
+        } on Object {
+          if (mounted) setState(() => error = "Could not open the camera.");
+        }
+      case "File":
+        try {
+          final picked = await openFile();
+          if (mounted && picked != null) {
+            setState(() {
+              document = picked;
+              attaching = false;
+            });
+          }
+        } on Object {
+          if (mounted) setState(() => error = "Could not open this file.");
+        }
+      case "Location":
+        await shareLocation();
+      case "Contact":
+        final people = ref
+            .read(contactsProvider(widget.session))
+            .where((p) => p.kind == Kind.chats);
+        final handle = await showModalBottomSheet<String>(
+          context: context,
+          showDragHandle: true,
+          builder: (c) => SafeArea(
+            child: ListView(
+              children: [
+                const Section("Share a contact"),
+                for (final p in people)
+                  ListTile(
+                    title: Text(p.name),
+                    subtitle: Text(p.routes.first.handle),
+                    leading: Avatar(p, size: 40),
+                    onTap: () =>
+                        Navigator.pop(c, "${p.name}: ${p.routes.first.handle}"),
+                  ),
+              ],
+            ),
+          ),
+        );
+        if (mounted && handle != null) insert(handle);
+    }
+  }
+
+  /// Location from the attach panel: the browser or Android asks for
+  /// permission on this tap, then Loom shows exactly what it will send.
+  Future<void> shareLocation() async {
+    if (capturing) return;
+    setState(() {
+      capturing = true;
+      error = null;
+    });
+    try {
+      final point = await currentLocation();
+      if (!mounted) return;
+      final net = route.network;
+      final ok = await confirm(
+        context,
+        title: "Send your location?",
+        action: "Send",
+        icon: Symbols.location_on_rounded,
+        subject: Text(
+          [
+            coords(point),
+            if (point.accuracy case final a?) "±${a.round()} m",
+          ].join(" · "),
+          style: type(
+            15,
+            FontWeight.w400,
+            Theme.of(context).colorScheme.onSurface,
+          ),
+        ),
+        network: net,
+        destructive: false,
+        note: "Sent once to ${widget.person.name} via ${net.label}",
+      );
+      if (!ok || !mounted) return;
+      await widget.session.sendLocation(
+        roomId: route.roomId,
+        body: "Location: ${coords(point)}",
+        geoUri: geoUri(point),
+      );
+      if (mounted) setState(() => attaching = false);
+    } on LocationUnavailable catch (e) {
+      if (mounted) setState(() => error = e.reason);
+    } on Object {
+      if (mounted) setState(() => error = "Could not get your location.");
+    } finally {
+      if (mounted) setState(() => capturing = false);
+    }
+  }
+
+  Future<void> media(ImageSource? source) async {
+    if (capturing) return;
+    setState(() {
+      capturing = true;
+      error = null;
+    });
+    try {
+      if (source != null) {
+        final f = await ImagePicker().pickImage(source: source);
+        if (mounted && f != null) addPhotos([f]);
+      } else if (recording) {
+        await recorder.stop();
+        if (mounted) setState(() => recording = false);
+      } else if (await recorder.hasPermission()) {
+        final dir = await getTemporaryDirectory();
+        if (!mounted) return;
+        voice = File(
+          "${dir.path}/loom-voice-${DateTime.now().microsecondsSinceEpoch}.m4a",
+        );
+        await recorder.start(const RecordConfig(), path: voice!.path);
+        if (mounted) setState(() => recording = true);
+      } else if (mounted) {
+        setState(() => error = "Microphone permission is needed to record.");
+      }
+    } on Object {
+      if (mounted) setState(() => error = "Could not capture this attachment.");
+    } finally {
+      if (mounted) setState(() => capturing = false);
+    }
+  }
+
+  Future<void> clearVoice() async {
+    final f = voice;
+    voice = null;
+    if (f != null && f.existsSync()) await f.delete();
+  }
+
+  @override
+  void dispose() {
+    saveDraft();
+    _stopPageListener();
+    unawaited(recorder.dispose().whenComplete(clearVoice));
+    draft.dispose();
+    field.dispose();
+    scroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> send() async {
+    final text = draft.text.trim();
+    if (text.isEmpty) return;
+    widget.tick();
+    setState(() => error = null);
+    final target = route;
+    final quoted = replyTo;
+    bool sameDraft() {
+      if (mounted && route == target) {
+        return draft.text.trim() == text && replyTo == quoted;
+      }
+      final saved = _drafts.read(target.roomId);
+      if (saved.text.trim() == text && saved.reply?.id == quoted?.id) {
+        _drafts.write(target.roomId, "", null);
+      }
+      return false;
+    }
+
+    if (editing case final e?) {
+      if (text == e.body) return cancelEdit();
+      if (await submitEdit(ref, widget.session, e, text)) {
+        if (mounted) cancelEdit();
+      } else if (mounted) {
+        setState(() => error = "Edit not confirmed.");
+      }
+      return;
+    }
+    if (quoted != null) {
+      try {
+        await widget.session.reply(
+          roomId: quoted.roomId,
+          itemId: quoted.id,
+          body: text,
+        );
+        if (!sameDraft()) return;
+        setState(() => replyTo = null);
+        draft.clear();
+        saveDraft();
+      } on Object {
+        if (mounted) setState(() => error = "Reply not sent.");
+      }
+      return;
+    }
+    if (await submitText(ref, widget.session, target.roomId, text)) {
+      if (!sameDraft() || !mounted) return;
+      draft.clear();
+      saveDraft();
+      if (scroll.hasClients) {
+        if (MediaQuery.disableAnimationsOf(context)) {
+          scroll.jumpTo(0);
+        } else {
+          scroll.animateTo(
+            0,
+            duration: const Duration(milliseconds: 150),
+            curve: Curves.easeOut,
+          );
+        }
+      }
+    }
+  }
+
+  Network networkOf(String roomId) => widget.person.routes
+      .firstWhere((r) => r.roomId == roomId, orElse: () => route)
+      .network;
+
+  /// D4 chip order: the network with the newest message first. Typing never
+  /// reorders; only a message does.
+  List<Endpoint> order(List<Event> events) {
+    final last = <String, DateTime>{
+      for (final e in events) e.roomId: e.time,
+    };
+    final epoch = DateTime.fromMillisecondsSinceEpoch(0);
+    return [...widget.person.routes]..sort(
+      (a, b) => (last[b.roomId] ?? epoch).compareTo(last[a.roomId] ?? epoch),
+    );
+  }
+
+  void pickRoute(Endpoint r) {
+    if (r == route) return;
+    widget.tick();
+    if (GoRouter.maybeOf(context) case final router?) {
+      router.go(Uri(pathSegments: ["", "room", r.roomId]).toString());
+      return;
+    }
+    setState(() => route = r);
+  }
+
+  void startReply(Event e) {
+    if (editing != null) cancelEdit();
+    if (route.roomId != e.roomId && GoRouter.maybeOf(context) != null) {
+      _drafts.write(e.roomId, _drafts.read(e.roomId).text, e);
+      pickRoute(widget.person.routes.firstWhere((r) => r.roomId == e.roomId));
+      return;
+    }
+    setState(() {
+      replyTo = e;
+      if (route.roomId != e.roomId) {
+        route = widget.person.routes.firstWhere((r) => r.roomId == e.roomId);
+      }
+    });
+    field.requestFocus();
+  }
+
+  void startReact(Event e) {
+    field.unfocus();
+    setState(() {
+      panel = true;
+      attaching = false;
+      reactTo = e;
+    });
+  }
+
+  /// Long-press on a bubble: the locked menu (longpress3). Delete asks first
+  /// with the locked confirm dialog (confirm2, L1).
+  Future<void> react(Event e, BuildContext bubble) async {
+    widget.tick();
+    final box = bubble.findRenderObject()! as RenderBox;
+    final own = e.delivery != Delivery.received;
+    final picked = await showMessageMenu(
+      context,
+      event: e,
+      own: own,
+      from: box.localToGlobal(Offset.zero) & box.size,
+    );
+    if (!mounted) return;
+    switch (picked) {
+      case null || MessageAction.copy:
+        return;
+      case MessageAction.reply:
+        startReply(e);
+      case MessageAction.hide:
+        setState(() => _hidden.add((e.roomId, e.id)));
+        try {
+          await widget.session.hideForMe(roomId: e.roomId, itemId: e.id);
+        } on Object {
+          if (mounted) {
+            setState(() {
+              _hidden.remove((e.roomId, e.id));
+              error = "Could not delete this message for you.";
+            });
+          }
+        }
+      case MessageAction.selectLong:
+        await go<void>(
+          context,
+          SelectTextPage(
+            body: e.body,
+            sender: own ? "You" : widget.person.name,
+            time: e.time,
+          ),
+        );
+      case MessageAction.moreReactions:
+        field.unfocus();
+        setState(() {
+          panel = true;
+          attaching = false;
+          reactTo = e;
+        });
+      case MessageAction.edit:
+        edit(e);
+      case MessageAction.delete:
+        final net = networkOf(e.roomId);
+        final ok = await confirm(
+          context,
+          title: "Delete this message?",
+          action: "Delete",
+          icon: Symbols.delete_rounded,
+          subject: Align(
+            alignment: own ? Alignment.centerRight : Alignment.centerLeft,
+            child: PlainBubble(e.body, own: own),
+          ),
+          network: net,
+          note: net == Network.matrix
+              ? "Removed for everyone in this chat"
+              : "Also removed on ${net.label} for everyone",
+        );
+        if (!ok || !mounted) return;
+        try {
+          await widget.session.redact(roomId: e.roomId, itemId: e.id);
+        } on Object {
+          if (mounted) setState(() => error = "Delete not confirmed.");
+        }
+      case ReactWith(:final key):
+        try {
+          await widget.session.react(roomId: e.roomId, itemId: e.id, key: key);
+        } on Object {
+          if (mounted) setState(() => error = "Reaction not confirmed.");
+        }
+    }
+  }
+
+  /// Lightbox A over the chat's photos, oldest first (stock2, 8).
+  Future<void> openLightbox(Event at) {
+    final p = widget.person;
+    final photos = [
+      for (final Event e
+          in ref
+                  .read(mergedConversationProvider(widget.session, p.id))
+                  .value
+                  ?.unlock ??
+              const <Event>[])
+        if (_viewable(e.media) && !_hidden.contains((e.roomId, e.id))) e,
+    ];
+    // Groups name and show the actual sender, as their bubbles do.
+    final rooms = ref.read(roomListProvider(widget.session)).value?.unlock;
+    final group = p.routes.any(
+      (r) => rooms?.any((x) => x.id == r.roomId && !x.isDirect) ?? false,
+    );
+    return Lightbox.open(
+      context,
+      session: widget.session,
+      items: photos.isEmpty ? [at] : photos,
+      at: at,
+      sender: (e) => e.delivery != Delivery.received
+          ? "You"
+          : group
+          ? _senderLabel(e)
+          : p.name,
+      // Your own photos show your account photo.
+      avatar: (e) => e.delivery == Delivery.received
+          ? group
+                ? SizedBox.square(
+                    dimension: 32,
+                    child: FittedBox(
+                      child: _SenderFace(
+                        session: widget.session,
+                        name: _senderLabel(e),
+                        avatar: e.senderAvatar,
+                      ),
+                    ),
+                  )
+                : Avatar(p, size: 32, badges: false)
+          : AccountPhoto(session: widget.session, size: 32),
+      network: (e) => networkOf(e.roomId),
+      onReply: (e) {
+        if (!mounted) return;
+        startReply(e);
+      },
+      onReact: (e) {
+        if (!mounted) return;
+        field.unfocus();
+        setState(() {
+          panel = true;
+          attaching = false;
+          reactTo = e;
+        });
+      },
+    );
+  }
+
+  /// Edit happens in the composer: the bar above the field says what is
+  /// being edited, the draft holds its text, and send saves it.
+  Event? editing;
+
+  void edit(Event e) {
+    setState(() {
+      editing = e;
+      replyTo = null;
+      panel = false;
+      attaching = false;
+      picks.clear();
+      draft.value = TextEditingValue(
+        text: e.body,
+        selection: TextSelection.collapsed(offset: e.body.length),
+      );
+    });
+    field.requestFocus();
+  }
+
+  void cancelEdit() => setState(() {
+    editing = null;
+    draft.clear();
+  });
+
+  @override
+  Widget build(BuildContext c) {
+    final p = widget.person;
+    final s = ref.watch(mergedConversationProvider(widget.session, p.id));
+    final list = [
+      for (final Event e in s.value?.unlock ?? const <Event>[])
+        if (!_hidden.contains((e.roomId, e.id))) e,
+    ];
+    final newest = list.lastOrNull?.id;
+    if (newest != seen) {
+      if (seen != null && scrolledUp) freshBelow = true;
+      seen = newest;
+    }
+    final command = ref.watch(sendMessage((widget.session, route.roomId)));
+    final sending = command is MutationPending || uploading;
+    final rooms = {
+      for (final r
+          in ref.watch(roomListProvider(widget.session)).value?.unlock ??
+              const <RoomSummary>[])
+        r.id: r,
+    };
+    // Faces only make sense with more than one other reader possible.
+    final group = p.routes.any((r) => rooms[r.roomId]?.isDirect == false);
+    _markRead(list);
+    // Each reader's receipt sits on the newest event they read; show it under
+    // the last of your messages at or before that event, per room.
+    final facesAt = <(String, String), List<ReadReceipt>>{};
+    final lastOwnIn = <String, Event>{};
+    for (final e in list) {
+      if (e.delivery != Delivery.received && e.delivery != Delivery.system) {
+        lastOwnIn[e.roomId] = e;
+      }
+      final own = lastOwnIn[e.roomId];
+      if (own != null && e.readers.isNotEmpty) {
+        (facesAt[(own.roomId, own.id)] ??= []).addAll(e.readers);
+      }
+    }
+    final lastRead = list
+        .where((e) => facesAt.containsKey((e.roomId, e.id)))
+        .lastOrNull;
+    // Header per the mocks: 64 dp, 40 dp avatar with its badge, name, and a
+    // status line ("Active on X · 2m", from their latest message here).
+    final heard = list.where((e) => e.delivery == Delivery.received).lastOrNull;
+    final heardOn = heard == null
+        ? null
+        : p.routes.where((r) => r.roomId == heard.roomId).firstOrNull?.network;
+    // Typing (stock2, 7): "Ava is typing…" in the header, plus a dots
+    // bubble where their message will land. Every network of the person
+    // counts, since their messages land in this one merged timeline.
+    final typers = {
+      for (final r in p.routes)
+        ...?ref.watch(typingProvider(widget.session, r.roomId)).value,
+    }.toList();
+    // Connection trouble lives in the header, in the error colour (stock1, 2).
+    final sync = ref.watch(syncStatusProvider(widget.session));
+    final offline =
+        sync.hasError ||
+        sync.value == "terminated" ||
+        (sync.value?.startsWith("error") ?? false);
+    return Scaffold(
+      appBar: AppBar(
+        toolbarHeight: 64,
+        actions: [
+          PopupMenuButton<String>(
+            tooltip: "More",
+            icon: Icon(Symbols.more_vert_rounded, color: muted(c), size: 22),
+            onSelected: (_) => go<void>(c, SharedMediaPage(p, widget.session)),
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: "media", child: Text("Shared media")),
+            ],
+          ),
+          const SizedBox(width: 4),
+        ],
+        titleSpacing: 0,
+        title: Row(
+          children: [
+            Hero(
+              tag: p.id,
+              child: Avatar(p, size: 40, active: route.roomId),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    p.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: type(16, FontWeight.w500),
+                  ),
+                  if (offline)
+                    Row(
+                      spacing: 4,
+                      children: [
+                        Icon(
+                          Symbols.cloud_off_rounded,
+                          size: 14,
+                          color: Theme.of(c).colorScheme.error,
+                        ),
+                        Text(
+                          "Offline · reconnecting",
+                          style: type(
+                            12,
+                            FontWeight.w400,
+                            Theme.of(c).colorScheme.error,
+                          ),
+                        ),
+                      ],
+                    )
+                  else if (typers.isNotEmpty)
+                    Text(
+                      _typingLine([for (final t in typers) t.name]),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: type(12, FontWeight.w400, muted(c)),
+                    )
+                  else if (heard != null && heardOn != null)
+                    Ago(
+                      heard.time,
+                      prefix: "Active on ${heardOn.label} · ",
+                      style: type(12, FontWeight.w400, muted(c)),
+                    )
+                  else
+                    Text(
+                      route.network.label,
+                      style: type(12, FontWeight.w400, muted(c)),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+      body: SafeArea(
+        top: false,
+        child: Column(
+          children: [
+            if (p.routes.length > 1)
+              _NetworkChips(
+                routes: order(list),
+                current: route,
+                onPick: pickRoute,
+              )
+            else
+              const SizedBox(height: 4),
+            Expanded(
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: Builder(
+                      builder: (c) {
+                        if (!s.hasValue || s.hasError) {
+                          // Errors are red, in the error colour (stock3, 11).
+                          return s.hasError
+                              ? const EmptyState(
+                                  Symbols.error_rounded,
+                                  "Can't load this chat",
+                                  "Loom will retry when the connection is back.",
+                                )
+                              : const KnotLoader();
+                        }
+                        // The newest message clears J2's band above the
+                        // composer (jumpdown2, P2). While scrolled up the
+                        // band fades out, so J2 floats in clear space.
+                        return ShaderMask(
+                          blendMode: BlendMode.dstIn,
+                          shaderCallback: (r) => LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: const [
+                              Colors.black,
+                              Colors.black,
+                              Colors.transparent,
+                            ],
+                            // Fade from band+8 above the bottom to clear
+                            // at band-16; no fade at the newest message.
+                            stops: scrolledUp
+                                ? [
+                                    0,
+                                    1 - (_band + 8) / r.height,
+                                    1 - (_band - 16) / r.height,
+                                  ]
+                                : const [0, 1, 1],
+                          ).createShader(r),
+                          child: ListView.builder(
+                            controller: scroll,
+                            reverse: true,
+                            physics: const BouncingScrollPhysics(),
+                            padding: const EdgeInsets.fromLTRB(
+                              16,
+                              8,
+                              16,
+                              _band,
+                            ),
+                            // The oldest slot (top) says where history
+                            // stands: loading more, or the very start.
+                            itemCount:
+                                list.length +
+                                (typers.isEmpty ? 0 : 1) +
+                                (paging || atStart ? 1 : 0),
+                            itemBuilder: (c, k) {
+                              if (k == list.length + (typers.isEmpty ? 0 : 1)) {
+                                return atStart && !paging
+                                    ? const _StartDivider()
+                                    : const Padding(
+                                        padding: EdgeInsets.all(12),
+                                        child: SizedBox.square(
+                                          dimension: 32,
+                                          child: FittedBox(
+                                            child: KnotLoader(),
+                                          ),
+                                        ),
+                                      );
+                              }
+                              if (typers.isNotEmpty && k == 0) {
+                                return _TypingBubble(
+                                  face: group
+                                      ? _SenderFace(
+                                          session: widget.session,
+                                          name: typers.first.name,
+                                          avatar: typers.first.avatar,
+                                        )
+                                      : null,
+                                );
+                              }
+                              final j = typers.isEmpty ? k : k - 1;
+                              final i = list.length - j - 1;
+                              final e = list[i];
+                              final prev = i > 0 ? list[i - 1] : null;
+                              if (e.delivery == Delivery.system) {
+                                return Center(
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(8),
+                                    child: Text(
+                                      e.body,
+                                      style: type(
+                                        13,
+                                        FontWeight.w400,
+                                        muted(c),
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              }
+                              final own = e.delivery != Delivery.received;
+                              final key = (e.roomId, e.id);
+                              // Groups show who wrote what (stock2 5-7,
+                              // msgstates2): the name above the first bubble
+                              // of a run, the face beside its last. DMs
+                              // show neither.
+                              final next = i + 1 < list.length
+                                  ? list[i + 1]
+                                  : null;
+                              final face = group && !own;
+                              final firstInRun = !_sameRun(prev, e);
+                              final lastInRun =
+                                  !_sameRun(e, next) &&
+                                  !(next == null &&
+                                      typers.any((t) => t.userId == e.sender));
+                              final taps = tapbacksOf(e);
+                              final read =
+                                  annotations?.readTime(e.roomId, e.id) ??
+                                  e.readAt;
+                              final tapped = expanded == key;
+                              final status = read != null
+                                  ? "Read"
+                                  : switch (e.delivery) {
+                                      Delivery.received => "Received",
+                                      Delivery.queued => "Sending…",
+                                      Delivery.failed => "Not sent",
+                                      Delivery.delivered => "Delivered",
+                                      Delivery.read => "Read",
+                                      _ => "Sent",
+                                    };
+                              return Padding(
+                                key:
+                                    unreadAtOpen > 0 &&
+                                        i == list.length - unreadAtOpen
+                                    ? firstUnread
+                                    : ValueKey(key),
+                                // Mock spacing: 4 dp between bubbles.
+                                padding: EdgeInsets.only(
+                                  top: prev == null ? 0 : 4,
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: own
+                                      ? CrossAxisAlignment.end
+                                      : CrossAxisAlignment.start,
+                                  children: [
+                                    if (p.routes.length > 1 &&
+                                        (prev == null ||
+                                            prev.roomId != e.roomId))
+                                      _Bookend(network: networkOf(e.roomId)),
+                                    // Quiet day dividers (stock2, 3), only where
+                                    // the calendar day changes.
+                                    if (prev == null ||
+                                        !DateUtils.isSameDay(prev.time, e.time))
+                                      _DayDivider(
+                                        dayLabel(e.time, DateTime.now()),
+                                      ),
+                                    if (face && firstInRun) _SenderName(e),
+                                    _withFace(
+                                      session: widget.session,
+                                      face: face,
+                                      shown: lastInRun,
+                                      e: e,
+                                      child: Builder(
+                                        builder: (bubble) => _HoverActions(
+                                          own: own,
+                                          onReact: () => startReact(e),
+                                          onReply: () => startReply(e),
+                                          onMore: () => react(e, bubble),
+                                          child: GestureDetector(
+                                            onTap:
+                                                e.delivery == Delivery.failed &&
+                                                    e.rejected == null
+                                                ? () => unawaited(retry(e))
+                                                : () => setState(
+                                                    () => expanded = tapped
+                                                        ? null
+                                                        : key,
+                                                  ),
+                                            onLongPress: () => react(e, bubble),
+                                            onSecondaryTap: () =>
+                                                react(e, bubble),
+                                            child: Stack(
+                                              clipBehavior: Clip.none,
+                                              children: [
+                                                // Room above the corner for
+                                                // the tapbacks (#5): the tail's
+                                                // small dot meets the bubble.
+                                                Padding(
+                                                  padding: taps.isEmpty
+                                                      ? EdgeInsets.zero
+                                                      : EdgeInsets.only(
+                                                          top: 29,
+                                                          left: own ? 10 : 0,
+                                                          right: own ? 0 : 10,
+                                                        ),
+                                                  child: ClipRRect(
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          20,
+                                                        ),
+                                                    child: Container(
+                                                      constraints:
+                                                          BoxConstraints(
+                                                            maxWidth: math.min(
+                                                              480,
+                                                              MediaQuery.sizeOf(
+                                                                    c,
+                                                                  ).width *
+                                                                  .78,
+                                                            ),
+                                                          ),
+                                                      padding:
+                                                          const EdgeInsets.symmetric(
+                                                            horizontal: 13,
+                                                            vertical: 9,
+                                                          ),
+                                                      decoration: BoxDecoration(
+                                                        color:
+                                                            e.delivery ==
+                                                                Delivery.failed
+                                                            ? null
+                                                            : own
+                                                            ? _sent(c)
+                                                            : _received(c),
+                                                        border:
+                                                            e.delivery ==
+                                                                Delivery.failed
+                                                            ? Border.all(
+                                                                color: Theme.of(
+                                                                  c,
+                                                                ).colorScheme.error,
+                                                                width: 1.5,
+                                                              )
+                                                            : null,
+                                                        borderRadius:
+                                                            BorderRadius.circular(
+                                                              20,
+                                                            ),
+                                                      ),
+                                                      child: _content(
+                                                        c,
+                                                        e,
+                                                        own,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                                if (taps.isNotEmpty)
+                                                  Positioned(
+                                                    top: 0,
+                                                    left: own ? 0 : null,
+                                                    right: own ? null : 0,
+                                                    child: Tapbacks(
+                                                      entries: taps,
+                                                      own: own,
+                                                      label: (k) =>
+                                                          _reactions[k] ?? k,
+                                                      onToggle: (k) =>
+                                                          unawaited(
+                                                            toggleTapback(
+                                                              e,
+                                                              k,
+                                                            ),
+                                                          ),
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    TapbackRetry(
+                                      entries: taps,
+                                      onRetry: (k) =>
+                                          unawaited(retryTapback(e, k)),
+                                    ),
+                                    if (own && !tapped)
+                                      DeliveryLine(
+                                        event: e,
+                                        readers: facesAt[key] ?? const [],
+                                        group: group,
+                                        showRead: e == lastRead,
+                                        names: (id) => _name(list, id),
+                                      ),
+                                    if (tapped)
+                                      Padding(
+                                        padding: const EdgeInsets.fromLTRB(
+                                          15,
+                                          3,
+                                          15,
+                                          0,
+                                        ),
+                                        child: _stamp(
+                                          status,
+                                          e.delivery == Delivery.read &&
+                                                  read == null
+                                              ? ""
+                                              : clock(read ?? e.time),
+                                          tapped
+                                              ? p.routes
+                                                    .firstWhere(
+                                                      (r) =>
+                                                          r.roomId == e.roomId,
+                                                    )
+                                                    .network
+                                                    .label
+                                              : null,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  // Jump up (jumpdown2, P2): a tonal pill under the header that
+                  // jumps to the first unread from when the chat was opened.
+                  if (unreadAtOpen > 0 && list.length >= unreadAtOpen)
+                    Positioned(
+                      top: 8,
+                      left: 0,
+                      right: 0,
+                      child: Center(
+                        child: _JumpPill(
+                          "$unreadAtOpen unread since ${clock(list[list.length - unreadAtOpen].time)}",
+                          onTap: () => unawaited(jumpToUnread(list.length)),
+                        ),
+                      ),
+                    ),
+                  // Jump down: a 40 dp circle centred over the send button,
+                  // only while scrolled up, with a dot when new messages came.
+                  if (scrolledUp)
+                    Positioned(
+                      right: 16,
+                      bottom: 12,
+                      child: _JumpDown(
+                        fresh: freshBelow || _forceDot,
+                        onTap: jumpDown,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if (error != null || command is MutationError)
+              // Composer errors take stock3's red failed treatment: the
+              // error icon and colour. A blocked location opens the app's
+              // settings on Android.
+              GestureDetector(
+                onTap:
+                    error == LocationUnavailable.blocked &&
+                        !kIsWeb &&
+                        defaultTargetPlatform == TargetPlatform.android
+                    ? () => unawaited(Geolocator.openAppSettings())
+                    : null,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    spacing: 6,
+                    children: [
+                      Icon(
+                        Symbols.error_rounded,
+                        size: 16,
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                      Flexible(
+                        child: Text(
+                          error ?? "Send not confirmed. Check the conversation before trying again.",
+                          style: type(
+                            13,
+                            FontWeight.w500,
+                            Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            if (voice != null || document != null)
+              ListTile(
+                leading: Icon(
+                  document == null
+                      ? Symbols.mic_rounded
+                      : Symbols.description_rounded,
+                ),
+                title: Text(
+                  recording ? "Recording…" : document?.name ?? "Voice draft",
+                ),
+                subtitle: Text(
+                  uploading ? "Sending…" : "Tap send to share it here.",
+                ),
+                trailing: recording
+                    ? null
+                    : IconButton(
+                        tooltip: "Discard draft",
+                        onPressed: () async {
+                          await clearVoice();
+                          if (mounted) {
+                            setState(() => document = null);
+                          }
+                        },
+                        icon: const Icon(Symbols.close_rounded),
+                      ),
+              ),
+            _SendLabel(
+              routes: order(list),
+              current: route,
+              last: {
+                for (final e in list)
+                  if (e.delivery != Delivery.system) e.roomId: e.time,
+              },
+              onPick: pickRoute,
+            ),
+            // Composer per the mocks: add_circle, a 48 dp surfaceContainer
+            // field with the emoji button, and a separate 48 dp
+            // primaryContainer circle (mic when empty on devices that can
+            // record, otherwise send).
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  SizedBox(
+                    height: 48,
+                    child: IconButton(
+                      tooltip: attaching ? "Keyboard" : "Attachments",
+                      color: attaching
+                          ? Theme.of(c).colorScheme.primary
+                          : Theme.of(c).colorScheme.onSurfaceVariant,
+                      onPressed:
+                          sending ||
+                              capturing ||
+                              voice != null ||
+                              document != null
+                          ? null
+                          : attach,
+                      icon: Icon(
+                        attaching
+                            ? Symbols.keyboard_rounded
+                            : Symbols.add_circle_rounded,
+                        size: 24,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Container(
+                      constraints: const BoxConstraints(minHeight: 48),
+                      decoration: BoxDecoration(
+                        color: Theme.of(c).colorScheme.surfaceContainer,
+                        borderRadius: BorderRadius.circular(24),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      // With a hardware keyboard, Enter sends and Shift+Enter
+                      // adds a line.
+                      child: CallbackShortcuts(
+                        bindings: {
+                          if (kIsWeb ||
+                              defaultTargetPlatform == TargetPlatform.linux ||
+                              defaultTargetPlatform == TargetPlatform.macOS ||
+                              defaultTargetPlatform == TargetPlatform.windows)
+                            const SingleActivator(
+                              LogicalKeyboardKey.enter,
+                            ): () => unawaited(
+                              picks.isNotEmpty ? sendDraft() : send(),
+                            ),
+                          const SingleActivator(LogicalKeyboardKey.escape): () {
+                            if (editing != null) cancelEdit();
+                          },
+                        },
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            // Picked photos grow the top of the field; ×
+                            // drops one (stock2b, 5).
+                            if (picks.isNotEmpty)
+                              SizedBox(
+                                height: 76,
+                                child: ListView(
+                                  scrollDirection: Axis.horizontal,
+                                  padding: const EdgeInsets.fromLTRB(
+                                    12,
+                                    12,
+                                    12,
+                                    0,
+                                  ),
+                                  children: [
+                                    for (final x in picks)
+                                      Padding(
+                                        padding: const EdgeInsets.only(
+                                          right: 8,
+                                        ),
+                                        child: Stack(
+                                          clipBehavior: Clip.none,
+                                          children: [
+                                            ClipRRect(
+                                              borderRadius:
+                                                  BorderRadius.circular(10),
+                                              child: pickThumb(x, size: 64),
+                                            ),
+                                            Positioned(
+                                              top: -4,
+                                              right: -4,
+                                              child: Material(
+                                                color:
+                                                    Theme.of(
+                                                          c,
+                                                        )
+                                                        .colorScheme
+                                                        .surfaceContainerHighest,
+                                                shape: const CircleBorder(),
+                                                child: InkWell(
+                                                  customBorder:
+                                                      const CircleBorder(),
+                                                  onTap: uploading
+                                                      ? null
+                                                      : () => togglePick(x),
+                                                  child: Tooltip(
+                                                    message: "Remove photo",
+                                                    child: Padding(
+                                                      padding:
+                                                          const EdgeInsets.all(
+                                                            3,
+                                                          ),
+                                                      child: Icon(
+                                                        Symbols.close_rounded,
+                                                        size: 14,
+                                                        color: Theme.of(
+                                                          c,
+                                                        ).colorScheme.onSurface,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            if (editing ?? replyTo case final r?)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(16, 8, 4, 0),
+                                child: Row(
+                                  spacing: 6,
+                                  children: [
+                                    Icon(
+                                      editing != null
+                                          ? Symbols.edit_rounded
+                                          : Symbols.reply_rounded,
+                                      size: 16,
+                                      color: muted(c),
+                                    ),
+                                    Text(
+                                      editing != null
+                                          ? "Editing"
+                                          : r.delivery == Delivery.received
+                                          ? p.name
+                                          : "You",
+                                      style: type(
+                                        13,
+                                        FontWeight.w600,
+                                        Theme.of(c).colorScheme.primary,
+                                      ),
+                                    ),
+                                    Expanded(
+                                      child: Text(
+                                        r.media != null ? "Photo" : r.body,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: type(
+                                          13,
+                                          FontWeight.w400,
+                                          muted(c),
+                                        ),
+                                      ),
+                                    ),
+                                    IconButton(
+                                      tooltip: editing != null
+                                          ? "Cancel edit"
+                                          : "Cancel reply",
+                                      visualDensity: VisualDensity.compact,
+                                      iconSize: 18,
+                                      onPressed: editing != null
+                                          ? cancelEdit
+                                          : () =>
+                                                setState(() => replyTo = null),
+                                      icon: const Icon(Symbols.close_rounded),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            TextField(
+                              controller: draft,
+                              focusNode: field,
+                              onTap: () => setState(() {
+                                panel = false;
+                                attaching = false;
+                              }),
+                              readOnly: sending,
+                              maxLines: 14,
+                              minLines: 1,
+                              keyboardType: TextInputType.multiline,
+                              textCapitalization: TextCapitalization.sentences,
+                              style: type(
+                                15,
+                                FontWeight.w400,
+                                Theme.of(c).colorScheme.onSurface,
+                              ),
+                              decoration: InputDecoration(
+                                hintText: picks.isNotEmpty
+                                    ? "Add a caption"
+                                    : "Message",
+                                hintStyle: type(15, FontWeight.w400, muted(c)),
+                                filled: false,
+                                isDense: true,
+                                contentPadding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  14,
+                                  4,
+                                  14,
+                                ),
+                                enabledBorder: InputBorder.none,
+                                focusedBorder: InputBorder.none,
+                                border: InputBorder.none,
+                                suffixIcon: IconButton(
+                                  tooltip: panel ? "Keyboard" : "Emoji",
+                                  color: muted(c),
+                                  onPressed: sending ? null : emoji,
+                                  icon: Icon(
+                                    panel
+                                        ? Symbols.keyboard_rounded
+                                        : Symbols.mood_rounded,
+                                    size: 22,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  ValueListenableBuilder(
+                    valueListenable: draft,
+                    builder: (c, v, _) {
+                      final cs = Theme.of(c).colorScheme;
+                      final typed = v.text.trim().isNotEmpty;
+                      final (tip, icon, action) = recording
+                          ? (
+                              "Stop recording",
+                              Symbols.stop_rounded,
+                              capturing ? null : () => media(null),
+                            )
+                          : typed ||
+                                kIsWeb ||
+                                picks.isNotEmpty ||
+                                document != null ||
+                                voice != null
+                          ? (
+                              "Send message",
+                              Symbols.arrow_upward_rounded,
+                              sending
+                                  ? null
+                                  : picks.isNotEmpty ||
+                                        document != null ||
+                                        voice != null
+                                  ? sendDraft
+                                  : typed
+                                  ? send
+                                  : null,
+                            )
+                          : (
+                              "Record voice",
+                              Symbols.mic_rounded,
+                              capturing || sending ? null : () => media(null),
+                            );
+                      return SizedBox.square(
+                        dimension: 48,
+                        child: IconButton.filled(
+                          tooltip: tip,
+                          style: IconButton.styleFrom(
+                            backgroundColor: cs.primaryContainer,
+                            foregroundColor: cs.onPrimaryContainer,
+                            disabledBackgroundColor: cs.primaryContainer,
+                            disabledForegroundColor: cs.onPrimaryContainer
+                                .withValues(alpha: .5),
+                          ),
+                          onPressed: action,
+                          icon: Icon(icon, size: 22),
+                        ),
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+            if (panel) EmojiPanel(onPick: (e) => unawaited(pickEmoji(e))),
+            if (attaching)
+              AttachPanel(
+                picks: picks,
+                library: library,
+                onToggle: togglePick,
+                onBrowse: () => unawaited(browse()),
+                onAction: (a) => unawaited(attachAction(a)),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Bubble body: the quoted reply, then media or text. A failed message is
+  /// an outline, so its text takes the error colour.
+  Widget _content(BuildContext c, Event e, bool own) {
+    final scheme = Theme.of(c).colorScheme;
+    final ink = e.delivery == Delivery.failed
+        ? scheme.error
+        : own
+        ? scheme.onPrimaryContainer
+        : scheme.onSurface;
+    final text = Text(
+      e.body,
+      style: type(15, FontWeight.w400, ink).copyWith(height: 20 / 15),
+    );
+    final media = e.media;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (e.reply case final q?) ReplyQuoteView(quote: q, color: ink),
+        if (media != null) ...[
+          ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: MediaView(
+              session: widget.session,
+              media: media,
+              onOpen: _viewable(media)
+                  ? () => unawaited(openLightbox(e))
+                  : null,
+            ),
+          ),
+          if (media.caption case final cap? when cap.trim().isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(cap, style: text.style),
+          ],
+        ] else if (parseGeo(e.geo) case final point?)
+          LocationCard(point, ink: ink)
+        else
+          text,
+      ],
+    );
+  }
+
+  /// Re-sends with the original transaction ID; never a second copy.
+  Future<void> toggleTapback(Event e, String key) async {
+    widget.tick();
+    try {
+      await widget.session.react(roomId: e.roomId, itemId: e.id, key: key);
+    } on Object {
+      if (mounted) setState(() => error = "Reaction not confirmed.");
+    }
+  }
+
+  Future<void> retryTapback(Event e, String key) async {
+    widget.tick();
+    try {
+      await widget.session.retryReaction(
+        roomId: e.roomId,
+        itemId: e.id,
+        key: key,
+      );
+    } on Object {
+      if (mounted) setState(() => error = "Retry failed.");
+    }
+  }
+
+  Future<void> retry(Event e) async {
+    widget.tick();
+    try {
+      await widget.session.retry(roomId: e.roomId, itemId: e.id);
+    } on Object {
+      if (mounted) setState(() => error = "Retry failed.");
+    }
+  }
+
+  /// Sends a read receipt when a room's newest event changes while open.
+  void _markRead(List<Event> list) {
+    for (final r in widget.person.routes) {
+      final newest = list.where((e) => e.roomId == r.roomId).lastOrNull;
+      if (newest == null || _readUpTo[r.roomId] == newest.id) continue;
+      _readUpTo[r.roomId] = newest.id;
+      unawaited(
+        widget.session.markRead(roomId: r.roomId).catchError((Object _) {}),
+      );
+    }
+  }
+
+  /// A reader's display name from their messages in this chat, else the
+  /// Matrix ID's localpart.
+  String _name(List<Event> list, String userId) =>
+      widget.person.routes.length == 1 && widget.person.kind == Kind.chats
+      ? widget.person.name
+      : userId.split(":").first.replaceFirst("@", "");
+
+  /// Sends the picked photos (the caption rides on the first), or the file
+  /// or voice draft, through the core's send queue. Bytes come from the
+  /// XFile so this works with the web's blob URLs too.
+  Future<void> sendDraft() async {
+    final files = [
+      ...picks,
+      ?document,
+      if (voice case final v?) XFile(v.path),
+    ];
+    if (files.isEmpty || uploading) return;
+    widget.tick();
+    setState(() {
+      uploading = true;
+      error = null;
+    });
+    var caption = draft.text.trim();
+    try {
+      for (final x in files) {
+        final bytes = await x.readAsBytes();
+        final name = x.name.isNotEmpty ? x.name : x.path.split("/").last;
+        final ext = name.split(".").last.toLowerCase();
+        final mime =
+            x.mimeType ??
+            switch (ext) {
+              "jpg" || "jpeg" => "image/jpeg",
+              "png" => "image/png",
+              "gif" => "image/gif",
+              "webp" => "image/webp",
+              "heic" => "image/heic",
+              "m4a" => "audio/mp4",
+              "mp4" || "m4v" => "video/mp4",
+              "mov" => "video/quicktime",
+              "webm" => "video/webm",
+              "pdf" => "application/pdf",
+              _ => "application/octet-stream",
+            };
+        int? w;
+        int? h;
+        int? ms;
+        if (mime.startsWith("video/")) {
+          // The player reads the length and frame size from the file's
+          // metadata (the browser's video element on web).
+          (w, h, ms) = await videoInfo(bytes, mime, name);
+        } else if (mime.startsWith("image/")) {
+          try {
+            final img = await decodeImageFromList(bytes);
+            (w, h) = (img.width, img.height);
+            img.dispose();
+          } on Object {
+            // Size is optional metadata.
+          }
+        }
+        await widget.session.sendMedia(
+          roomId: route.roomId,
+          bytes: bytes,
+          filename: name,
+          mimetype: mime,
+          caption: caption.isEmpty ? null : caption,
+          width: w,
+          height: h,
+          durationMs: ms,
+        );
+        caption = "";
+        // A sent photo leaves the field at once, so a later failure
+        // retries only what is left.
+        if (mounted) setState(() => picks.remove(x));
+      }
+      await clearVoice();
+      if (!mounted) return;
+      draft.clear();
+      setState(() {
+        document = null;
+        attaching = false;
+      });
+    } on Object {
+      if (mounted) setState(() => error = "Attachment not sent.");
+    } finally {
+      if (mounted) setState(() => uploading = false);
+    }
+  }
+
+  Widget _stamp(String label, String time, [String? network]) => Text.rich(
+    TextSpan(
+      style: type(12, FontWeight.w400, muted(context)).merge(figures),
+      children: [
+        TextSpan(
+          text: "$label ",
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+        TextSpan(text: time),
+        if (network != null) TextSpan(text: " · $network"),
+      ],
+    ),
+  );
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(DiagnosticsProperty<Endpoint>("route", route))
+      ..add(
+        DiagnosticsProperty<EventAnnotations?>("annotations", annotations),
+      )
+      ..add(DiagnosticsProperty<TextEditingController>("draft", draft))
+      ..add(DiagnosticsProperty<ScrollController>("scroll", scroll))
+      ..add(
+        DiagnosticsProperty<(String, String)?>("expanded", expanded),
+      )
+      ..add(StringProperty("error", error))
+      ..add(DiagnosticsProperty<AudioRecorder>("recorder", recorder))
+      ..add(DiagnosticsProperty<bool>("recording", recording))
+      ..add(DiagnosticsProperty<bool>("capturing", capturing))
+      ..add(IterableProperty<XFile>("picks", picks))
+      ..add(IterableProperty<XFile>("library", library))
+      ..add(DiagnosticsProperty<bool>("attaching", attaching))
+      ..add(DiagnosticsProperty<XFile?>("document", document))
+      ..add(DiagnosticsProperty<File?>("voice", voice))
+      ..add(DiagnosticsProperty<bool>("panel", panel))
+      ..add(DiagnosticsProperty<Event?>("reactTo", reactTo))
+      ..add(DiagnosticsProperty<FocusNode>("field", field))
+      ..add(IntProperty("unreadAtOpen", unreadAtOpen))
+      ..add(DiagnosticsProperty<GlobalKey>("firstUnread", firstUnread))
+      ..add(DiagnosticsProperty<bool>("scrolledUp", scrolledUp))
+      ..add(DiagnosticsProperty<bool>("freshBelow", freshBelow))
+      ..add(StringProperty("seen", seen))
+      ..add(DiagnosticsProperty<bool>("uploading", uploading))
+      ..add(DiagnosticsProperty<Event?>("replyTo", replyTo))
+      ..add(DiagnosticsProperty<Event?>("editing", editing))
+      ..add(DiagnosticsProperty<bool>("paging", paging))
+      ..add(DiagnosticsProperty<bool>("atStart", atStart));
+  }
+}
+
+/// Combined timeline: where one network's stretch starts, its logo, name and
+/// a hairline (Parker 23:58, bookend A).
+class _JumpPill extends StatelessWidget {
+  const new(this.label, {required this.onTap});
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext c) {
+    final s = Theme.of(c).colorScheme;
+    return Material(
+      color: s.surfaceContainerHigh,
+      shape: const StadiumBorder(),
+      elevation: 1,
+      shadowColor: Colors.black,
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 16, 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 6,
+            children: [
+              Icon(Symbols.arrow_upward_rounded, size: 18, color: s.onSurface),
+              Text(label, style: type(13, FontWeight.w500, s.onSurface)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(StringProperty("label", label))
+      ..add(ObjectFlagProperty<VoidCallback>.has("onTap", onTap));
+  }
+}
+
+/// Review switch: `?debug=j2dot` shows J2's new-message dot whenever J2
+/// shows, so it can be captured without sending a message.
+final bool _forceDot = Uri.base.queryParameters["debug"] == "j2dot";
+
+/// Bottom band of the timeline that J2 floats in: 40 dp circle + 12 + 8.
+const double _band = 60;
+
+class _JumpDown extends StatelessWidget {
+  const new({required this.fresh, required this.onTap});
+  final bool fresh;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext c) {
+    final s = Theme.of(c).colorScheme;
+    return Tooltip(
+      message: "Jump to newest",
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Material(
+            color: s.surfaceContainerHigh,
+            shape: const CircleBorder(),
+            elevation: 1,
+            shadowColor: Colors.black,
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: onTap,
+              child: SizedBox.square(
+                dimension: 40,
+                child: Icon(
+                  Symbols.arrow_downward_rounded,
+                  size: 20,
+                  color: s.onSurface,
+                ),
+              ),
+            ),
+          ),
+          if (fresh)
+            Positioned(
+              top: -1,
+              right: -1,
+              child: Container(
+                width: 10,
+                height: 10,
+                decoration: BoxDecoration(
+                  color: s.primary,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: s.surface, width: 2),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(FlagProperty("fresh", value: fresh, ifTrue: "new below"))
+      ..add(ObjectFlagProperty<VoidCallback>.has("onTap", onTap));
+  }
+}
+
+class _DayDivider extends StatelessWidget {
+  const new(this.label);
+  final String label;
+
+  @override
+  Widget build(BuildContext c) {
+    final line = Expanded(
+      child: Divider(height: 1, color: Theme.of(c).colorScheme.outlineVariant),
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 16, 8, 12),
+      child: Row(
+        spacing: 12,
+        children: [
+          line,
+          Text(label, style: type(12, FontWeight.w500, muted(c))),
+          line,
+        ],
+      ),
+    );
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties.add(StringProperty("label", label));
+  }
+}
+
+class _Bookend extends StatelessWidget {
+  const new({required this.network});
+  final Network network;
+  @override
+  Widget build(BuildContext c) => Padding(
+    padding: const EdgeInsets.fromLTRB(0, 14, 0, 6),
+    child: Row(
+      children: [
+        Mark(network, size: 16),
+        const SizedBox(width: 6),
+        Text(network.label, style: type(12, FontWeight.w600, muted(c))),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Divider(
+            height: 1,
+            thickness: .5,
+            color: muted(c).withValues(alpha: .4),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties.add(EnumProperty<Network>("network", network));
+  }
+}
+
+/// D4 network chip row: shown only with more than one network, in the bottom
+/// bar's pill style; the selected chip is where sends go. No "All".
+class _NetworkChips extends StatelessWidget {
+  const new({
+    required this.routes,
+    required this.current,
+    required this.onPick,
+  });
+  final List<Endpoint> routes;
+  final Endpoint current;
+  final ValueChanged<Endpoint> onPick;
+
+  @override
+  Widget build(BuildContext c) => SizedBox(
+    height: 52,
+    child: ListView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      children: [
+        for (final r in routes)
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Semantics(
+              button: true,
+              selected: r == current,
+              label: r.network.label,
+              child: Material(
+                color: r == current
+                    ? Theme.of(c).colorScheme.secondaryContainer
+                    : plate(c),
+                shape: const StadiumBorder(),
+                child: InkWell(
+                  customBorder: const StadiumBorder(),
+                  onTap: () => onPick(r),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Row(
+                      children: [
+                        Mark(r.network, size: 18),
+                        if (r == current) ...[
+                          const SizedBox(width: 6),
+                          Text(
+                            r.network.label,
+                            style: type(13, FontWeight.w600),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(IterableProperty<Endpoint>("routes", routes))
+      ..add(DiagnosticsProperty<Endpoint>("current", current))
+      ..add(ObjectFlagProperty<ValueChanged<Endpoint>>.has("onPick", onPick));
+  }
+}
+
+/// D4 label above the composer: the logo and the network name in its brand
+/// colour. Press, hold and slide up picks from a list that grows out of the
+/// label (hold3, locked 22:14, "YES THAT"), with the current network under
+/// the thumb; releasing off the list cancels. A tap opens the same list and
+/// leaves it open to click, which is the Send via sheet on desktop and web;
+/// a horizontal swipe steps through the chips.
+class _SendLabel extends HookWidget {
+  const new({
+    required this.routes,
+    required this.current,
+    required this.last,
+    required this.onPick,
+  });
+  final List<Endpoint> routes;
+  final Endpoint current;
+
+  /// Newest message time per room, for each row's second line.
+  final Map<String, DateTime> last;
+  final ValueChanged<Endpoint> onPick;
+
+  static const _row = 52.0;
+  static const _width = 230.0;
+
+  @override
+  Widget build(BuildContext c) {
+    final portal = useMemoized(OverlayPortalController.new);
+    final link = useMemoized(LayerLink.new);
+    final hover = useState<int?>(null);
+    final drag = useState<double>(0);
+    // Opened by a tap: stays until a row is picked or a tap outside.
+    final sticky = useState(false);
+    void close() {
+      portal.hide();
+      hover.value = null;
+      sticky.value = false;
+    }
+
+    final s = Theme.of(c).colorScheme;
+    // Most recent nearest the thumb: the list reads upward from the label.
+    final stack = [current, ...routes.where((r) => r != current)];
+    void step(int by) {
+      final i = routes.indexOf(current);
+      final next = routes[(i + by).clamp(0, routes.length - 1)];
+      if (next != current) onPick(next);
+    }
+
+    final label = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Mark(current.network, size: 16),
+        const SizedBox(width: 6),
+        Text(
+          current.network.label,
+          style: type(13, FontWeight.w600, ink(current.network)),
+        ),
+        if (routes.length > 1)
+          Icon(Symbols.unfold_more_rounded, size: 16, color: muted(c)),
+      ],
+    );
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 2, 20, 0),
+        child: CompositedTransformTarget(
+          link: link,
+          child: OverlayPortal(
+            controller: portal,
+            overlayChildBuilder: (_) => Stack(
+              children: [
+                if (sticky.value)
+                  Positioned.fill(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: close,
+                    ),
+                  ),
+                CompositedTransformFollower(
+                  link: link,
+                  targetAnchor: Alignment.bottomLeft,
+                  followerAnchor: Alignment.bottomLeft,
+                  offset: const Offset(-12, 4),
+                  child: Align(
+                    alignment: Alignment.bottomLeft,
+                    child: Material(
+                      color: s.surfaceContainerHigh,
+                      borderRadius: BorderRadius.circular(20),
+                      elevation: 3,
+                      shadowColor: Colors.black,
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: SizedBox(
+                          width: _width,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              for (final (i, r)
+                                  in stack.indexed.toList().reversed)
+                                _SendRow(
+                                  route: r,
+                                  last: last[r.roomId],
+                                  current: r == current,
+                                  lit: hover.value == i,
+                                  onTap: sticky.value
+                                      ? () {
+                                          close();
+                                          if (r != current) onPick(r);
+                                        }
+                                      : null,
+                                  onHover: sticky.value
+                                      ? (on) => hover.value = on ? i : null
+                                      : null,
+                                ),
+                              // The label stays visible under the list.
+                              SizedBox(
+                                height: 28,
+                                child: Padding(
+                                  padding: const EdgeInsets.only(left: 8),
+                                  child: Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: label,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            child: Tooltip(
+              message: "Send via ${current.network.label}",
+              child: MouseRegion(
+                cursor: routes.length < 2
+                    ? MouseCursor.defer
+                    : SystemMouseCursors.click,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: routes.length < 2
+                      ? null
+                      : () {
+                          sticky.value = true;
+                          hover.value = null;
+                          portal.show();
+                        },
+                  onHorizontalDragStart: (_) => drag.value = 0,
+                  onHorizontalDragUpdate: (d) => drag.value += d.delta.dx,
+                  onHorizontalDragEnd: (_) {
+                    if (drag.value.abs() > 24) step(drag.value < 0 ? 1 : -1);
+                  },
+                  onLongPressStart: (_) {
+                    if (routes.length < 2) return;
+                    sticky.value = false;
+                    hover.value = 0;
+                    portal.show();
+                    unawaited(HapticFeedback.selectionClick());
+                  },
+                  onLongPressMoveUpdate: (d) {
+                    if (!portal.isShowing) return;
+                    // The label row sits under the list, so rows start above it.
+                    final up = -d.localOffsetFromOrigin.dy - 14;
+                    final i = (up / _row).floor();
+                    final next =
+                        d.localOffsetFromOrigin.dx.abs() > _width ||
+                            i < 0 ||
+                            i >= stack.length
+                        ? null
+                        : i;
+                    if (next != hover.value) {
+                      hover.value = next;
+                      if (next != null) {
+                        unawaited(HapticFeedback.selectionClick());
+                      }
+                    }
+                  },
+                  onLongPressEnd: (_) {
+                    if (!portal.isShowing) return;
+                    portal.hide();
+                    if (hover.value case final i?) onPick(stack[i]);
+                    hover.value = null;
+                  },
+                  child: SizedBox(height: 28, child: label),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(IterableProperty<Endpoint>("routes", routes))
+      ..add(DiagnosticsProperty<Endpoint>("current", current))
+      ..add(DiagnosticsProperty<Map<String, DateTime>>("last", last))
+      ..add(ObjectFlagProperty<ValueChanged<Endpoint>>.has("onPick", onPick));
+  }
+}
+
+/// One network in the Send via list (hold3): the mark, the network name and
+/// when its last message was, lit under the thumb or pointer.
+class _SendRow extends StatelessWidget {
+  const new({
+    required this.route,
+    required this.last,
+    required this.current,
+    required this.lit,
+    required this.onTap,
+    required this.onHover,
+  });
+  final Endpoint route;
+  final DateTime? last;
+  final bool current;
+  final bool lit;
+  final VoidCallback? onTap;
+  final ValueChanged<bool>? onHover;
+
+  @override
+  Widget build(BuildContext c) {
+    final s = Theme.of(c).colorScheme;
+    return Material(
+      color: lit ? s.secondaryContainer : Colors.transparent,
+      borderRadius: BorderRadius.circular(16),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        onHover: onHover,
+        child: SizedBox(
+          height: _SendLabel._row,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              spacing: 12,
+              children: [
+                Mark(route.network, size: 26),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        route.network.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: type(
+                          15,
+                          lit ? FontWeight.w600 : FontWeight.w500,
+                          lit ? s.onSecondaryContainer : s.onSurface,
+                        ),
+                      ),
+                      if (last case final t?)
+                        DefaultTextStyle.merge(
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          child: Ago(
+                            t,
+                            prefix: "Last message ",
+                            style: type(12, FontWeight.w400, muted(c)),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                if (current)
+                  Icon(Symbols.check_rounded, size: 18, color: s.primary),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(DiagnosticsProperty<Endpoint>("route", route))
+      ..add(DiagnosticsProperty<DateTime?>("last", last))
+      ..add(DiagnosticsProperty<bool>("current", current))
+      ..add(DiagnosticsProperty<bool>("lit", lit))
+      ..add(ObjectFlagProperty<VoidCallback?>.has("onTap", onTap))
+      ..add(ObjectFlagProperty<ValueChanged<bool>?>.has("onHover", onHover));
+  }
+}
+
+/// "Ava is typing…", "Ava and Eli are typing…", "3 people are typing…".
+String _typingLine(List<String> names) => switch (names) {
+  [final a] => "$a is typing…",
+  [final a, final b] => "$a and $b are typing…",
+  _ => "${names.length} people are typing…",
+};
+
+/// stock2, 7: three dots in a received bubble, where their message lands.
+/// The dots pulse in turn; with reduced motion they stay still.
+class _TypingBubble extends HookWidget {
+  const new({this.face});
+
+  /// The typer's face in groups (stock2, 7); DMs have none.
+  final Widget? face;
+
+  @override
+  Widget build(BuildContext c) {
+    final still = MediaQuery.disableAnimationsOf(c);
+    final t = useAnimationController(
+      duration: const Duration(milliseconds: 1200),
+    );
+    useEffect(() {
+      if (!still) t.repeat();
+      return null;
+    }, [still]);
+    final v = useAnimation(t);
+    final dot = Theme.of(c).colorScheme.onSurfaceVariant;
+    return Semantics(
+      label: "Typing",
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: _faceRow(
+            face,
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+              decoration: BoxDecoration(
+                color: _received(c),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 5,
+                children: [
+                  for (var i = 0; i < 3; i++)
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: dot.withValues(
+                          alpha: still
+                              ? .7
+                              : .35 + .65 * _pulse((v - i / 6) % 1),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 0 to 1 and back over the first half of the cycle, then rest.
+double _pulse(double x) => x < .5 ? 1 - (x * 4 - 1).abs() : 0;
+
+/// Same run: consecutive received messages from one sender in one room
+/// within the 5 min cluster window.
+bool _sameRun(Event? a, Event? b) =>
+    a != null &&
+    b != null &&
+    a.delivery == Delivery.received &&
+    b.delivery == Delivery.received &&
+    a.sender != null &&
+    a.sender == b.sender &&
+    a.roomId == b.roomId &&
+    b.time.difference(a.time).abs() < const Duration(minutes: 5);
+
+/// A received group bubble with its 28 dp face slot; only the last bubble
+/// of a run shows the face, the rest keep the slot so the run lines up.
+Widget _withFace({
+  required LoomSession session,
+  required bool face,
+  required bool shown,
+  required Event e,
+  required Widget child,
+}) => face
+    ? _faceRow(
+        shown
+            ? _SenderFace(
+                session: session,
+                name: _senderLabel(e),
+                avatar: e.senderAvatar,
+              )
+            : const SizedBox(width: 28),
+        child,
+      )
+    : child;
+
+Widget _faceRow(Widget? face, Widget child) => face == null
+    ? child
+    : Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        spacing: 8,
+        children: [
+          face,
+          Flexible(child: child),
+        ],
+      );
+
+String _senderLabel(Event e) =>
+    e.senderName ?? (e.sender ?? "?").split(":").first.replaceFirst("@", "");
+
+/// Sender names take one of a few stable hues, as in the mocks (Eli blue,
+/// Ava orange), picked from the user ID so a person keeps theirs.
+const _nameHues = [
+  Color(0xff8ab4f8),
+  Color(0xfff6ad7b),
+  Color(0xff81c995),
+  Color(0xffc58af9),
+  Color(0xfffdd663),
+  Color(0xff78d9ec),
+];
+Color nameHue(String id) =>
+    _nameHues[id.codeUnits.fold(0, (h, u) => (h * 31 + u) & 0xffff) %
+        _nameHues.length];
+
+class _SenderName extends StatelessWidget {
+  const new(this.e);
+  final Event e;
+
+  @override
+  Widget build(BuildContext c) => Padding(
+    padding: const EdgeInsets.fromLTRB(36 + 13, 6, 0, 3),
+    child: Text(
+      _senderLabel(e),
+      style: type(12.5, FontWeight.w500, nameHue(e.sender ?? _senderLabel(e))),
+    ),
+  );
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties.add(StringProperty("sender", e.sender));
+  }
+}
+
+/// A 28 dp face: their Matrix avatar when they have one, else an initial.
+class _SenderFace extends StatelessWidget {
+  const new({required this.session, required this.name, this.avatar});
+  final LoomSession session;
+  final String name;
+  final String? avatar;
+
+  @override
+  Widget build(BuildContext c) => SizedBox.square(
+    dimension: 28,
+    child: ClipOval(
+      child: MatrixPhoto(
+        session: session,
+        source: avatar,
+        size: 28,
+        fallback: Face(name, size: 28),
+      ),
+    ),
+  );
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(DiagnosticsProperty<LoomSession>("session", session))
+      ..add(StringProperty("name", name))
+      ..add(StringProperty("avatar", avatar));
+  }
+}
+
+/// Photos and videos open in the lightbox; other files do not.
+bool _viewable(MediaInfo? m) =>
+    (m?.mimetype ?? "").startsWith("image/") ||
+    (m?.mimetype ?? "").startsWith("video/");
+
+/// The top of a chat's history, once back-pagination reaches it.
+class _StartDivider extends StatelessWidget {
+  const new();
+  @override
+  Widget build(BuildContext c) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 16),
+    child: Row(
+      spacing: 12,
+      children: [
+        const Expanded(child: Divider()),
+        Text(
+          "Start of conversation",
+          style: type(12, FontWeight.w500, muted(c)),
+        ),
+        const Expanded(child: Divider()),
+      ],
+    ),
+  );
+}
+
+/// Desktop: hovering a bubble shows React, Reply and More beside it, since
+/// a mouse has no long-press. Touch never hovers, so phones are unchanged.
+class _HoverActions extends HookWidget {
+  const new({
+    required this.own,
+    required this.onReact,
+    required this.onReply,
+    required this.onMore,
+    required this.child,
+  });
+  final bool own;
+  final VoidCallback onReact;
+  final VoidCallback onReply;
+  final VoidCallback onMore;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext c) {
+    final hover = useState(false);
+    final cs = Theme.of(c).colorScheme;
+    Widget action(IconData icon, String tip, VoidCallback onTap) => IconButton(
+      tooltip: tip,
+      onPressed: onTap,
+      iconSize: 18,
+      visualDensity: VisualDensity.compact,
+      style: IconButton.styleFrom(foregroundColor: cs.onSurfaceVariant),
+      icon: Icon(icon),
+    );
+    final bar = AnimatedOpacity(
+      opacity: hover.value ? 1 : 0,
+      duration: motion(c),
+      child: IgnorePointer(
+        ignoring: !hover.value,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            action(Symbols.add_reaction_rounded, "React", onReact),
+            action(Symbols.reply_rounded, "Reply", onReply),
+            action(Symbols.more_vert_rounded, "More", onMore),
+          ],
+        ),
+      ),
+    );
+    return MouseRegion(
+      onEnter: (_) => hover.value = true,
+      onExit: (_) => hover.value = false,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (own) bar,
+          Flexible(
+            child: MouseRegion(cursor: SystemMouseCursors.click, child: child),
+          ),
+          if (!own) bar,
+        ],
+      ),
+    );
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(DiagnosticsProperty<bool>("own", own))
+      ..add(ObjectFlagProperty<VoidCallback>.has("onReact", onReact))
+      ..add(ObjectFlagProperty<VoidCallback>.has("onReply", onReply))
+      ..add(ObjectFlagProperty<VoidCallback>.has("onMore", onMore));
+  }
+}

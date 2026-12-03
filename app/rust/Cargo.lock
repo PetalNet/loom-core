@@ -1726,10 +1726,12 @@ checksum = "379ed44bd4e16d3926160e2b3a78b79ca0952ef5c037f124f554842ba272ef92"
 dependencies = [
  "jiff-core",
  "jiff-static",
+ "js-sys",
  "log",
  "portable-atomic",
  "portable-atomic-util",
  "serde_core",
+ "wasm-bindgen",
  "windows-link 0.2.1",
 ]
 
@@ -1938,12 +1940,17 @@ dependencies = [
  "eyeball-im",
  "futures-util",
  "matrix-sdk",
+ "matrix-sdk-base",
+ "matrix-sdk-common",
  "matrix-sdk-ui",
+ "mime",
  "reqwest",
  "serde",
  "serde_json",
  "tokio",
  "tracing",
+ "web-sys",
+ "web-time",
  "webpki-root-certs",
 ]
 
@@ -2253,6 +2260,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.3",
  "gloo-utils",
+ "growable-bloom-filter",
  "hkdf",
  "js-sys",
  "matrix-sdk-base",
@@ -3096,8 +3104,6 @@ dependencies = [
 [[package]]
 name = "ruma-client-api"
 version = "0.26.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2b5683c0721fbb60a312a3800750a5fcd771989ae114a1c7db9057d5aa5520b0"
 dependencies = [
  "as_variant",
  "assign",
@@ -3270,6 +3276,7 @@ dependencies = [
  "flutter_rust_bridge",
  "loom-core",
  "paranoid-android",
+ "tokio",
  "tracing",
  "tracing-subscriber",
  "web-sys",

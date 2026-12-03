@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+<defs><clipPath id="badge-instagram"><rect width="24" height="24" rx="8.4"/></clipPath></defs>
+<g clip-path="url(#badge-instagram)">
+<g transform="translate(0 0) scale(0.857143) translate(-0 -0)" preserveAspectRatio="xMidYMid slice"><rect width="28" height="28" rx="10" fill="#D8338E"/>
+<g clip-path="url(#clip0_5586_2510)">
+<g filter="url(#filter0_f_5586_2510)">
+<ellipse cx="2.04595" cy="-8.48114" rx="24" ry="17" transform="rotate(-17.7872 2.04595 -8.48114)" fill="#6011C7"/>
+</g>
+<g filter="url(#filter1_f_5586_2510)">
+<ellipse cx="26.5664" cy="12.5439" rx="16.0012" ry="7.41029" transform="rotate(-44.887 26.5664 12.5439)" fill="#FF0163"/>
+</g>
+<g filter="url(#filter2_f_5586_2510)">
+<ellipse cx="5" cy="35.499" rx="29" ry="24.5" fill="url(#paint0_radial_5586_2510)"/>
+</g>
+</g>
+<defs>
+<filter id="filter0_f_5586_2510" x="-28.3945" y="-33.2559" width="60.8809" height="49.5498" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feBlend mode="normal" in="SourceGraphic" in2="BackgroundImageFix" result="shape"/>
+<feGaussianBlur stdDeviation="3.5" result="effect1_foregroundBlur_5586_2510"/>
+</filter>
+<filter id="filter1_f_5586_2510" x="9.07861" y="-4.91211" width="34.9756" height="34.9121" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feBlend mode="normal" in="SourceGraphic" in2="BackgroundImageFix" result="shape"/>
+<feGaussianBlur stdDeviation="2.5" result="effect1_foregroundBlur_5586_2510"/>
+</filter>
+<filter id="filter2_f_5586_2510" x="-28" y="6.99902" width="66" height="57" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feBlend mode="normal" in="SourceGraphic" in2="BackgroundImageFix" result="shape"/>
+<feGaussianBlur stdDeviation="2" result="effect1_foregroundBlur_5586_2510"/>
+</filter>
+<radialGradient id="paint0_radial_5586_2510" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(5 35.499) rotate(90) scale(24.5 29)">
+<stop offset="0.31" stop-color="#FFCA00"/>
+<stop offset="0.665" stop-color="#FF7201"/>
+<stop offset="0.975" stop-color="#FF043A"/>
+</radialGradient>
+<clipPath id="clip0_5586_2510">
+<rect width="28" height="28" rx="10" fill="white"/>
+</clipPath>
+</defs></g>
+<g transform="translate(0 0.857143) scale(0.857143) translate(4 4)" fill="none"><path fill="#fff" d="M10 .367c-2.453 0-2.761.01-3.726.052-.962.042-1.618.188-2.192.401a4.45 4.45 0 0 0-1.6.995c-.503.48-.812.963-1.044 1.53-.224.549-.376 1.177-.42 2.095C.976 6.36.966 6.655.966 9s.011 2.638.055 3.559c.044.919.196 1.546.42 2.095.23.568.54 1.05 1.041 1.529a4.45 4.45 0 0 0 1.6.997c.575.213 1.233.359 2.195.4.963.042 1.27.053 3.724.053s2.762-.01 3.725-.053c.962-.041 1.62-.187 2.194-.4a4.4 4.4 0 0 0 1.599-.997c.502-.48.811-.962 1.043-1.53.222-.548.375-1.176.42-2.094.043-.92.055-1.215.055-3.56s-.012-2.637-.056-3.56c-.044-.919-.197-1.545-.419-2.094a4.2 4.2 0 0 0-1.043-1.53 4.45 4.45 0 0 0-1.6-.995c-.577-.213-1.234-.359-2.196-.4S12.451.366 9.997.366zm-.81 1.555H10c2.413 0 2.7.009 3.651.05.88.039 1.36.179 1.677.297.423.157.723.344 1.04.646.316.302.512.59.675.993.124.303.272.76.31 1.602.044.91.053 1.184.053 3.487s-.008 2.578-.052 3.487c-.04.841-.187 1.299-.31 1.603-.165.403-.36.689-.677.99-.316.303-.616.49-1.039.647-.317.12-.796.26-1.677.298-.952.042-1.24.05-3.65.05-2.412 0-2.7-.008-3.651-.05-.881-.039-1.36-.179-1.678-.298a2.8 2.8 0 0 1-1.039-.646 2.7 2.7 0 0 1-.676-.993c-.123-.303-.271-.76-.31-1.602-.044-.91-.053-1.184-.053-3.489s.009-2.577.053-3.486c.04-.842.187-1.3.31-1.603.164-.404.36-.69.676-.993.317-.302.617-.49 1.04-.646.317-.12.796-.26 1.677-.298.832-.036 1.156-.047 2.84-.049zm5.632 1.434c-.6 0-1.084.463-1.084 1.035 0 .573.486 1.036 1.084 1.036s1.084-.464 1.084-1.036c0-.57-.486-1.035-1.084-1.035M10 4.566C7.438 4.566 5.36 6.551 5.36 9s2.078 4.432 4.64 4.432c2.563 0 4.64-1.984 4.64-4.432S12.562 4.566 10 4.566m0 1.556c1.663 0 3.012 1.288 3.012 2.878S11.664 11.878 10 11.878 6.988 10.59 6.988 9 8.336 6.122 10 6.122"/></g>
+</g>
+</svg>
