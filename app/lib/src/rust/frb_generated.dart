@@ -1744,8 +1744,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   MediaInfo dco_decode_media_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 8)
-      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
     return MediaInfo(
       source: dco_decode_String(arr[0]),
       thumbnail: dco_decode_opt_String(arr[1]),
@@ -1755,6 +1755,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       height: dco_decode_opt_box_autoadd_u_32(arr[5]),
       size: dco_decode_opt_box_autoadd_u_64(arr[6]),
       caption: dco_decode_opt_String(arr[7]),
+      durationMs: dco_decode_opt_box_autoadd_u_64(arr[8]),
     );
   }
 
@@ -2387,6 +2388,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_height = sse_decode_opt_box_autoadd_u_32(deserializer);
     var var_size = sse_decode_opt_box_autoadd_u_64(deserializer);
     var var_caption = sse_decode_opt_String(deserializer);
+    var var_durationMs = sse_decode_opt_box_autoadd_u_64(deserializer);
     return MediaInfo(
       source: var_source,
       thumbnail: var_thumbnail,
@@ -2396,6 +2398,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       height: var_height,
       size: var_size,
       caption: var_caption,
+      durationMs: var_durationMs,
     );
   }
 
@@ -3167,6 +3170,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_u_32(self.height, serializer);
     sse_encode_opt_box_autoadd_u_64(self.size, serializer);
     sse_encode_opt_String(self.caption, serializer);
+    sse_encode_opt_box_autoadd_u_64(self.durationMs, serializer);
   }
 
   @protected

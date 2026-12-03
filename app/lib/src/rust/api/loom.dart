@@ -211,6 +211,7 @@ class MediaInfo {
   final int? height;
   final BigInt? size;
   final String? caption;
+  final BigInt? durationMs;
 
   const MediaInfo({
     required this.source,
@@ -221,6 +222,7 @@ class MediaInfo {
     this.height,
     this.size,
     this.caption,
+    this.durationMs,
   });
 
   @override
@@ -232,7 +234,8 @@ class MediaInfo {
       width.hashCode ^
       height.hashCode ^
       size.hashCode ^
-      caption.hashCode;
+      caption.hashCode ^
+      durationMs.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -246,7 +249,8 @@ class MediaInfo {
           width == other.width &&
           height == other.height &&
           size == other.size &&
-          caption == other.caption;
+          caption == other.caption &&
+          durationMs == other.durationMs;
 }
 
 @freezed

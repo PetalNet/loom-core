@@ -601,9 +601,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                   .value
                   ?.unlock ??
               const <Event>[])
-        if ((e.media?.mimetype ?? "").startsWith("image/") &&
-            !_hidden.contains((e.roomId, e.id)))
-          e,
+        if (_viewable(e.media) && !_hidden.contains((e.roomId, e.id))) e,
     ];
     return Lightbox.open(
       context,
@@ -1554,7 +1552,7 @@ class _ConversationState extends ConsumerState<Conversation> {
             child: MediaView(
               session: widget.session,
               media: media,
-              onOpen: (media.mimetype ?? "").startsWith("image/")
+              onOpen: _viewable(media)
                   ? () => unawaited(openLightbox(e))
                   : null,
             ),
@@ -2435,3 +2433,8 @@ class _SenderFace extends HookWidget {
       ..add(StringProperty("avatar", avatar));
   }
 }
+
+/// Photos and videos open in the lightbox; other files do not.
+bool _viewable(MediaInfo? m) =>
+    (m?.mimetype ?? "").startsWith("image/") ||
+    (m?.mimetype ?? "").startsWith("video/");

@@ -52,6 +52,7 @@ pub struct MediaInfo {
     pub height: Option<u32>,
     pub size: Option<u64>,
     pub caption: Option<String>,
+    pub duration_ms: Option<u64>,
 }
 
 /// A bridge's latest com.beeper.message_send_status for one event.
@@ -323,6 +324,7 @@ impl LoomSession {
                                 height: m.height,
                                 size: m.size,
                                 caption: m.caption,
+                                duration_ms: m.duration_ms,
                             }),
                             reply: i.reply.map(|r| ReplyQuote {
                                 event_id: r.event_id,

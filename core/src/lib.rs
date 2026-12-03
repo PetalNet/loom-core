@@ -154,6 +154,8 @@ pub struct MediaInfo {
     pub height: Option<u32>,
     pub size: Option<u64>,
     pub caption: Option<String>,
+    /// A video's or audio clip's length, from its `info.duration`.
+    pub duration_ms: Option<u64>,
 }
 
 #[derive(Clone, Debug)]
@@ -962,6 +964,12 @@ fn media_info(c: &TimelineItemContent) -> Option<MediaInfo> {
         _ => None,
     }
     .map(ToOwned::to_owned);
+    let duration_ms = match msg.msgtype() {
+        MessageType::Video(v) => v.info.as_ref().and_then(|i| i.duration),
+        MessageType::Audio(a) => a.info.as_ref().and_then(|i| i.duration),
+        _ => None,
+    }
+    .map(|d| d.as_millis() as u64);
     Some(MediaInfo {
         source,
         thumbnail,
@@ -971,6 +979,7 @@ fn media_info(c: &TimelineItemContent) -> Option<MediaInfo> {
         height: h.map(|v| v as u32),
         size,
         caption,
+        duration_ms,
     })
 }
 

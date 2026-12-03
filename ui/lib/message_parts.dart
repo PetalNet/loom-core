@@ -72,7 +72,29 @@ class MediaView extends HookWidget {
       child: switch (data) {
         AsyncSnapshot(:final Uint8List data) => GestureDetector(
           onTap: onOpen ?? () => _open(c),
-          child: Image.memory(data, fit: BoxFit.cover, gaplessPlayback: true),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Image.memory(data, fit: BoxFit.cover, gaplessPlayback: true),
+              // Videos show their poster with a play mark.
+              if ((media.mimetype ?? "").startsWith("video/"))
+                Center(
+                  child: Container(
+                    width: 44,
+                    height: 44,
+                    decoration: const BoxDecoration(
+                      color: Color(0x99000000),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Symbols.play_arrow_rounded,
+                      color: Colors.white,
+                      size: 28,
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
         AsyncSnapshot(hasError: true) => const Center(
           child: Icon(Symbols.broken_image_rounded),

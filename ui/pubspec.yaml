@@ -32,6 +32,7 @@ dependencies:
   shared_preferences: ^2.5.6
   unifiedpush: ^6.2.0
   url_launcher: ^6.3.3
+  video_player: ^2.14.1
   web: ^1.1.2
 # unifiedpush_linux 1.1 pulls window_manager -> nativeapi, whose native
 # assets need GTK on the build host and break `flutter test`. Loom only uses

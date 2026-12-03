@@ -6,9 +6,12 @@ import "package:flutter_hooks/flutter_hooks.dart";
 import "package:path_provider/path_provider.dart";
 import "package:share_plus/share_plus.dart";
 
+import "package:video_player/video_player.dart";
+
 import "ago.dart";
 import "copy_image.dart";
 import "style.dart";
+import "video_source.dart";
 
 /// Lightbox A (stock2, 8) with the locked extras (lightbox2): black, the
 /// sender and time up top, swipe between the chat's photos, a thumbnail
@@ -90,6 +93,8 @@ class Lightbox extends HookWidget {
     final odd = w > 0 && h > 0 && (h / w > 2.2 || w / h > 2.5);
     final subtitle = [
       "${dayLabel(e.time, now)} ${clock(e.time)}",
+      if (media.durationMs case final d?)
+        _length(Duration(milliseconds: d.toInt())),
       if (odd) "$w × $h",
       if (items.length > 1) "${page.value + 1} of ${items.length}",
     ].join(" · ");
@@ -135,15 +140,23 @@ class Lightbox extends HookWidget {
                         scale.value = 1;
                         view.value = null;
                       },
-                      itemBuilder: (_, i) => _Photo(
-                        key: ValueKey(items[i].id),
-                        session: session,
-                        media: items[i].media!,
-                        onZoom: (s, r) {
-                          scale.value = s;
-                          view.value = r;
-                        },
-                      ),
+                      itemBuilder: (_, i) => _isVideo(items[i].media!)
+                          ? _Video(
+                              key: ValueKey(items[i].id),
+                              session: session,
+                              media: items[i].media!,
+                              // Clear the strip, dots and pill below.
+                              bottom: items.length > 1 ? 164 : 88,
+                            )
+                          : _Photo(
+                              key: ValueKey(items[i].id),
+                              session: session,
+                              media: items[i].media!,
+                              onZoom: (s, r) {
+                                scale.value = s;
+                                view.value = r;
+                              },
+                            ),
                     ),
                   ),
                 ),
@@ -204,7 +217,8 @@ class Lightbox extends HookWidget {
                                 itemBuilder: (_) => [
                                   for (final v in [
                                     "Info",
-                                    if (canCopyImage) "Copy image",
+                                    if (canCopyImage && !_isVideo(media))
+                                      "Copy image",
                                     "Save",
                                   ])
                                     PopupMenuItem(value: v, child: Text(v)),
@@ -806,6 +820,27 @@ class _Strip extends StatelessWidget {
         separatorBuilder: (_, _) => const SizedBox(width: 4),
         itemBuilder: (c, i) {
           final m = items[i].media!;
+          // A video without a poster gets a play mark, not broken bytes.
+          if (_isVideo(m) && m.thumbnail == null) {
+            return GestureDetector(
+              onTap: () => onPick(i),
+              child: Container(
+                width: i == current ? 48 : 40,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: Colors.white12,
+                  borderRadius: BorderRadius.circular(6),
+                  border: i == current
+                      ? Border.all(color: Colors.white, width: 2)
+                      : null,
+                ),
+                child: const Icon(
+                  Symbols.play_arrow_rounded,
+                  color: Colors.white,
+                ),
+              ),
+            );
+          }
           return GestureDetector(
             onTap: () => onPick(i),
             child: Container(
@@ -867,4 +902,235 @@ class _Pill extends StatelessWidget {
     ),
     child: child,
   );
+}
+
+bool _isVideo(MediaInfo m) => (m.mimetype ?? "").startsWith("video/");
+
+/// 0:42, 12:05, 1:02:09.
+String _length(Duration d) {
+  String two(int n) => n.toString().padLeft(2, "0");
+  final m = d.inMinutes.remainder(60);
+  final s = two(d.inSeconds.remainder(60));
+  return d.inHours > 0 ? "${d.inHours}:${two(m)}:$s" : "$m:$s";
+}
+
+/// A video page (lightbox2, Video): the core downloads and decrypts the
+/// file, then it plays in the same viewer.
+class _Video extends HookWidget {
+  const new({
+    required this.session,
+    required this.media,
+    required this.bottom,
+    super.key,
+  });
+  final LoomSession session;
+  final MediaInfo media;
+  final double bottom;
+
+  @override
+  Widget build(BuildContext c) {
+    final bytes = useFuture(useMemoized(() => _load(session, media.source)));
+    if (bytes.data case final data?) {
+      return _Player(bytes: data, media: media, bottom: bottom);
+    }
+    return Center(
+      child: bytes.hasError
+          ? Text(
+              "Could not load this video.",
+              style: type(14, FontWeight.w400, Colors.white),
+            )
+          : const CircularProgressIndicator(color: Colors.white),
+    );
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(DiagnosticsProperty<LoomSession>("session", session))
+      ..add(DiagnosticsProperty<MediaInfo>("media", media))
+      ..add(DoubleProperty("bottom", bottom));
+  }
+}
+
+/// Starts muted and playing; tap pauses. An accent scrubber with times,
+/// then small pills for sound and speed. Captions and picture-in-picture
+/// stay greyed out until Loom has a source for them.
+class _Player extends HookWidget {
+  const new({required this.bytes, required this.media, required this.bottom});
+  final Uint8List bytes;
+  final MediaInfo media;
+  final double bottom;
+
+  static const _speeds = [1.0, 1.5, 2.0, 0.5];
+
+  @override
+  Widget build(BuildContext c) {
+    final player = useMemoized(
+      () =>
+          videoFromBytes(bytes, media.mimetype ?? "video/mp4", media.filename),
+    );
+    final ctrl = player.$1;
+    useEffect(() {
+      unawaited(
+        ctrl.initialize().then((_) async {
+          await ctrl.setVolume(0);
+          await ctrl.play();
+        }),
+      );
+      return () {
+        unawaited(ctrl.dispose());
+        player.$2();
+      };
+    }, const []);
+    final v = useValueListenable(ctrl);
+    final cs = Theme.of(c).colorScheme;
+    const white = Colors.white;
+    final total = v.duration.inMilliseconds;
+    final at = math.min(math.max(v.position.inMilliseconds, 0), total);
+    void toggle() => unawaited(v.isPlaying ? ctrl.pause() : ctrl.play());
+    Widget pill(IconData icon, String label, VoidCallback? onTap) => Material(
+      color: const Color(0xff282a2f),
+      shape: const StadiumBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 6,
+            children: [
+              Icon(
+                icon,
+                size: 16,
+                color: onTap == null ? Colors.white38 : white,
+              ),
+              Text(
+                label,
+                style: type(
+                  13,
+                  FontWeight.w500,
+                  onTap == null ? Colors.white38 : white,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    return Padding(
+      padding: EdgeInsets.only(top: 64, bottom: bottom),
+      child: Column(
+        children: [
+          Expanded(
+            child: Center(
+              child: GestureDetector(
+                onTap: toggle,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    AspectRatio(
+                      aspectRatio: v.isInitialized ? v.aspectRatio : 16 / 9,
+                      child: VideoPlayer(ctrl),
+                    ),
+                    if (v.isInitialized)
+                      AnimatedOpacity(
+                        opacity: v.isPlaying ? 0 : 1,
+                        duration: motion(c),
+                        child: Container(
+                          width: 56,
+                          height: 56,
+                          decoration: const BoxDecoration(
+                            color: Color(0x99000000),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            v.isPlaying
+                                ? Symbols.pause_rounded
+                                : Symbols.play_arrow_rounded,
+                            color: white,
+                            size: 32,
+                          ),
+                        ),
+                      )
+                    else
+                      const CircularProgressIndicator(color: white),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                children: [
+                  Text(
+                    _length(Duration(milliseconds: at)),
+                    style: type(12, FontWeight.w400, white),
+                  ),
+                  Expanded(
+                    child: Slider(
+                      value: total > 0 ? at / total : 0,
+                      activeColor: cs.primary,
+                      inactiveColor: Colors.white24,
+                      thumbColor: cs.primary,
+                      onChanged: total > 0
+                          ? (f) => unawaited(
+                              ctrl.seekTo(
+                                Duration(milliseconds: (f * total).round()),
+                              ),
+                            )
+                          : null,
+                    ),
+                  ),
+                  Text(
+                    _length(v.duration),
+                    style: type(12, FontWeight.w400, white),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 8,
+            children: [
+              pill(
+                v.volume == 0
+                    ? Symbols.volume_off_rounded
+                    : Symbols.volume_up_rounded,
+                v.volume == 0 ? "Muted" : "Sound",
+                () => unawaited(ctrl.setVolume(v.volume == 0 ? 1 : 0)),
+              ),
+              pill(
+                Symbols.speed_rounded,
+                "${v.playbackSpeed.toString().replaceAll(RegExp(r"\.0$"), "")}×",
+                () => unawaited(
+                  ctrl.setPlaybackSpeed(
+                    _speeds[(_speeds.indexOf(v.playbackSpeed) + 1) %
+                        _speeds.length],
+                  ),
+                ),
+              ),
+              pill(Symbols.closed_caption_rounded, "CC", null),
+              pill(Symbols.picture_in_picture_alt_rounded, "PiP", null),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(DiagnosticsProperty<Uint8List>("bytes", bytes))
+      ..add(DiagnosticsProperty<MediaInfo>("media", media))
+      ..add(DoubleProperty("bottom", bottom));
+  }
 }

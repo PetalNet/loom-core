@@ -332,6 +332,34 @@ class MockLoom implements LoomSession, EventAnnotations {
           senderAvatar: null,
         ),
     ]);
+    // A video, so the preview demos playback in the lightbox (lightbox2).
+    _events["june"]!.insert(2, (
+      id: "june-video",
+      roomId: _people.firstWhere((p) => p.id == "june").routes.first.roomId,
+      time: day.add(const Duration(minutes: 547)),
+      body: "Launch reel",
+      delivery: Delivery.received,
+      readAt: null,
+      reactions: const <String, int>{},
+      media: MediaInfo(
+        source: "launch.webm",
+        thumbnail: "launch",
+        filename: "launch.webm",
+        mimetype: "video/webm",
+        width: 640,
+        height: 360,
+        size: BigInt.from(582843),
+        durationMs: BigInt.from(6000),
+      ),
+      reply: null,
+      readers: const <ReadReceipt>[],
+      rejected: null,
+      myReactions: const <String, String>{},
+      geo: null,
+      sender: null,
+      senderName: null,
+      senderAvatar: null,
+    ));
     final prior = [
       (0, 535, false, "Did you see the listening room is open again?"),
       (0, 536, false, "They kept the old speakers."),
@@ -666,7 +694,9 @@ class MockLoom implements LoomSession, EventAnnotations {
             kind: e.geo != null
                 ? "location"
                 : e.media != null
-                ? "image"
+                ? ((e.media!.mimetype ?? "").startsWith("video/")
+                      ? "video"
+                      : "image")
                 : "text",
             media: e.media,
             geoUri: e.geo,
@@ -741,8 +771,9 @@ class MockLoom implements LoomSession, EventAnnotations {
     required String source,
     int? width,
     int? height,
-  }) async =>
-      (await rootBundle.load("assets/media/$source.jpg")).buffer.asUint8List();
+  }) async => (await rootBundle.load(
+    "assets/media/${source.contains(".") ? source : "$source.jpg"}",
+  )).buffer.asUint8List();
 
   @override
   Future<void> edit({
