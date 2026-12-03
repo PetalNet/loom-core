@@ -8,7 +8,6 @@ import "dart:math" as math;
 import "package:file_selector/file_selector.dart" show openFile;
 import "package:flutter/services.dart";
 import "package:flutter_hooks/flutter_hooks.dart";
-import "package:flutter_svg/flutter_svg.dart";
 import "package:hooks_riverpod/experimental/mutation.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:image_picker/image_picker.dart";
@@ -17,8 +16,12 @@ import "package:record/record.dart";
 
 import "ago.dart";
 import "attachment_sheet.dart";
+import "confirm.dart";
+import "emoji_panel.dart";
+import "message_menu.dart";
 import "openbubbles/reaction_clipper.dart";
 import "providers.dart";
+import "select_text.dart";
 import "shared_media.dart";
 import "style.dart";
 
@@ -27,8 +30,6 @@ import "style.dart";
 Color _sent(BuildContext c) => Theme.of(c).colorScheme.primaryContainer;
 Color _received(BuildContext c) => Theme.of(c).colorScheme.surfaceContainerHigh;
 
-/// Sheet result for the Edit action; never a reaction key.
-const _edit = "\u0000edit";
 const _reactions = {
   "love": "❤️",
   "like": "👍",
@@ -74,6 +75,72 @@ class _ConversationState extends ConsumerState<Conversation> {
       : null;
   final draft = TextEditingController();
   final scroll = ScrollController();
+
+  /// Unread count across this person's rooms when the chat opened; the
+  /// jump-up pill shows until it is used or the first unread is reached.
+  int unreadAtOpen = 0;
+  final GlobalKey firstUnread = GlobalKey();
+  bool scrolledUp = false;
+  bool freshBelow = false;
+  int seen = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    final rooms = ref.read(roomListProvider(widget.session)).value;
+    final ids = {for (final r in widget.person.routes) r.roomId};
+    for (final r in rooms ?? const <RoomSummary>[]) {
+      if (!ids.contains(r.id) || r.unread == BigInt.zero) continue;
+      unreadAtOpen += r.unread.toInt();
+      // Opening the chat reads it: send the receipt so the inbox clears.
+      unawaited(
+        widget.session.markRead(roomId: r.id).catchError((Object _) {}),
+      );
+    }
+    scroll.addListener(() {
+      final up = scroll.hasClients && scroll.offset > 240;
+      if (up != scrolledUp) {
+        setState(() {
+          scrolledUp = up;
+          if (!up) freshBelow = false;
+        });
+      }
+    });
+  }
+
+  void jumpDown() {
+    setState(() => freshBelow = false);
+    if (MediaQuery.disableAnimationsOf(context)) return scroll.jumpTo(0);
+    scroll.animateTo(
+      0,
+      duration: const Duration(milliseconds: 250),
+      curve: Curves.easeOut,
+    );
+  }
+
+  /// The list is lazy and reversed, so page up until the first unread is
+  /// built, then bring it into view.
+  Future<void> jumpToUnread(int length) async {
+    for (var i = 0; i < 200 && firstUnread.currentContext == null; i++) {
+      if (!scroll.hasClients) return;
+      final p = scroll.position;
+      if (p.pixels >= p.maxScrollExtent) break;
+      scroll.jumpTo(
+        math.min(p.pixels + p.viewportDimension, p.maxScrollExtent),
+      );
+      await WidgetsBinding.instance.endOfFrame;
+    }
+    final target = firstUnread.currentContext;
+    if (target != null && target.mounted && mounted) {
+      await Scrollable.ensureVisible(
+        target,
+        alignment: .9,
+        duration: motion(target),
+      );
+    }
+    if (mounted) setState(() => unreadAtOpen = 0);
+  }
+
   (String, String)? expanded;
   String? error;
   final recorder = AudioRecorder();
@@ -95,46 +162,42 @@ class _ConversationState extends ConsumerState<Conversation> {
     );
   }
 
-  Future<void> emoji() async {
-    final pick = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (c) => SafeArea(
-        child: GridView.count(
-          shrinkWrap: true,
-          crossAxisCount: 6,
-          children: [
-            for (final symbol in [
-              "🙂",
-              "❤️",
-              "👍",
-              "😂",
-              "✨",
-              "🎉",
-              "👀",
-              "🙌",
-              "💙",
-              "🔥",
-              "🎶",
-              "☕",
-              "👏",
-              "💯",
-              "🌱",
-              "📷",
-              "🥹",
-              "🤝",
-            ])
-              InkWell(
-                onTap: () => Navigator.pop(c, symbol),
-                child: Center(
-                  child: Text(symbol, style: const TextStyle(fontSize: 28)),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-    if (mounted && pick != null) insert(pick);
+  /// Emoji panel in the keyboard's place (stock1, 3). When [reactTo] is set,
+  /// the panel picks a reaction for that message instead of typing.
+  bool panel = false;
+  Event? reactTo;
+  final field = FocusNode();
+
+  void emoji() {
+    widget.tick();
+    if (panel) {
+      setState(() => panel = false);
+      field.requestFocus();
+    } else {
+      field.unfocus();
+      setState(() {
+        panel = true;
+        reactTo = null;
+      });
+    }
+  }
+
+  Future<void> pickEmoji(String e) async {
+    final target = reactTo;
+    if (target == null) return insert(e);
+    setState(() {
+      panel = false;
+      reactTo = null;
+    });
+    try {
+      await widget.session.react(
+        roomId: target.roomId,
+        itemId: target.id,
+        key: e,
+      );
+    } on Object {
+      if (mounted) setState(() => error = "Reaction not confirmed.");
+    }
   }
 
   Future<void> attach() async {
@@ -239,6 +302,7 @@ class _ConversationState extends ConsumerState<Conversation> {
   void dispose() {
     unawaited(recorder.dispose().whenComplete(clearVoice));
     draft.dispose();
+    field.dispose();
     scroll.dispose();
     super.dispose();
   }
@@ -316,53 +380,67 @@ class _ConversationState extends ConsumerState<Conversation> {
     if (mounted && picked != null) setState(() => route = picked);
   }
 
-  Future<void> react(Event e) async {
+  /// Long-press on a bubble: the locked menu (longpress3). Delete asks first
+  /// with the locked confirm dialog (confirm2, L1).
+  Future<void> react(Event e, BuildContext bubble) async {
     widget.tick();
-    final picked = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (c) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.only(bottom: 14),
-          child: Wrap(
-            alignment: WrapAlignment.center,
-            children: [
-              if (e.delivery != Delivery.received)
-                ListTile(
-                  leading: const Icon(Symbols.edit_rounded),
-                  title: const Text("Edit"),
-                  onTap: () => Navigator.pop(c, _edit),
-                ),
-              for (final key in _reactions.keys)
-                IconButton(
-                  tooltip: key,
-                  onPressed: () => Navigator.pop(c, key),
-                  icon: SvgPicture.asset(
-                    "third_party/openbubbles/assets/$key-white.svg",
-                    width: 24,
-                    height: 24,
-                    colorFilter: ColorFilter.mode(
-                      Theme.of(c).colorScheme.onSurface,
-                      BlendMode.srcIn,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
+    final box = bubble.findRenderObject()! as RenderBox;
+    final own = e.delivery != Delivery.received;
+    final picked = await showMessageMenu(
+      context,
+      event: e,
+      own: own,
+      from: box.localToGlobal(Offset.zero) & box.size,
     );
-    if (mounted && picked == _edit) return await edit(e);
-    if (mounted && picked != null) {
-      try {
-        await widget.session.react(
-          roomId: e.roomId,
-          itemId: e.id,
-          key: _reactions[picked]!,
+    if (!mounted) return;
+    switch (picked) {
+      case null || MessageAction.reply || MessageAction.copy:
+        return;
+      case MessageAction.selectLong:
+        await go<void>(
+          context,
+          SelectTextPage(
+            body: e.body,
+            sender: own ? "You" : widget.person.name,
+            time: e.time,
+          ),
         );
-      } on Object {
-        if (mounted) setState(() => error = "Reaction not confirmed.");
-      }
+      case MessageAction.moreReactions:
+        field.unfocus();
+        setState(() {
+          panel = true;
+          reactTo = e;
+        });
+      case MessageAction.edit:
+        return await edit(e);
+      case MessageAction.delete:
+        final net = networkOf(e.roomId);
+        final ok = await confirm(
+          context,
+          title: "Delete this message?",
+          action: "Delete",
+          icon: Symbols.delete_rounded,
+          subject: Align(
+            alignment: own ? Alignment.centerRight : Alignment.centerLeft,
+            child: PlainBubble(e.body, own: own),
+          ),
+          network: net,
+          note: net == Network.matrix
+              ? "Removed for everyone in this chat"
+              : "Also removed on ${net.label} for everyone",
+        );
+        if (!ok || !mounted) return;
+        try {
+          await widget.session.redact(roomId: e.roomId, itemId: e.id);
+        } on Object {
+          if (mounted) setState(() => error = "Delete not confirmed.");
+        }
+      case ReactWith(:final key):
+        try {
+          await widget.session.react(roomId: e.roomId, itemId: e.id, key: key);
+        } on Object {
+          if (mounted) setState(() => error = "Reaction not confirmed.");
+        }
     }
   }
 
@@ -402,6 +480,10 @@ class _ConversationState extends ConsumerState<Conversation> {
     final p = widget.person;
     final s = ref.watch(mergedConversationProvider(widget.session, p.id));
     final list = s.value?.unlock ?? const <Event>[];
+    if (list.length > seen) {
+      if (seen > 0 && scrolledUp) freshBelow = true;
+      seen = list.length;
+    }
     final command = ref.watch(sendMessage((widget.session, route.roomId)));
     final sending = command is MutationPending;
     // Header per the mocks: 64 dp, 40 dp avatar with its badge, name, and a
@@ -410,6 +492,12 @@ class _ConversationState extends ConsumerState<Conversation> {
     final heardOn = heard == null
         ? null
         : p.routes.where((r) => r.roomId == heard.roomId).firstOrNull?.network;
+    // Connection trouble lives in the header, in the error colour (stock1, 2).
+    final sync = ref.watch(syncStatusProvider(widget.session));
+    final offline =
+        sync.hasError ||
+        sync.value == "terminated" ||
+        (sync.value?.startsWith("error") ?? false);
     return Scaffold(
       appBar: AppBar(
         toolbarHeight: 64,
@@ -442,7 +530,26 @@ class _ConversationState extends ConsumerState<Conversation> {
                     overflow: TextOverflow.ellipsis,
                     style: type(16, FontWeight.w500),
                   ),
-                  if (heard != null && heardOn != null)
+                  if (offline)
+                    Row(
+                      spacing: 4,
+                      children: [
+                        Icon(
+                          Symbols.cloud_off_rounded,
+                          size: 14,
+                          color: Theme.of(c).colorScheme.error,
+                        ),
+                        Text(
+                          "Offline · reconnecting",
+                          style: type(
+                            12,
+                            FontWeight.w400,
+                            Theme.of(c).colorScheme.error,
+                          ),
+                        ),
+                      ],
+                    )
+                  else if (heard != null && heardOn != null)
                     Ago(
                       heard.time,
                       prefix: "Active on ${heardOn.label} · ",
@@ -472,222 +579,266 @@ class _ConversationState extends ConsumerState<Conversation> {
             else
               const SizedBox(height: 4),
             Expanded(
-              child: Builder(
-                builder: (c) {
-                  if (!s.hasValue || s.hasError) {
-                    return Center(
-                      child: Text(
-                        s.hasError
-                            ? "Timeline unavailable."
-                            : "Loading messages…",
-                      ),
-                    );
-                  }
-                  final lastOwn = list
-                      .where(
-                        (e) =>
-                            e.delivery != Delivery.system &&
-                            e.delivery != Delivery.received,
-                      )
-                      .lastOrNull;
-                  return ListView.builder(
-                    controller: scroll,
-                    reverse: true,
-                    physics: const BouncingScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                    itemCount: list.length,
-                    itemBuilder: (c, j) {
-                      final i = list.length - j - 1;
-                      final e = list[i];
-                      final prev = i > 0 ? list[i - 1] : null;
-                      if (e.delivery == Delivery.system) {
-                        return Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(8),
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: Builder(
+                      builder: (c) {
+                        if (!s.hasValue || s.hasError) {
+                          return Center(
                             child: Text(
-                              e.body,
-                              style: type(13, FontWeight.w400, muted(c)),
+                              s.hasError
+                                  ? "Timeline unavailable."
+                                  : "Loading messages…",
                             ),
-                          ),
-                        );
-                      }
-                      final own = e.delivery != Delivery.received;
-                      final key = (e.roomId, e.id);
-                      final reaction = e.reactions.keys.firstOrNull;
-                      final read =
-                          annotations?.readTime(e.roomId, e.id) ?? e.readAt;
-                      final tapped = expanded == key;
-                      final status = read != null
-                          ? "Read"
-                          : switch (e.delivery) {
-                              Delivery.received => "Received",
-                              Delivery.queued => "Sending…",
-                              Delivery.failed => "Not sent",
-                              Delivery.delivered => "Delivered",
-                              Delivery.read => "Read",
-                              _ => "Sent",
-                            };
-                      return Padding(
-                        key: ValueKey(key),
-                        // Mock spacing: 4 dp between bubbles.
-                        padding: EdgeInsets.only(top: prev == null ? 0 : 4),
-                        child: Column(
-                          crossAxisAlignment: own
-                              ? CrossAxisAlignment.end
-                              : CrossAxisAlignment.start,
-                          children: [
-                            if (p.routes.length > 1 &&
-                                (prev == null || prev.roomId != e.roomId))
-                              _Bookend(network: networkOf(e.roomId)),
-                            if (prev == null ||
-                                e.time.difference(prev.time).inMinutes.abs() >
-                                    30)
-                              Center(
+                          );
+                        }
+                        final lastOwn = list
+                            .where(
+                              (e) =>
+                                  e.delivery != Delivery.system &&
+                                  e.delivery != Delivery.received,
+                            )
+                            .lastOrNull;
+                        return ListView.builder(
+                          controller: scroll,
+                          reverse: true,
+                          physics: const BouncingScrollPhysics(),
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                          itemCount: list.length,
+                          itemBuilder: (c, j) {
+                            final i = list.length - j - 1;
+                            final e = list[i];
+                            final prev = i > 0 ? list[i - 1] : null;
+                            if (e.delivery == Delivery.system) {
+                              return Center(
                                 child: Padding(
-                                  padding: const EdgeInsets.all(14),
-                                  child: _stamp(
-                                    DateUtils.isSameDay(e.time, DateTime.now())
-                                        ? "Today"
-                                        : MaterialLocalizations.of(c)
-                                              .formatShortDate(e.time),
-                                    clock(e.time),
+                                  padding: const EdgeInsets.all(8),
+                                  child: Text(
+                                    e.body,
+                                    style: type(13, FontWeight.w400, muted(c)),
                                   ),
                                 ),
-                              ),
-                            Padding(
+                              );
+                            }
+                            final own = e.delivery != Delivery.received;
+                            final key = (e.roomId, e.id);
+                            final reaction = e.reactions.keys.firstOrNull;
+                            final read =
+                                annotations?.readTime(e.roomId, e.id) ??
+                                e.readAt;
+                            final tapped = expanded == key;
+                            final status = read != null
+                                ? "Read"
+                                : switch (e.delivery) {
+                                    Delivery.received => "Received",
+                                    Delivery.queued => "Sending…",
+                                    Delivery.failed => "Not sent",
+                                    Delivery.delivered => "Delivered",
+                                    Delivery.read => "Read",
+                                    _ => "Sent",
+                                  };
+                            return Padding(
+                              key:
+                                  unreadAtOpen > 0 &&
+                                      i == list.length - unreadAtOpen
+                                  ? firstUnread
+                                  : ValueKey(key),
+                              // Mock spacing: 4 dp between bubbles.
                               padding: EdgeInsets.only(
-                                top: reaction != null ? 12 : 0,
+                                top: prev == null ? 0 : 4,
                               ),
-                              child: GestureDetector(
-                                onTap: () => setState(
-                                  () => expanded = tapped ? null : key,
-                                ),
-                                onLongPress: () => react(e),
-                                child: Stack(
-                                  clipBehavior: Clip.none,
-                                  children: [
-                                    ClipRRect(
-                                      borderRadius: BorderRadius.circular(20),
-                                      child: Container(
-                                        constraints: BoxConstraints(
-                                          maxWidth: math.min(
-                                            480,
-                                            MediaQuery.sizeOf(c).width * .78,
-                                          ),
+                              child: Column(
+                                crossAxisAlignment: own
+                                    ? CrossAxisAlignment.end
+                                    : CrossAxisAlignment.start,
+                                children: [
+                                  if (p.routes.length > 1 &&
+                                      (prev == null || prev.roomId != e.roomId))
+                                    _Bookend(network: networkOf(e.roomId)),
+                                  // Quiet day dividers (stock2, 3), only where
+                                  // the calendar day changes.
+                                  if (prev == null ||
+                                      !DateUtils.isSameDay(prev.time, e.time))
+                                    _DayDivider(
+                                      dayLabel(e.time, DateTime.now()),
+                                    ),
+                                  Padding(
+                                    padding: EdgeInsets.only(
+                                      top: reaction != null ? 12 : 0,
+                                    ),
+                                    child: Builder(
+                                      builder: (bubble) => GestureDetector(
+                                        onTap: () => setState(
+                                          () => expanded = tapped ? null : key,
                                         ),
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 13,
-                                          vertical: 9,
-                                        ),
-                                        color: own ? _sent(c) : _received(c),
-                                        child: Text(
-                                          e.body,
-                                          style: type(
-                                            15,
-                                            FontWeight.w400,
-                                            own
-                                                ? Theme.of(
-                                                        c,
-                                                      )
-                                                      .colorScheme
-                                                      .onPrimaryContainer
-                                                : Theme.of(
-                                                    c,
-                                                  ).colorScheme.onSurface,
-                                          ).copyWith(height: 20 / 15),
+                                        onLongPress: () => react(e, bubble),
+                                        child: Stack(
+                                          clipBehavior: Clip.none,
+                                          children: [
+                                            ClipRRect(
+                                              borderRadius:
+                                                  BorderRadius.circular(20),
+                                              child: Container(
+                                                constraints: BoxConstraints(
+                                                  maxWidth: math.min(
+                                                    480,
+                                                    MediaQuery.sizeOf(c).width *
+                                                        .78,
+                                                  ),
+                                                ),
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 13,
+                                                      vertical: 9,
+                                                    ),
+                                                color: own
+                                                    ? _sent(c)
+                                                    : _received(c),
+                                                child: Text(
+                                                  e.body,
+                                                  style: type(
+                                                    15,
+                                                    FontWeight.w400,
+                                                    own
+                                                        ? Theme.of(
+                                                                c,
+                                                              )
+                                                              .colorScheme
+                                                              .onPrimaryContainer
+                                                        : Theme.of(
+                                                                c,
+                                                              )
+                                                              .colorScheme
+                                                              .onSurface,
+                                                  ).copyWith(height: 20 / 15),
+                                                ),
+                                              ),
+                                            ),
+                                            if (reaction != null)
+                                              Positioned(
+                                                top: -14,
+                                                left: own ? -20 : null,
+                                                right: own ? null : -20,
+                                                child: Semantics(
+                                                  label:
+                                                      'Reactions: ${e.reactions.entries.map((r) => "${r.key} ${r.value}").join(", ")}',
+                                                  child: Stack(
+                                                    children: [
+                                                      ClipPath(
+                                                        clipper:
+                                                            ReactionBorderClipper(
+                                                              isFromMe: own,
+                                                            ),
+                                                        child: ColoredBox(
+                                                          color: dark(c)
+                                                              ? Theme.of(
+                                                                  c,
+                                                                ).scaffoldBackgroundColor
+                                                              : Colors.white,
+                                                          child:
+                                                              const SizedBox.square(
+                                                                dimension: 37,
+                                                              ),
+                                                        ),
+                                                      ),
+                                                      ClipPath(
+                                                        clipper:
+                                                            ReactionClipper(
+                                                              isFromMe: own,
+                                                            ),
+                                                        child: Container(
+                                                          width: 35,
+                                                          height: 35,
+                                                          color: _sent(c),
+                                                          alignment: own
+                                                              ? Alignment
+                                                                    .topRight
+                                                              : Alignment
+                                                                    .topLeft,
+                                                          child: SizedBox.square(
+                                                            dimension: 28,
+                                                            child: Center(
+                                                              child: Text(
+                                                                _reactions[reaction] ??
+                                                                    reaction,
+                                                                style:
+                                                                    const TextStyle(
+                                                                      fontSize:
+                                                                          16,
+                                                                    ),
+                                                              ),
+                                                            ),
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
                                         ),
                                       ),
                                     ),
-                                    if (reaction != null)
-                                      Positioned(
-                                        top: -14,
-                                        left: own ? -20 : null,
-                                        right: own ? null : -20,
-                                        child: Semantics(
-                                          label:
-                                              'Reactions: ${e.reactions.entries.map((r) => "${r.key} ${r.value}").join(", ")}',
-                                          child: Stack(
-                                            children: [
-                                              ClipPath(
-                                                clipper: ReactionBorderClipper(
-                                                  isFromMe: own,
-                                                ),
-                                                child: ColoredBox(
-                                                  color: dark(c)
-                                                      ? Theme.of(
-                                                          c,
-                                                        ).scaffoldBackgroundColor
-                                                      : Colors.white,
-                                                  child: const SizedBox.square(
-                                                    dimension: 37,
-                                                  ),
-                                                ),
-                                              ),
-                                              ClipPath(
-                                                clipper: ReactionClipper(
-                                                  isFromMe: own,
-                                                ),
-                                                child: Container(
-                                                  width: 35,
-                                                  height: 35,
-                                                  color: _sent(c),
-                                                  alignment: own
-                                                      ? Alignment.topRight
-                                                      : Alignment.topLeft,
-                                                  child: SizedBox.square(
-                                                    dimension: 28,
-                                                    child: Center(
-                                                      child: Text(
-                                                        _reactions[reaction] ??
-                                                            reaction,
-                                                        style: const TextStyle(
-                                                          fontSize: 16,
-                                                        ),
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
+                                  ),
+                                  if (tapped ||
+                                      e == lastOwn ||
+                                      e.delivery == Delivery.failed ||
+                                      e.delivery == Delivery.queued)
+                                    Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                        15,
+                                        3,
+                                        15,
+                                        0,
                                       ),
-                                  ],
-                                ),
+                                      child: _stamp(
+                                        status,
+                                        e.delivery == Delivery.read &&
+                                                read == null
+                                            ? ""
+                                            : clock(read ?? e.time),
+                                        tapped
+                                            ? p.routes
+                                                  .firstWhere(
+                                                    (r) => r.roomId == e.roomId,
+                                                  )
+                                                  .network
+                                                  .label
+                                            : null,
+                                      ),
+                                    ),
+                                ],
                               ),
-                            ),
-                            if (tapped ||
-                                e == lastOwn ||
-                                e.delivery == Delivery.failed ||
-                                e.delivery == Delivery.queued)
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  15,
-                                  3,
-                                  15,
-                                  0,
-                                ),
-                                child: _stamp(
-                                  status,
-                                  e.delivery == Delivery.read && read == null
-                                      ? ""
-                                      : clock(read ?? e.time),
-                                  tapped
-                                      ? p.routes
-                                            .firstWhere(
-                                              (r) => r.roomId == e.roomId,
-                                            )
-                                            .network
-                                            .label
-                                      : null,
-                                ),
-                              ),
-                          ],
+                            );
+                          },
+                        );
+                      },
+                    ),
+                  ),
+                  // Jump up (jumpdown2, P2): a tonal pill under the header that
+                  // jumps to the first unread from when the chat was opened.
+                  if (unreadAtOpen > 0 && list.length >= unreadAtOpen)
+                    Positioned(
+                      top: 8,
+                      left: 0,
+                      right: 0,
+                      child: Center(
+                        child: _JumpPill(
+                          "$unreadAtOpen unread since ${clock(list[list.length - unreadAtOpen].time)}",
+                          onTap: () => unawaited(jumpToUnread(list.length)),
                         ),
-                      );
-                    },
-                  );
-                },
+                      ),
+                    ),
+                  // Jump down: a 40 dp circle centred over the send button,
+                  // only while scrolled up, with a dot when new messages came.
+                  if (scrolledUp)
+                    Positioned(
+                      right: 16,
+                      bottom: 8,
+                      child: _JumpDown(fresh: freshBelow, onTap: jumpDown),
+                    ),
+                ],
               ),
             ),
             if (error != null || command is MutationError)
@@ -789,6 +940,8 @@ class _ConversationState extends ConsumerState<Conversation> {
                         },
                         child: TextField(
                           controller: draft,
+                          focusNode: field,
+                          onTap: () => setState(() => panel = false),
                           readOnly: sending,
                           maxLines: 14,
                           minLines: 1,
@@ -814,10 +967,15 @@ class _ConversationState extends ConsumerState<Conversation> {
                             focusedBorder: InputBorder.none,
                             border: InputBorder.none,
                             suffixIcon: IconButton(
-                              tooltip: "Emoji",
+                              tooltip: panel ? "Keyboard" : "Emoji",
                               color: muted(c),
                               onPressed: sending ? null : emoji,
-                              icon: const Icon(Symbols.mood_rounded, size: 22),
+                              icon: Icon(
+                                panel
+                                    ? Symbols.keyboard_rounded
+                                    : Symbols.mood_rounded,
+                                size: 22,
+                              ),
                             ),
                           ),
                         ),
@@ -873,6 +1031,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                 ],
               ),
             ),
+            if (panel) EmojiPanel(onPick: (e) => unawaited(pickEmoji(e))),
           ],
         ),
       ),
@@ -912,12 +1071,148 @@ class _ConversationState extends ConsumerState<Conversation> {
       ..add(DiagnosticsProperty<bool>("capturing", capturing))
       ..add(DiagnosticsProperty<XFile?>("photo", photo))
       ..add(DiagnosticsProperty<XFile?>("document", document))
-      ..add(DiagnosticsProperty<File?>("voice", voice));
+      ..add(DiagnosticsProperty<File?>("voice", voice))
+      ..add(DiagnosticsProperty<bool>("panel", panel))
+      ..add(DiagnosticsProperty<Event?>("reactTo", reactTo))
+      ..add(DiagnosticsProperty<FocusNode>("field", field))
+      ..add(IntProperty("unreadAtOpen", unreadAtOpen))
+      ..add(DiagnosticsProperty<GlobalKey>("firstUnread", firstUnread))
+      ..add(DiagnosticsProperty<bool>("scrolledUp", scrolledUp))
+      ..add(DiagnosticsProperty<bool>("freshBelow", freshBelow))
+      ..add(IntProperty("seen", seen));
   }
 }
 
 /// Combined timeline: where one network's stretch starts, its logo, name and
 /// a hairline (Parker 23:58, bookend A).
+class _JumpPill extends StatelessWidget {
+  const new(this.label, {required this.onTap});
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext c) {
+    final s = Theme.of(c).colorScheme;
+    return Material(
+      color: s.surfaceContainerHigh,
+      shape: const StadiumBorder(),
+      elevation: 1,
+      shadowColor: Colors.black,
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 16, 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 6,
+            children: [
+              Icon(Symbols.arrow_upward_rounded, size: 18, color: s.onSurface),
+              Text(label, style: type(13, FontWeight.w500, s.onSurface)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(StringProperty("label", label))
+      ..add(ObjectFlagProperty<VoidCallback>.has("onTap", onTap));
+  }
+}
+
+class _JumpDown extends StatelessWidget {
+  const new({required this.fresh, required this.onTap});
+  final bool fresh;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext c) {
+    final s = Theme.of(c).colorScheme;
+    return Tooltip(
+      message: "Jump to newest",
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Material(
+            color: s.surfaceContainerHigh,
+            shape: const CircleBorder(),
+            elevation: 1,
+            shadowColor: Colors.black,
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: onTap,
+              child: SizedBox.square(
+                dimension: 40,
+                child: Icon(
+                  Symbols.arrow_downward_rounded,
+                  size: 20,
+                  color: s.onSurface,
+                ),
+              ),
+            ),
+          ),
+          if (fresh)
+            Positioned(
+              top: -1,
+              right: -1,
+              child: Container(
+                width: 10,
+                height: 10,
+                decoration: BoxDecoration(
+                  color: s.primary,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: s.surface, width: 2),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(FlagProperty("fresh", value: fresh, ifTrue: "new below"))
+      ..add(ObjectFlagProperty<VoidCallback>.has("onTap", onTap));
+  }
+}
+
+class _DayDivider extends StatelessWidget {
+  const new(this.label);
+  final String label;
+
+  @override
+  Widget build(BuildContext c) {
+    final line = Expanded(
+      child: Divider(height: 1, color: Theme.of(c).colorScheme.outlineVariant),
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 16, 8, 12),
+      child: Row(
+        spacing: 12,
+        children: [
+          line,
+          Text(label, style: type(12, FontWeight.w500, muted(c))),
+          line,
+        ],
+      ),
+    );
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties.add(StringProperty("label", label));
+  }
+}
+
 class _Bookend extends StatelessWidget {
   const new({required this.network});
   final Network network;

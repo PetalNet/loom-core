@@ -432,4 +432,14 @@ void ageTests() {
           .equals(("Dec 25, 2025", null));
     },
   );
+  test("day dividers go by calendar day: Today, weekday, then date", () {
+    // 00:10 today is still Today; 23:59 yesterday is already a weekday.
+    check(dayLabel(DateTime(2026, 12, 3, 0, 10), now, "en_US")).equals("Today");
+    check(dayLabel(DateTime(2026, 12, 2, 23, 59), now, "en_US"))
+        .equals("Wednesday");
+    check(dayLabel(DateTime(2026, 11, 27, 9), now, "en_US")).equals("Friday");
+    check(dayLabel(DateTime(2026, 11, 26, 23), now, "en_US")).equals("Nov 26");
+    check(dayLabel(DateTime(2025, 12, 31), now, "en_US"))
+        .equals("Dec 31, 2025");
+  });
 }

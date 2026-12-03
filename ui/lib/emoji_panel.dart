@@ -1,0 +1,207 @@
+import "package:emoji_picker_flutter/emoji_picker_flutter.dart"
+    show Category, defaultEmojiSet;
+
+import "style.dart";
+
+/// The locked emoji picker (stock1, phone 3): a panel in the keyboard's place
+/// under the composer, so the chat and the draft stay visible. A search pill,
+/// a category row in the bottom-bar pill style, then the grid. Emoji draw
+/// with Noto Color Emoji. Only the emoji data comes from emoji_picker_flutter
+/// (MIT); the picker itself is Loom's.
+class EmojiPanel extends StatefulWidget {
+  const new({required this.onPick, super.key});
+  final ValueChanged<String> onPick;
+
+  @override
+  State<EmojiPanel> createState() => _EmojiPanelState();
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties.add(
+      ObjectFlagProperty<ValueChanged<String>>.has("onPick", onPick),
+    );
+  }
+}
+
+const List<(Category?, IconData, String)> _tabs = [
+  (null, Symbols.schedule_rounded, "Recent"),
+  (Category.SMILEYS, Symbols.sentiment_satisfied_rounded, "Smileys"),
+  (Category.ANIMALS, Symbols.pets_rounded, "Animals"),
+  (Category.FOODS, Symbols.restaurant_rounded, "Food"),
+  (Category.ACTIVITIES, Symbols.sports_soccer_rounded, "Activities"),
+  (Category.TRAVEL, Symbols.flight_rounded, "Travel"),
+  (Category.OBJECTS, Symbols.lightbulb_rounded, "Objects"),
+  (Category.SYMBOLS, Symbols.favorite_rounded, "Symbols"),
+];
+
+/// Recently picked, newest first; shared by every panel in this session.
+final _recent = <String>["❤️", "😂", "👍", "😮", "😢", "🙏"];
+
+class _EmojiPanelState extends State<EmojiPanel> {
+  int tab = 1;
+  final search = TextEditingController();
+
+  @override
+  void dispose() {
+    search.dispose();
+    super.dispose();
+  }
+
+  List<String> get shown {
+    final q = search.text.trim().toLowerCase();
+    if (q.isNotEmpty) {
+      return [
+        for (final set in defaultEmojiSet)
+          for (final e in set.emoji)
+            if (e.name.toLowerCase().contains(q)) e.emoji,
+      ];
+    }
+    final cat = _tabs[tab].$1;
+    if (cat == null) return _recent;
+    return [
+      for (final e
+          in defaultEmojiSet.firstWhere((s) => s.category == cat).emoji)
+        e.emoji,
+    ];
+  }
+
+  void pick(String e) {
+    _recent
+      ..remove(e)
+      ..insert(0, e);
+    if (_recent.length > 28) _recent.removeLast();
+    widget.onPick(e);
+  }
+
+  @override
+  Widget build(BuildContext c) {
+    final s = Theme.of(c).colorScheme;
+    final list = shown;
+    return ColoredBox(
+      color: s.surfaceContainerLow,
+      child: SizedBox(
+        height: 320,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+          child: Column(
+            children: [
+              Container(
+                height: 44,
+                decoration: BoxDecoration(
+                  color: s.surfaceContainerHigh,
+                  borderRadius: BorderRadius.circular(22),
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  spacing: 12,
+                  children: [
+                    Icon(
+                      Symbols.search_rounded,
+                      size: 22,
+                      color: s.onSurfaceVariant,
+                    ),
+                    Expanded(
+                      child: TextField(
+                        controller: search,
+                        onChanged: (_) => setState(() {}),
+                        style: type(15, FontWeight.w400, s.onSurface),
+                        decoration: InputDecoration(
+                          hintText: "Search emoji",
+                          hintStyle: type(
+                            15,
+                            FontWeight.w400,
+                            s.onSurfaceVariant,
+                          ),
+                          isDense: true,
+                          filled: false,
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              Container(
+                height: 44,
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                decoration: BoxDecoration(
+                  color: s.surfaceContainer,
+                  borderRadius: BorderRadius.circular(22),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    for (final (i, t) in _tabs.indexed)
+                      Tooltip(
+                        message: t.$3,
+                        child: InkWell(
+                          customBorder: const CircleBorder(),
+                          onTap: () => setState(() {
+                            tab = i;
+                            search.clear();
+                          }),
+                          child: Container(
+                            width: 36,
+                            height: 36,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: i == tab && search.text.isEmpty
+                                  ? s.secondaryContainer
+                                  : null,
+                            ),
+                            child: Icon(
+                              t.$2,
+                              size: 20,
+                              fill: i == tab && search.text.isEmpty ? 1 : 0,
+                              color: i == tab && search.text.isEmpty
+                                  ? s.onSecondaryContainer
+                                  : s.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 6),
+              Expanded(
+                child: GridView.builder(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 50,
+                    mainAxisExtent: 38,
+                  ),
+                  itemCount: list.length,
+                  itemBuilder: (c, i) => InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: () => pick(list[i]),
+                    child: Center(
+                      child: Text(
+                        list[i],
+                        style: const TextStyle(fontSize: 26, height: 1),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(DiagnosticsProperty<int>("tab", tab))
+      ..add(DiagnosticsProperty<TextEditingController>("search", search))
+      ..add(IterableProperty<String>("shown", shown));
+  }
+}

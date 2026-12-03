@@ -34,6 +34,22 @@ import "style.dart";
   };
 }
 
+/// The quiet day divider's label (stock2, 3): "Today", the weekday within a
+/// week, then the date, with the year only when it is not this year.
+String dayLabel(DateTime t, DateTime now, [String? locale]) {
+  final days = DateTime(
+    now.year,
+    now.month,
+    now.day,
+  ).difference(DateTime(t.year, t.month, t.day)).inDays;
+  return switch (days) {
+    <= 0 => "Today",
+    < 7 => DateFormat.EEEE(locale).format(t),
+    _ when t.year == now.year => DateFormat.MMMd(locale).format(t),
+    _ => DateFormat.yMMMd(locale).format(t),
+  };
+}
+
 /// [ago] for [time], refreshed with every other label in the same bucket.
 /// Labels off screen are disposed or paused, which stops their ticks.
 class Ago extends ConsumerWidget {
