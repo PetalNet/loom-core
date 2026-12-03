@@ -523,8 +523,8 @@ impl LoomClient {
     /// Starts the classic `/v3/sync` loop. Beeper's sliding sync only returns
     /// its Synapse rooms, not the bridged `beeper.local` ones, so Loom uses
     /// v3 everywhere. Reports "running" at once (the store already holds the
-    /// rooms from the last run), then "error: …"/"running" as requests fail
-    /// and recover.
+    /// rooms from the last run), "synced" once the first response is in,
+    /// then "error: …"/"running" as requests fail and recover.
     pub async fn start_sync(&self, on_state: impl Fn(String) + SendOutsideWasm + SyncOutsideWasm + 'static) -> Result<()> {
         use std::sync::atomic::Ordering;
         if self.syncing.swap(true, Ordering::SeqCst) {
@@ -538,6 +538,7 @@ impl LoomClient {
         self.spawn(async move {
             let settings = SyncSettings::default().timeout(std::time::Duration::from_secs(30));
             let mut failing = false;
+            let mut synced = false;
             let mut backoff = 1;
             loop {
                 let res = {
@@ -564,6 +565,10 @@ impl LoomClient {
                         }
                         backoff = 1;
                         changes.send_modify(|n| *n += 1);
+                        if !synced {
+                            synced = true;
+                            on_state("synced".to_owned());
+                        }
                     }
                     Err(e) => {
                         warn!("sync: {e}");

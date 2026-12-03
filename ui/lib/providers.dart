@@ -218,7 +218,7 @@ class RoomList extends _$RoomList {
     final ready = Completer<void>();
     ref.listen(syncStatusProvider(session), (_, status) {
       if (ready.isCompleted) return;
-      if (status.value == "running") ready.complete();
+      if (status.value case "running" || "synced") ready.complete();
     }, fireImmediately: true);
     return Stream.fromFuture(ready.future).asyncExpand(
       (_) => ref.mounted

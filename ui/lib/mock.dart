@@ -644,6 +644,7 @@ class MockLoom implements LoomSession, EventAnnotations {
   @override
   Stream<String> startSync() async* {
     yield "running";
+    yield "synced";
   }
 
   @override

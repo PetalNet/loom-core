@@ -2,6 +2,7 @@
 // (Apache-2.0). Loom supplies merged rows, badge fan and unread tint; see third_party/openbubbles/NOTICE.
 import "dart:async";
 
+import "package:flutter_hooks/flutter_hooks.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:shared_preferences/shared_preferences.dart";
 
@@ -62,7 +63,7 @@ class LoomApp extends ConsumerWidget {
 
 /// Keeps the splash up until the first sync answer, so the inbox never
 /// flashes empty while the Matrix client starts.
-class _Started extends ConsumerWidget {
+class _Started extends HookConsumerWidget {
   const new({required this.session});
   final LoomSession session;
   @override
@@ -71,9 +72,17 @@ class _Started extends ConsumerWidget {
     final status = ref.watch(syncStatusProvider(session));
     final failed =
         status.hasError || (status.value?.startsWith("error") ?? false);
+    // An empty list before the first sync is not "No chats yet"; once the
+    // shell is up it stays up.
+    final shown = useRef(false);
+    if ((rooms.value?.isNotEmpty ?? false) ||
+        (rooms.hasValue && status.value == "synced") ||
+        failed) {
+      shown.value = true;
+    }
     return AnimatedSwitcher(
       duration: motion(c),
-      child: rooms.hasValue || failed
+      child: shown.value
           ? IncomingVerification(
               session: session,
               child: Shell(session: session),
