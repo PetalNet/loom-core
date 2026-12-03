@@ -19,6 +19,7 @@ Future<bool> showVerification(
       showDragHandle: true,
       isScrollControlled: true,
       isDismissible: false,
+      useRootNavigator: true,
       builder: (_) => _VerifySheet(session: session, incoming: incoming),
     ) ??
     false;

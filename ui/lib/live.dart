@@ -167,6 +167,12 @@ class LiveSession implements LoomSession {
   Future<void> retry({required String roomId, required String itemId}) =>
       _act(roomId, itemId, const rust.TimelineAction.retry());
   @override
+  Future<void> retryReaction({
+    required String roomId,
+    required String itemId,
+    required String key,
+  }) => _act(roomId, itemId, rust.TimelineAction.retryReaction(key: key));
+  @override
   Future<void> cancel({required String roomId, required String itemId}) =>
       _act(roomId, itemId, const rust.TimelineAction.cancel());
   @override

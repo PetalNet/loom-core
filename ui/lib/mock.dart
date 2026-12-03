@@ -66,6 +66,7 @@ class MockLoom implements LoomSession, EventAnnotations {
           readers: const <ReadReceipt>[],
           rejected: null,
           myReactions: const <String, String>{},
+          tapbacks: const <String, Tapback>{},
           geo: null,
           sender: null,
           senderName: null,
@@ -326,6 +327,7 @@ class MockLoom implements LoomSession, EventAnnotations {
           readers: const <ReadReceipt>[],
           rejected: null,
           myReactions: const <String, String>{},
+          tapbacks: const <String, Tapback>{},
           geo: null,
           sender: null,
           senderName: null,
@@ -355,6 +357,7 @@ class MockLoom implements LoomSession, EventAnnotations {
       readers: const <ReadReceipt>[],
       rejected: null,
       myReactions: const <String, String>{},
+      tapbacks: const <String, Tapback>{},
       geo: null,
       sender: null,
       senderName: null,
@@ -387,6 +390,7 @@ class MockLoom implements LoomSession, EventAnnotations {
           readers: const <ReadReceipt>[],
           rejected: null,
           myReactions: const <String, String>{},
+          tapbacks: const <String, Tapback>{},
           geo: null,
           sender: null,
           senderName: null,
@@ -416,6 +420,7 @@ class MockLoom implements LoomSession, EventAnnotations {
           readers: const <ReadReceipt>[],
           rejected: null,
           myReactions: const <String, String>{},
+          tapbacks: const <String, Tapback>{},
           geo: null,
           sender: who == null ? null : "@$who:example.org",
           senderName: name,
@@ -436,6 +441,7 @@ class MockLoom implements LoomSession, EventAnnotations {
       readers: const <ReadReceipt>[],
       rejected: null,
       myReactions: const <String, String>{},
+      tapbacks: const <String, Tapback>{},
       geo: null,
       sender: "@theo:example.org",
       senderName: "Theo Ellis",
@@ -455,6 +461,7 @@ class MockLoom implements LoomSession, EventAnnotations {
       readers: const <ReadReceipt>[],
       rejected: null,
       myReactions: const <String, String>{},
+      tapbacks: const <String, Tapback>{},
       geo: "geo:38.6488,-90.3108;u=20",
       sender: null,
       senderName: null,
@@ -486,6 +493,28 @@ class MockLoom implements LoomSession, EventAnnotations {
   final _reactions = <(String, String), String>{
     ("!ines-chat:example.org", "ines-p4"): "❤️",
   };
+
+  /// Tapback #5 in each state for the preview: everyone's counts, and
+  /// this account's tapbacks with their receipt step.
+  static const _tapbackDemo =
+      <String, (Map<String, int>, Map<String, Tapback>)>{
+        "ines-p0": ({"❤️": 1}, {}),
+        "ines-p1": (
+          {"👍": 1, "😂": 2},
+          {"👍": Tapback(step: "seen", retry: false)},
+        ),
+        "ines-p2": ({"‼️": 1}, {"‼️": Tapback(step: "sending", retry: false)}),
+        "ines-p3": ({"❓": 1}, {"❓": Tapback(step: "delivered", retry: false)}),
+        "ines-p5": ({"👎": 1}, {"👎": Tapback(step: "failed", retry: false)}),
+        "ines-p6": (
+          {"❤️": 1, "👍": 1},
+          {"👍": Tapback(step: "sent", retry: false)},
+        ),
+        "ines-p8": (
+          {"❤️": 1},
+          {"❤️": Tapback(step: "sent", reason: "Bridge busy", retry: true)},
+        ),
+      };
   @override
   Future<void> react({
     required String roomId,
@@ -670,11 +699,23 @@ class MockLoom implements LoomSession, EventAnnotations {
           (e) => TimelineEntry(
             edited: false,
             readBy: e.readAt == null ? [] : ["@reader:example.org"],
-            reactions: {?_reactions[(roomId, e.id)]: 1},
-            myReactions: [?_reactions[(roomId, e.id)]],
-            reactionStates: {?_reactions[(roomId, e.id)]: "sent"},
+            reactions: {
+              ...?_tapbackDemo[e.id]?.$1,
+              ?_reactions[(roomId, e.id)]: 1,
+            },
+            myReactions: [
+              ...?_tapbackDemo[e.id]?.$2.keys,
+              ?_reactions[(roomId, e.id)],
+            ],
+            reactionStates: {
+              for (final MapEntry(:key, :value)
+                  in _tapbackDemo[e.id]?.$2.entries ??
+                      <MapEntry<String, Tapback>>[])
+                key: value.step,
+              ?_reactions[(roomId, e.id)]: "sent",
+            },
             reactionBridge: const {},
-            tapbacks: const {},
+            tapbacks: _tapbackDemo[e.id]?.$2 ?? const {},
             delivery: e.delivery == Delivery.received ? null : "sent",
             readReceipts: [
               if (e.readAt case final t?)
@@ -757,6 +798,12 @@ class MockLoom implements LoomSession, EventAnnotations {
   @override
   Future<void> retry({required String roomId, required String itemId}) async {}
   @override
+  Future<void> retryReaction({
+    required String roomId,
+    required String itemId,
+    required String key,
+  }) async {}
+  @override
   Future<void> cancel({required String roomId, required String itemId}) async {}
   @override
   Future<void> sendMedia({
@@ -802,6 +849,7 @@ class MockLoom implements LoomSession, EventAnnotations {
         readers: e.readers,
         rejected: e.rejected,
         myReactions: e.myReactions,
+        tapbacks: e.tapbacks,
         geo: e.geo,
         sender: e.sender,
         senderName: e.senderName,
@@ -847,6 +895,7 @@ class MockLoom implements LoomSession, EventAnnotations {
       readers: const <ReadReceipt>[],
       rejected: null,
       myReactions: const <String, String>{},
+      tapbacks: const <String, Tapback>{},
       geo: geo,
       sender: null,
       senderName: null,

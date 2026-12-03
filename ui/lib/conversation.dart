@@ -23,12 +23,12 @@ import "lightbox.dart";
 import "location.dart";
 import "message_menu.dart";
 import "message_parts.dart";
-import "openbubbles/reaction_clipper.dart";
 import "photo.dart";
 import "providers.dart";
 import "select_text.dart";
 import "shared_media.dart";
 import "style.dart";
+import "tapback.dart";
 import "video_source.dart";
 
 // Bubbles use M3 roles, per the mocks: yours primaryContainer, theirs
@@ -962,7 +962,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                                   !_sameRun(e, next) &&
                                   !(next == null &&
                                       typers.any((t) => t.userId == e.sender));
-                              final reaction = e.reactions.keys.firstOrNull;
+                              final taps = tapbacksOf(e);
                               final read =
                                   annotations?.readTime(e.roomId, e.id) ??
                                   e.readAt;
@@ -1009,35 +1009,40 @@ class _ConversationState extends ConsumerState<Conversation> {
                                       face: face,
                                       shown: lastInRun,
                                       e: e,
-                                      child: Padding(
-                                        padding: EdgeInsets.only(
-                                          top: reaction != null ? 12 : 0,
-                                        ),
-                                        child: Builder(
-                                          builder: (bubble) => _HoverActions(
-                                            own: own,
-                                            onReact: () => startReact(e),
-                                            onReply: () => startReply(e),
-                                            onMore: () => react(e, bubble),
-                                            child: GestureDetector(
-                                              onTap:
-                                                  e.delivery ==
-                                                          Delivery.failed &&
-                                                      e.rejected == null
-                                                  ? () => unawaited(retry(e))
-                                                  : () => setState(
-                                                      () => expanded = tapped
-                                                          ? null
-                                                          : key,
-                                                    ),
-                                              onLongPress: () =>
-                                                  react(e, bubble),
-                                              onSecondaryTap: () =>
-                                                  react(e, bubble),
-                                              child: Stack(
-                                                clipBehavior: Clip.none,
-                                                children: [
-                                                  ClipRRect(
+                                      child: Builder(
+                                        builder: (bubble) => _HoverActions(
+                                          own: own,
+                                          onReact: () => startReact(e),
+                                          onReply: () => startReply(e),
+                                          onMore: () => react(e, bubble),
+                                          child: GestureDetector(
+                                            onTap:
+                                                e.delivery == Delivery.failed &&
+                                                    e.rejected == null
+                                                ? () => unawaited(retry(e))
+                                                : () => setState(
+                                                    () => expanded = tapped
+                                                        ? null
+                                                        : key,
+                                                  ),
+                                            onLongPress: () => react(e, bubble),
+                                            onSecondaryTap: () =>
+                                                react(e, bubble),
+                                            child: Stack(
+                                              clipBehavior: Clip.none,
+                                              children: [
+                                                // Room above the corner for
+                                                // the tapbacks (#5): the tail's
+                                                // small dot meets the bubble.
+                                                Padding(
+                                                  padding: taps.isEmpty
+                                                      ? EdgeInsets.zero
+                                                      : EdgeInsets.only(
+                                                          top: 29,
+                                                          left: own ? 10 : 0,
+                                                          right: own ? 0 : 10,
+                                                        ),
+                                                  child: ClipRRect(
                                                     borderRadius:
                                                         BorderRadius.circular(
                                                           20,
@@ -1088,76 +1093,36 @@ class _ConversationState extends ConsumerState<Conversation> {
                                                       ),
                                                     ),
                                                   ),
-                                                  if (reaction != null)
-                                                    Positioned(
-                                                      top: -14,
-                                                      left: own ? -20 : null,
-                                                      right: own ? null : -20,
-                                                      child: Semantics(
-                                                        label:
-                                                            'Reactions: ${e.reactions.entries.map((r) => "${r.key} ${r.value}").join(", ")}',
-                                                        child: Stack(
-                                                          children: [
-                                                            ClipPath(
-                                                              clipper:
-                                                                  ReactionBorderClipper(
-                                                                    isFromMe:
-                                                                        own,
-                                                                  ),
-                                                              child: ColoredBox(
-                                                                color: dark(c)
-                                                                    ? Theme.of(
-                                                                        c,
-                                                                      ).scaffoldBackgroundColor
-                                                                    : Colors
-                                                                          .white,
-                                                                child:
-                                                                    const SizedBox.square(
-                                                                      dimension:
-                                                                          37,
-                                                                    ),
-                                                              ),
+                                                ),
+                                                if (taps.isNotEmpty)
+                                                  Positioned(
+                                                    top: 0,
+                                                    left: own ? 0 : null,
+                                                    right: own ? null : 0,
+                                                    child: Tapbacks(
+                                                      entries: taps,
+                                                      own: own,
+                                                      label: (k) =>
+                                                          _reactions[k] ?? k,
+                                                      onToggle: (k) =>
+                                                          unawaited(
+                                                            toggleTapback(
+                                                              e,
+                                                              k,
                                                             ),
-                                                            ClipPath(
-                                                              clipper:
-                                                                  ReactionClipper(
-                                                                    isFromMe:
-                                                                        own,
-                                                                  ),
-                                                              child: Container(
-                                                                width: 35,
-                                                                height: 35,
-                                                                color: _sent(c),
-                                                                alignment: own
-                                                                    ? Alignment
-                                                                          .topRight
-                                                                    : Alignment
-                                                                          .topLeft,
-                                                                child: SizedBox.square(
-                                                                  dimension: 28,
-                                                                  child: Center(
-                                                                    child: Text(
-                                                                      _reactions[reaction] ??
-                                                                          reaction,
-                                                                      style: const TextStyle(
-                                                                        fontSize:
-                                                                            16,
-                                                                      ),
-                                                                    ),
-                                                                  ),
-                                                                ),
-                                                              ),
-                                                            ),
-                                                          ],
-                                                        ),
-                                                      ),
+                                                          ),
                                                     ),
-                                                ],
-                                              ),
+                                                  ),
+                                              ],
                                             ),
                                           ),
                                         ),
                                       ),
+                                    ),
+                                    TapbackRetry(
+                                      entries: taps,
+                                      onRetry: (k) =>
+                                          unawaited(retryTapback(e, k)),
                                     ),
                                     if (own && !tapped)
                                       DeliveryLine(
@@ -1645,6 +1610,28 @@ class _ConversationState extends ConsumerState<Conversation> {
   }
 
   /// Re-sends with the original transaction ID; never a second copy.
+  Future<void> toggleTapback(Event e, String key) async {
+    widget.tick();
+    try {
+      await widget.session.react(roomId: e.roomId, itemId: e.id, key: key);
+    } on Object {
+      if (mounted) setState(() => error = "Reaction not confirmed.");
+    }
+  }
+
+  Future<void> retryTapback(Event e, String key) async {
+    widget.tick();
+    try {
+      await widget.session.retryReaction(
+        roomId: e.roomId,
+        itemId: e.id,
+        key: key,
+      );
+    } on Object {
+      if (mounted) setState(() => error = "Retry failed.");
+    }
+  }
+
   Future<void> retry(Event e) async {
     widget.tick();
     try {

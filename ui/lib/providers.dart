@@ -376,6 +376,7 @@ Event _eventFrom(Map<String, Object?> m) => (
   readers: const <ReadReceipt>[],
   rejected: null,
   myReactions: const <String, String>{},
+  tapbacks: const <String, Tapback>{},
   geo: null,
   sender: m["s"] as String?,
   senderName: m["sn"] as String?,

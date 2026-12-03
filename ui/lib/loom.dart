@@ -73,6 +73,13 @@ abstract interface class LoomSession {
   /// that actually reached the server is never duplicated.
   Future<void> retry({required String roomId, required String itemId});
 
+  /// Re-sends this account's failed tapback [key] on the item.
+  Future<void> retryReaction({
+    required String roomId,
+    required String itemId,
+    required String key,
+  });
+
   /// Drops a failed or queued message that has not gone out.
   Future<void> cancel({required String roomId, required String itemId});
   Future<void> sendMedia({
@@ -171,6 +178,9 @@ typedef Event = ({
   /// This account's reactions by key: sending, sent, delivered, failed or
   /// failed_permanent.
   Map<String, String> myReactions,
+
+  /// This account's tapbacks by key with their receipt step (#5).
+  Map<String, Tapback> tapbacks,
 
   /// A shared location: its RFC 5870 `geo:` URI.
   String? geo,
@@ -303,6 +313,7 @@ class PeopleBook {
           readers: const <ReadReceipt>[],
           rejected: null,
           myReactions: const <String, String>{},
+          tapbacks: const <String, Tapback>{},
           geo: null,
           sender: null,
           senderName: null,
@@ -377,6 +388,7 @@ List<Event> roomEvents(String me, String roomId, List<TimelineEntry> entries) =>
                       "Not delivered")
                 : null,
             myReactions: e.reactionStates,
+            tapbacks: e.tapbacks,
             geo: e.geoUri,
             sender: e.sender,
             senderName: e.senderName,

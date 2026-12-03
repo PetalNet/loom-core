@@ -11,6 +11,7 @@ import "account.dart";
 import "ago.dart";
 import "chat_menu.dart";
 import "conversation.dart";
+import "live.dart";
 import "mock.dart";
 import "photo.dart";
 import "providers.dart";
@@ -388,6 +389,7 @@ class Inbox extends HookConsumerWidget {
                   ),
                 ],
                 const SliverToBoxAdapter(child: SizedBox(height: 12)),
+                if (!search) SliverToBoxAdapter(child: _FillProgress(session)),
                 if (visible.isEmpty && pins.isEmpty)
                   SliverFillRemaining(
                     hasScrollBody: false,
@@ -676,20 +678,34 @@ class _RowText extends StatelessWidget {
         Row(
           children: [
             Expanded(
-              child: Text.rich(
-                _hits(
-                  _snippet(_flat(preview), query),
-                  query,
-                  type(
-                    14,
-                    FontWeight.w400,
-                    bold ? cs.onSurface : cs.onSurfaceVariant,
-                  ).copyWith(letterSpacing: .25),
-                  cs.primary,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
+              // A row still filling its preview gets a skeleton line.
+              child: preview.trim().isEmpty
+                  ? Align(
+                      alignment: Alignment.centerLeft,
+                      child: Container(
+                        width: 160,
+                        height: 10,
+                        margin: const EdgeInsets.symmetric(vertical: 4),
+                        decoration: BoxDecoration(
+                          color: cs.surfaceContainerHighest,
+                          borderRadius: BorderRadius.circular(5),
+                        ),
+                      ),
+                    )
+                  : Text.rich(
+                      _hits(
+                        _snippet(_flat(preview), query),
+                        query,
+                        type(
+                          14,
+                          FontWeight.w400,
+                          bold ? cs.onSurface : cs.onSurfaceVariant,
+                        ).copyWith(letterSpacing: .25),
+                        cs.primary,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
             ),
             if (bold) ...[
               const SizedBox(width: 8),
@@ -967,5 +983,66 @@ class DirectoryPage extends HookConsumerWidget {
       ..add(
         ObjectFlagProperty<ValueChanged<Contact>>.has("onOpen", onOpen),
       );
+  }
+}
+
+/// stock1: a slim line with a real count while the inbox is still filling
+/// previews after sync, or while recovery decrypts history.
+class _FillProgress extends HookConsumerWidget {
+  const new(this.session);
+  final LoomSession session;
+
+  @override
+  Widget build(BuildContext c, WidgetRef ref) {
+    final rooms = ref.watch(roomListProvider(session)).value;
+    final s = session;
+    // History decryption has no stream; poll it while this is on screen.
+    final tick = useState(0);
+    useEffect(() {
+      if (s is! LiveSession) return null;
+      final t = Timer.periodic(
+        const Duration(seconds: 1),
+        (_) => tick.value++,
+      );
+      return t.cancel;
+    }, [s]);
+    final history = s is LiveSession
+        ? s.handle.historyProgress()
+        : const <int>[];
+    final chats = [...?rooms?.where((r) => !r.isSpace)];
+    final filled = chats.where((r) => (r.lastMessage ?? "").isNotEmpty).length;
+    final (done, total, label) = history.length == 2
+        ? (
+            history[0],
+            history[1],
+            "Decrypting history… ${history[0]} of ${history[1]} chats",
+          )
+        : (filled, chats.length, "Syncing $filled of ${chats.length} chats");
+    if (total == 0 || done >= total) return const SizedBox.shrink();
+    final cs = Theme.of(c).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 6,
+        children: [
+          Text(label, style: type(12, FontWeight.w500, cs.onSurfaceVariant)),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(2),
+            child: LinearProgressIndicator(
+              value: done / total,
+              minHeight: 3,
+              backgroundColor: cs.surfaceContainerHigh,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties.add(DiagnosticsProperty<LoomSession>("session", session));
   }
 }
