@@ -132,6 +132,11 @@ pub struct RoomSummary {
     /// A space (`m.room.create` type `m.space`), such as Beeper's
     /// per-account bridge spaces; not a chat.
     pub is_space: bool,
+    /// A bridged community channel (a Discord guild channel): Channels, not
+    /// Chats.
+    pub is_channel: bool,
+    /// A bridge bot's management chat (Beeper's "Instagram bridge bot").
+    pub is_bridge_bot: bool,
     /// Tagged `m.favourite`: Loom shows these as pinned.
     pub favourite: bool,
     /// Tagged `m.lowpriority`: Loom's Low folder.
@@ -1409,16 +1414,25 @@ pub(crate) async fn bridge_bots(room: &matrix_sdk::Room) -> std::collections::Ha
 struct Bridge {
     network: String,
     dm: bool,
+    /// A guild channel, not a DM or group DM (mautrix-discord sets the
+    /// guild as `network` and marks DMs and group DMs as room_type dm).
+    channel: bool,
+    /// Every other member is a bridge bot: a bridge's management chat.
+    bot: bool,
     identifiers: Vec<String>,
 }
 
 async fn bridge_info(room: &matrix_sdk::Room, me: Option<&matrix_sdk::ruma::UserId>) -> Bridge {
     let mut network = None;
     let mut dm = false;
+    let mut channel = false;
     for kind in ["m.bridge", "uk.half-shot.bridge"] {
         for e in raw_state(room, kind).await {
             let c = &e["content"];
             dm |= c["com.beeper.room_type"] == "dm";
+            channel |= c["protocol"]["id"].as_str().is_some_and(|p| p.contains("discord"))
+                && c["network"]["id"].as_str().is_some_and(|g| !g.is_empty())
+                && c["com.beeper.room_type"] != "dm";
             // Beeper's per-account rooms carry a bridge UUID, not a protocol.
             let id = c["protocol"]["id"].as_str().filter(|id| !id.is_empty() && !(id.len() == 36 && id.matches('-').count() == 4));
             if network.is_none() {
@@ -1427,6 +1441,7 @@ async fn bridge_info(room: &matrix_sdk::Room, me: Option<&matrix_sdk::ruma::User
         }
     }
     let mut identifiers = Vec::new();
+    let (mut others, mut bots) = (0, 0);
     // Bridged DMs are small; skip the member scan for big groups.
     if dm || room.joined_members_count() <= 4 {
         for m in raw_state(room, "m.room.member").await {
@@ -1438,7 +1453,9 @@ async fn bridge_info(room: &matrix_sdk::Room, me: Option<&matrix_sdk::ruma::User
             if network.is_none() {
                 network = c["com.beeper.bridge.service"].as_str().map(ToOwned::to_owned);
             }
+            others += 1;
             if c["com.beeper.bridge.is_bridge_bot"] == true {
+                bots += 1;
                 continue;
             }
             if let Some(ids) = c["com.beeper.bridge.identifiers"].as_array() {
@@ -1446,7 +1463,7 @@ async fn bridge_info(room: &matrix_sdk::Room, me: Option<&matrix_sdk::ruma::User
             }
         }
     }
-    Bridge { network: network.unwrap_or_else(|| "matrix".to_owned()), dm, identifiers }
+    Bridge { network: network.unwrap_or_else(|| "matrix".to_owned()), dm, channel: channel && !dm, bot: others > 0 && bots == others, identifiers }
 }
 
 const FILL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
@@ -1605,6 +1622,7 @@ async fn summarize(room: &matrix_sdk::Room) -> RoomSummary {
         (last_sender, last_message, last_ts) = (sender, Some(text), ts);
     }
     let bridge = bridge_info(room, room.own_user_id().into()).await;
+    let is_channel = bridge.channel;
     let is_direct = bridge.dm || room.is_direct().await.unwrap_or(false);
     let (network, dm_identifiers) =
         (bridge.network, if is_direct { bridge.identifiers } else { Vec::new() });
@@ -1627,6 +1645,8 @@ async fn summarize(room: &matrix_sdk::Room) -> RoomSummary {
         marked_unread: room.is_marked_unread(),
         invite: room.state() == matrix_sdk::RoomState::Invited,
         is_space: room.is_space(),
+        is_channel,
+        is_bridge_bot: bridge.bot,
         favourite: room.is_favourite(),
         low_priority: room.is_low_priority(),
         muted: room.user_defined_notification_mode().await

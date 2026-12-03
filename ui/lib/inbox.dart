@@ -98,6 +98,8 @@ class Inbox extends HookConsumerWidget {
                           ? Folder.archive
                           : filter.value == "Low"
                           ? Folder.low
+                          : filter.value == "Bridges"
+                          ? Folder.bridges
                           : Folder.inbox)) &&
               (search || r.contact.kind.name == filter.value.toLowerCase()) &&
               (r.contact.name.toLowerCase().contains(
@@ -249,7 +251,7 @@ class Inbox extends HookConsumerWidget {
                       child: Wrap(
                         spacing: 8,
                         children: [
-                          for (final f in ["All", "Archive", "Low"])
+                          for (final f in ["All", "Archive", "Low", "Bridges"])
                             // Segmented like stock3's choices: tonal
                             // stadiums, no outlines.
                             ChoiceChip(
