@@ -62,6 +62,9 @@ abstract class LoomSession implements RustOpaqueInterface {
   /// "Delete for me": hides a message on this account's devices only.
   Future<void> hideForMe({required String roomId, required String itemId});
 
+  /// Chats done and total while recovery decrypts history; empty when idle.
+  Uint32List historyProgress();
+
   /// A pending request from another of this account's devices.
   Future<String?> incomingVerification();
 
@@ -77,6 +80,9 @@ abstract class LoomSession implements RustOpaqueInterface {
     int? width,
     int? height,
   });
+
+  /// This account's avatar, a source for `media_bytes`.
+  Future<String?> ownAvatar();
 
   Future<bool> paginateBack({required String roomId, required int count});
 

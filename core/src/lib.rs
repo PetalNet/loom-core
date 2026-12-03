@@ -263,6 +263,9 @@ pub struct LoomClient {
     /// The newest verification request another of this account's devices
     /// sent us, by flow ID.
     pub(crate) incoming_verification: Arc<Mutex<Option<String>>>,
+    /// Chats done and total while history is decrypted from the backup
+    /// after recovery; None when idle.
+    history: Arc<Mutex<Option<(u32, u32)>>>,
 }
 
 /// Session record and SDK store. Native keeps both under the app's private
@@ -409,6 +412,7 @@ impl LoomClient {
             rescued: Default::default(),
             hidden: Default::default(),
             incoming_verification: incoming,
+            history: Default::default(),
             resent: Default::default(),
             tasks: Mutex::new(Vec::new()),
         }
@@ -495,6 +499,17 @@ impl LoomClient {
 
     pub fn user_id(&self) -> String {
         self.client.user_id().map(|u| u.to_string()).unwrap_or_default()
+    }
+
+    /// This account's avatar as a `media_bytes` source: the cached one,
+    /// else the server's.
+    pub async fn own_avatar(&self) -> Option<String> {
+        let account = self.client.account();
+        let url = match account.get_cached_avatar_url().await {
+            Ok(Some(u)) => Some(u),
+            _ => account.get_avatar_url().await.ok().flatten(),
+        };
+        url.and_then(|u| avatar_source(&u))
     }
 
     pub fn data_dir(&self) -> &Path {
@@ -824,18 +839,27 @@ impl LoomClient {
         let key = recovery_key.trim().replace('-', " ");
         self.client.encryption().recovery().recover(&key).await.sdk()?;
         // Events that failed to decrypt before now never ask the backup again.
-        let (client, rescued) = (self.client.clone(), self.rescued.clone());
+        let (client, rescued, history) = (self.client.clone(), self.rescued.clone(), self.history.clone());
         self.spawn(async move {
             let Some(ec) = client.event_cache() else { return };
-            for room in client.joined_rooms() {
+            let rooms = client.joined_rooms();
+            let total = rooms.len() as u32;
+            for (i, room) in rooms.iter().enumerate() {
+                *history.lock().unwrap() = Some((i as u32, total));
                 if let Ok((cache, _drop)) = ec.room(room.room_id()).await
                     && let Ok(events) = cache.events().await
                 {
                     rescue_utds(&client, &rescued, room.room_id(), &events).await;
                 }
             }
+            *history.lock().unwrap() = None;
         });
         Ok(())
+    }
+
+    /// (chats done, total) while recovery decrypts history; None when idle.
+    pub fn history_progress(&self) -> Option<(u32, u32)> {
+        *self.history.lock().unwrap()
     }
 
     pub async fn e2ee_status(&self) -> Result<E2eeStatus> {
@@ -1434,7 +1458,7 @@ async fn summarize(room: &matrix_sdk::Room) -> RoomSummary {
         (bridge.network, if is_direct { bridge.identifiers } else { Vec::new() });
     let avatar = match room.avatar_url() {
         Some(u) => Some(u),
-        None if is_direct => room.heroes().await.into_iter().find_map(|h| h.avatar_url),
+        None if is_direct => dm_avatar(room).await,
         None => None,
     };
     RoomSummary {
@@ -1458,6 +1482,23 @@ async fn summarize(room: &matrix_sdk::Room) -> RoomSummary {
         archived: archived(room, last_ts).await,
         avatar: avatar.and_then(|u| avatar_source(&u)),
     }
+}
+
+/// A DM's partner's avatar: from the room's heroes, else their member
+/// event in the store (bridged DMs often send only that).
+async fn dm_avatar(room: &matrix_sdk::Room) -> Option<matrix_sdk::ruma::OwnedMxcUri> {
+    let heroes = room.heroes().await;
+    if let Some(u) = heroes.iter().find_map(|h| h.avatar_url.clone()) {
+        return Some(u);
+    }
+    for h in &heroes {
+        if let Ok(Some(m)) = room.get_member_no_sync(&h.user_id).await {
+            if let Some(u) = m.avatar_url() {
+                return Some(u.to_owned());
+            }
+        }
+    }
+    None
 }
 
 /// Archived while nothing happened after it was archived: Beeper brings a

@@ -538,6 +538,18 @@ impl LoomSession {
         on_rt(async move { c.request_sas(&device_id).await }).await
     }
 
+    /// This account's avatar, a source for `media_bytes`.
+    pub async fn own_avatar(&self) -> Result<Option<String>> {
+        let c = self.inner.clone();
+        Ok(on_rt(async move { Ok::<_, anyhow::Error>(c.own_avatar().await) }).await?)
+    }
+
+    /// Chats done and total while recovery decrypts history; empty when idle.
+    #[frb(sync)]
+    pub fn history_progress(&self) -> Vec<u32> {
+        self.inner.history_progress().map(|(d, t)| vec![d, t]).unwrap_or_default()
+    }
+
     /// Asks every other device of this account; the first to accept wins.
     pub async fn request_self_verification(&self) -> Result<String> {
         let c = self.inner.clone();

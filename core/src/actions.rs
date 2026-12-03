@@ -546,7 +546,19 @@ impl LoomClient {
         flow_id: &str,
     ) -> Result<(&'static str, Option<(u16, u16, u16)>, Vec<(String, String)>)> {
         use VerificationRequestState::*;
-        let req = self.verification_request(flow_id).await?;
+        // The SDK forgets a request once it ends; the device's trust then
+        // says how it ended.
+        let Ok(req) = self.verification_request(flow_id).await else {
+            let trusted = self
+                .client
+                .encryption()
+                .get_own_device()
+                .await
+                .ok()
+                .flatten()
+                .is_some_and(|d| d.is_cross_signed_by_owner());
+            return Ok((if trusted { "done" } else { "cancelled" }, None, vec![]));
+        };
         Ok(match req.state() {
             Created { .. } => ("requested", None, vec![]),
             Requested { .. } => ("incoming", None, vec![]),
