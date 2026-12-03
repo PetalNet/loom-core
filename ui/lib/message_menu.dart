@@ -165,7 +165,7 @@ class _MessageMenuState extends State<_MessageMenu> {
     void pick(MessageChoice v) => Navigator.pop(c, v);
 
     final rows = <Widget>[
-      const _Row(Symbols.reply_rounded, "Reply", null),
+      _Row(Symbols.reply_rounded, "Reply", () => pick(MessageAction.reply)),
       if (own)
         _Row(Symbols.edit_rounded, "Edit", () => pick(MessageAction.edit)),
       if (copied)
