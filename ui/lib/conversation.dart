@@ -990,13 +990,11 @@ class _ConversationState extends ConsumerState<Conversation> {
                               }
                               if (typers.isNotEmpty && k == 0) {
                                 return _TypingBubble(
-                                  face: group
-                                      ? _SenderFace(
-                                          session: widget.session,
-                                          name: typers.first.name,
-                                          avatar: typers.first.avatar,
-                                        )
-                                      : null,
+                                  face: _SenderFace(
+                                    session: widget.session,
+                                    name: typers.first.name,
+                                    avatar: typers.first.avatar,
+                                  ),
                                 );
                               }
                               final j = typers.isEmpty ? k : k - 1;
@@ -1020,16 +1018,15 @@ class _ConversationState extends ConsumerState<Conversation> {
                               }
                               final own = e.delivery != Delivery.received;
                               final key = (e.roomId, e.id);
-                              final original =
-                                  originals[(e.roomId, e.reply?.eventId)];
-                              // Groups show who wrote what (stock2 5-7,
-                              // msgstates2): the name above the first bubble
-                              // of a run, the face beside its last. DMs
-                              // show neither.
+                              final original = originals[(e.roomId, e.reply?.eventId)];
+                              // Who wrote what (stock2 5-7, Beeper): the
+                              // name above the first bubble of a run, the
+                              // face beside its last.
                               final next = i + 1 < list.length
                                   ? list[i + 1]
                                   : null;
-                              final face = group && !own;
+                              // Every chat, DMs too (Parker's Beeper comparison, 12-03).
+                              final face = !own;
                               final firstInRun = !_sameRun(prev, e);
                               final lastInRun =
                                   !_sameRun(e, next) &&
@@ -1050,209 +1047,236 @@ class _ConversationState extends ConsumerState<Conversation> {
                                       Delivery.read => "Read",
                                       _ => "Sent",
                                     };
-                              return AnimatedContainer(
-                                duration: const Duration(milliseconds: 300),
-                                color: _flash == key
-                                    ? Theme.of(c).colorScheme.primary
-                                          .withValues(alpha: .16)
-                                    : Colors.transparent,
+                              return Padding(
                                 key: _rows[key],
-                                // Mock spacing: 4 dp between bubbles.
+                                // Runs sit 2 dp apart, runs 8 dp.
                                 padding: EdgeInsets.only(
-                                  top: prev == null ? 0 : 4,
+                                  top: prev == null
+                                      ? 0
+                                      : firstInRun
+                                      ? 8
+                                      : 2,
                                 ),
-                                child: Column(
-                                  crossAxisAlignment: own
-                                      ? CrossAxisAlignment.end
-                                      : CrossAxisAlignment.start,
-                                  children: [
-                                    if (p.routes.length > 1 &&
-                                        (prev == null ||
-                                            prev.roomId != e.roomId))
-                                      _Bookend(network: networkOf(e.roomId)),
-                                    // Quiet day dividers (stock2, 3), only where
-                                    // the calendar day changes.
-                                    if (prev == null ||
-                                        !DateUtils.isSameDay(prev.time, e.time))
-                                      _DayDivider(
-                                        dayLabel(e.time, DateTime.now()),
-                                      ),
-                                    if (face && firstInRun) _SenderName(e),
-                                    _withFace(
-                                      session: widget.session,
-                                      face: face,
-                                      shown: lastInRun,
-                                      e: e,
-                                      child: SwipeToReply(
-                                        own: own,
-                                        onReply: () => startReply(e),
-                                        child: Builder(
-                                          builder: (bubble) => _HoverActions(
-                                            own: own,
-                                            onReact: () => startReact(e),
-                                            onReply: () => startReply(e),
-                                            onMore: () => react(e, bubble),
-                                            child: GestureDetector(
-                                              onTap:
-                                                  e.delivery ==
-                                                          Delivery.failed &&
-                                                      e.rejected == null
-                                                  ? () => unawaited(retry(e))
-                                                  : () => setState(
-                                                      () => expanded = tapped
-                                                          ? null
-                                                          : key,
-                                                    ),
-                                              onLongPress: () =>
-                                                  react(e, bubble),
-                                              onSecondaryTap: () =>
-                                                  react(e, bubble),
-                                              child: Stack(
-                                                clipBehavior: Clip.none,
-                                                children: [
-                                                  // Room above the corner for
-                                                  // the tapbacks (#5): the tail's
-                                                  // small dot meets the bubble.
-                                                  Padding(
-                                                    padding: taps.isEmpty
-                                                        ? EdgeInsets.zero
-                                                        : EdgeInsets.only(
-                                                            top: 29,
-                                                            left: own ? 10 : 0,
-                                                            right: own ? 0 : 10,
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 300),
+                                  decoration: BoxDecoration(
+                                    color: _flash == key
+                                        ? Theme.of(c).colorScheme.primary
+                                              .withValues(alpha: .16)
+                                        : Colors.transparent,
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment: own
+                                        ? CrossAxisAlignment.end
+                                        : CrossAxisAlignment.start,
+                                    children: [
+                                      if (p.routes.length > 1 &&
+                                          (prev == null ||
+                                              prev.roomId != e.roomId))
+                                        _Bookend(
+                                          network: networkOf(e.roomId),
+                                        ),
+                                      // Quiet day dividers (stock2, 3), only where
+                                      // the calendar day changes.
+                                      if (prev == null ||
+                                          !DateUtils.isSameDay(
+                                            prev.time,
+                                            e.time,
+                                          ))
+                                        _DayDivider(
+                                          dayLabel(e.time, DateTime.now()),
+                                        ),
+                                      // A 1:1 header already says who it is.
+                                      if (group && face && firstInRun)
+                                        _SenderName(e),
+                                      _withFace(
+                                        session: widget.session,
+                                        face: face,
+                                        shown: lastInRun,
+                                        e: e,
+                                        child: SwipeToReply(
+                                          own: own,
+                                          onReply: () => startReply(e),
+                                          child: Builder(
+                                            builder: (bubble) => _HoverActions(
+                                              own: own,
+                                              onReact: () => startReact(e),
+                                              onReply: () => startReply(e),
+                                              onMore: () => react(e, bubble),
+                                              child: GestureDetector(
+                                                onTap:
+                                                    e.delivery ==
+                                                            Delivery.failed &&
+                                                        e.rejected == null
+                                                    ? () => unawaited(retry(e))
+                                                    : () => setState(
+                                                        () => expanded = tapped
+                                                            ? null
+                                                            : key,
+                                                      ),
+                                                onLongPress: () =>
+                                                    react(e, bubble),
+                                                onSecondaryTap: () =>
+                                                    react(e, bubble),
+                                                child: Stack(
+                                                  clipBehavior: Clip.none,
+                                                  children: [
+                                                    // Room above the corner for
+                                                    // the tapbacks (#5): the tail's
+                                                    // small dot meets the bubble.
+                                                    Padding(
+                                                      padding: taps.isEmpty
+                                                          ? EdgeInsets.zero
+                                                          : EdgeInsets.only(
+                                                              top: 29,
+                                                              left: own
+                                                                  ? 10
+                                                                  : 0,
+                                                              right: own
+                                                                  ? 0
+                                                                  : 10,
+                                                            ),
+                                                      child: ClipRRect(
+                                                        borderRadius: _corners(
+                                                          own: own,
+                                                          first: firstInRun,
+                                                          last: !_sameRun(
+                                                            e,
+                                                            next,
                                                           ),
-                                                    child: ClipRRect(
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                            20,
+                                                        ),
+                                                        child: Container(
+                                                          constraints: BoxConstraints(
+                                                            maxWidth: math.min(
+                                                              480,
+                                                              MediaQuery.sizeOf(
+                                                                    c,
+                                                                  ).width *
+                                                                  .78,
+                                                            ),
                                                           ),
-                                                      child: Container(
-                                                        constraints:
-                                                            BoxConstraints(
-                                                              maxWidth: math.min(
-                                                                480,
-                                                                MediaQuery.sizeOf(
+                                                          padding: _isTile(e)
+                                                              ? EdgeInsets.zero
+                                                              : const EdgeInsets.symmetric(
+                                                                  horizontal:
+                                                                      13,
+                                                                  vertical: 9,
+                                                                ),
+                                                          decoration: BoxDecoration(
+                                                            color:
+                                                                e.delivery ==
+                                                                        Delivery
+                                                                            .failed ||
+                                                                    _isTile(e)
+                                                                ? null
+                                                                : own
+                                                                ? _sent(c)
+                                                                : _received(
+                                                                    c,
+                                                                  ),
+                                                            border:
+                                                                e.delivery ==
+                                                                    Delivery
+                                                                        .failed
+                                                                ? Border.all(
+                                                                    color: Theme.of(
                                                                       c,
-                                                                    ).width *
-                                                                    .78,
-                                                              ),
-                                                            ),
-                                                        padding: _isTile(e)
-                                                            ? EdgeInsets.zero
-                                                            : const EdgeInsets.symmetric(
-                                                                horizontal: 13,
-                                                                vertical: 9,
-                                                              ),
-                                                        decoration: BoxDecoration(
-                                                          color:
-                                                              e.delivery ==
-                                                                      Delivery
-                                                                          .failed ||
-                                                                  _isTile(e)
-                                                              ? null
-                                                              : own
-                                                              ? _sent(c)
-                                                              : _received(c),
-                                                          border:
-                                                              e.delivery ==
-                                                                  Delivery
-                                                                      .failed
-                                                              ? Border.all(
-                                                                  color:
-                                                                      Theme.of(
-                                                                            c,
-                                                                          )
-                                                                          .colorScheme
-                                                                          .error,
-                                                                  width: 1.5,
-                                                                )
-                                                              : null,
-                                                          borderRadius:
-                                                              BorderRadius.circular(
-                                                                20,
-                                                              ),
-                                                        ),
-                                                        child: _content(
-                                                          c,
-                                                          e,
-                                                          own,
-                                                          original == null ? null : () => unawaited(jumpToEvent(list[original], older: original < i)),
+                                                                    ).colorScheme.error,
+                                                                    width: 1.5,
+                                                                  )
+                                                                : null,
+                                                            borderRadius:
+                                                                _corners(
+                                                                  own: own,
+                                                                  first:
+                                                                      firstInRun,
+                                                                  last:
+                                                                      !_sameRun(
+                                                                        e,
+                                                                        next,
+                                                                      ),
+                                                                ),
+                                                          ),
+                                                          child: _content(
+                                                            c,
+                                                            e,
+                                                            own,
+                                                            original == null ? null : () => unawaited(jumpToEvent(list[original], older: original < i)),
+                                                          ),
                                                         ),
                                                       ),
                                                     ),
-                                                  ),
-                                                  if (taps.isNotEmpty)
-                                                    Positioned(
-                                                      top: 0,
-                                                      left: own ? 0 : null,
-                                                      right: own ? null : 0,
-                                                      child: Tapbacks(
-                                                        entries: taps,
-                                                        own: own,
-                                                        label: (k) =>
-                                                            _reactions[k] ?? k,
-                                                        onToggle: (k) =>
-                                                            unawaited(
-                                                              toggleTapback(
-                                                                e,
-                                                                k,
+                                                    if (taps.isNotEmpty)
+                                                      Positioned(
+                                                        top: 0,
+                                                        left: own ? 0 : null,
+                                                        right: own ? null : 0,
+                                                        child: Tapbacks(
+                                                          entries: taps,
+                                                          own: own,
+                                                          label: (k) =>
+                                                              _reactions[k] ??
+                                                              k,
+                                                          onToggle: (k) =>
+                                                              unawaited(
+                                                                toggleTapback(
+                                                                  e,
+                                                                  k,
+                                                                ),
                                                               ),
-                                                            ),
+                                                        ),
                                                       ),
-                                                    ),
-                                                ],
+                                                  ],
+                                                ),
                                               ),
                                             ),
                                           ),
                                         ),
                                       ),
-                                    ),
-                                    TapbackRetry(
-                                      entries: taps,
-                                      onRetry: (k) =>
-                                          unawaited(retryTapback(e, k)),
-                                    ),
-                                    // Image tiles carry time and receipt
-                                    // on their corner instead.
-                                    if (own &&
-                                        !tapped &&
-                                        (!_isTile(e) ||
-                                            (group &&
-                                                (facesAt[key]?.isNotEmpty ??
-                                                    false))))
-                                      DeliveryLine(
-                                        event: e,
-                                        readers: facesAt[key] ?? const [],
-                                        group: group,
-                                        showRead: e == lastRead,
-                                        names: (id) => _name(list, id),
+                                      TapbackRetry(
+                                        entries: taps,
+                                        onRetry: (k) =>
+                                            unawaited(retryTapback(e, k)),
                                       ),
-                                    if (tapped)
-                                      Padding(
-                                        padding: const EdgeInsets.fromLTRB(
-                                          15,
-                                          3,
-                                          15,
-                                          0,
+                                      // A tile stamp doesn't replace group reader faces.
+                                      if (own && !tapped && (!_isTile(e) ||
+                                          (group && (facesAt[key]?.isNotEmpty ?? false))))
+                                        DeliveryLine(
+                                          event: e,
+                                          readers: facesAt[key] ?? const [],
+                                          group: group,
+                                          showRead: e == lastRead,
+                                          names: (id) => _name(list, id),
                                         ),
-                                        child: _stamp(
-                                          status,
-                                          e.delivery == Delivery.read &&
-                                                  read == null
-                                              ? ""
-                                              : clock(read ?? e.time),
-                                          tapped
-                                              ? p.routes
-                                                    .firstWhere(
-                                                      (r) =>
-                                                          r.roomId == e.roomId,
-                                                    )
-                                                    .network
-                                                    .label
-                                              : null,
+                                      if (tapped)
+                                        Padding(
+                                          padding: const EdgeInsets.fromLTRB(
+                                            15,
+                                            3,
+                                            15,
+                                            0,
+                                          ),
+                                          child: _stamp(
+                                            status,
+                                            e.delivery == Delivery.read &&
+                                                    read == null
+                                                ? ""
+                                                : clock(read ?? e.time),
+                                            tapped
+                                                ? p.routes
+                                                      .firstWhere(
+                                                        (r) =>
+                                                            r.roomId ==
+                                                            e.roomId,
+                                                      )
+                                                      .network
+                                                      .label
+                                                : null,
+                                          ),
                                         ),
-                                      ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               );
                             },
@@ -2550,11 +2574,35 @@ double _pulse(double x) => x < .5 ? 1 - (x * 4 - 1).abs() : 0;
 
 /// Same run: consecutive received messages from one sender in one room
 /// within the 5 min cluster window.
+/// Radius 20 with tucked corners on the sender's side inside a run.
+BorderRadius _corners({
+  required bool own,
+  required bool first,
+  required bool last,
+}) {
+  const r = Radius.circular(20);
+  const t = Radius.circular(6);
+  return own
+      ? BorderRadius.only(
+          topLeft: r,
+          bottomLeft: r,
+          topRight: first ? r : t,
+          bottomRight: last ? r : t,
+        )
+      : BorderRadius.only(
+          topRight: r,
+          bottomRight: r,
+          topLeft: first ? r : t,
+          bottomLeft: last ? r : t,
+        );
+}
+
 bool _sameRun(Event? a, Event? b) =>
     a != null &&
     b != null &&
-    a.delivery == Delivery.received &&
-    b.delivery == Delivery.received &&
+    a.delivery != Delivery.system &&
+    b.delivery != Delivery.system &&
+    (a.delivery == Delivery.received) == (b.delivery == Delivery.received) &&
     a.sender != null &&
     a.sender == b.sender &&
     a.roomId == b.roomId &&
