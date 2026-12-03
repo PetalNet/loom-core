@@ -561,8 +561,12 @@ class Avatar extends ConsumerWidget {
     // cut out of the avatar by a 2 dp surface ring. The ring sits inside
     // the avatar's square bounds so nothing pokes past its lower-right
     // edge (review 12-03); more networks fan out to the left.
-    final mark = size >= 56 ? 20.0 : 16.0;
-    const ring = 2.0;
+    // Small avatars take a 14 dp mark and a 1.5 dp ring, inside the
+    // avatar's bounds, so the ring's rounded corner clears a centred
+    // initial (review 12-03); desktop9's 16 dp mark only fits by
+    // overhanging the circle, which round 3 ruled out.
+    final mark = size >= 56 ? 20.0 : 14.0;
+    final ring = size >= 56 ? 2.0 : 1.5;
     final step = mark * .75;
     final bg = Theme.of(c).scaffoldBackgroundColor;
     return SizedBox(
@@ -575,7 +579,9 @@ class Avatar extends ConsumerWidget {
             child: Container(
               width: size,
               height: size,
-              color: plate(c),
+              // A visible tonal circle on both the sidebar and the pane
+              // (review 12-03), so the badge sits on something.
+              color: Theme.of(c).colorScheme.surfaceContainerHighest,
               alignment: Alignment.center,
               child: photo != null
                   ? Image.asset(
@@ -598,10 +604,14 @@ class Avatar extends ConsumerWidget {
                           .map((s) => s.characters.first.toUpperCase())
                           .join(),
                       textAlign: TextAlign.center,
-                      style: type(size * .4, FontWeight.w500).copyWith(
-                        height: 1,
-                        leadingDistribution: TextLeadingDistribution.even,
-                      ),
+                      style:
+                          type(
+                            size * (size >= 56 ? .4 : .36),
+                            FontWeight.w500,
+                          ).copyWith(
+                            height: 1,
+                            leadingDistribution: TextLeadingDistribution.even,
+                          ),
                     )
                   : Icon(
                       p.kind == Kind.chats
@@ -617,7 +627,7 @@ class Avatar extends ConsumerWidget {
                               "dispatch" => Symbols.newspaper_rounded,
                               _ => Symbols.smart_toy_rounded,
                             },
-                      size: size * .48,
+                      size: size * (size >= 56 ? .48 : .44),
                     ),
             ),
           ),
@@ -630,12 +640,29 @@ class Avatar extends ConsumerWidget {
                 height: mark + 2 * ring,
                 child: Stack(
                   children: [
+                    for (final (i, n) in shown.indexed)
+                      Positioned(
+                        right: (shown.length - 1 - i) * step,
+                        top: 0,
+                        child: Container(
+                          padding: EdgeInsets.all(ring),
+                          decoration: BoxDecoration(
+                            color: bg,
+                            borderRadius: BorderRadius.circular(
+                              mark * .35 + ring,
+                            ),
+                          ),
+                          child: Mark(n, size: mark, element: p.id == "theo"),
+                        ),
+                      ),
+                    // The +N pill draws last, on top of the fan, so a mark
+                    // never covers its count (review 12-03).
                     if (extra > 0)
                       Positioned(
                         left: 0,
                         top: 0,
                         child: Container(
-                          padding: const EdgeInsets.all(ring),
+                          padding: EdgeInsets.all(ring),
                           decoration: BoxDecoration(
                             color: bg,
                             borderRadius: BorderRadius.circular(
@@ -661,21 +688,6 @@ class Avatar extends ConsumerWidget {
                               ).copyWith(height: 1),
                             ),
                           ),
-                        ),
-                      ),
-                    for (final (i, n) in shown.indexed)
-                      Positioned(
-                        right: (shown.length - 1 - i) * step,
-                        top: 0,
-                        child: Container(
-                          padding: const EdgeInsets.all(ring),
-                          decoration: BoxDecoration(
-                            color: bg,
-                            borderRadius: BorderRadius.circular(
-                              mark * .35 + ring,
-                            ),
-                          ),
-                          child: Mark(n, size: mark, element: p.id == "theo"),
                         ),
                       ),
                   ],

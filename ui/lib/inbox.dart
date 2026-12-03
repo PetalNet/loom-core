@@ -87,11 +87,20 @@ class Inbox extends HookConsumerWidget {
               (r.contact.name.toLowerCase().contains(
                     query.value.toLowerCase(),
                   ) ||
-                  r.latest.body.toLowerCase().contains(
+                  _flat(r.latest.body).toLowerCase().contains(
                     query.value.toLowerCase(),
                   )),
         )
         .toList();
+    // Search ranks name matches above message matches (review 12-03); the
+    // sort is stable, so each group keeps its recency order.
+    if (query.value.isNotEmpty) {
+      final q = query.value.toLowerCase();
+      final order = {for (final (i, r) in visible.indexed) r: i};
+      int rank(ThreadRow r) =>
+          (r.contact.name.toLowerCase().contains(q) ? 0 : 1 << 20) + order[r]!;
+      visible.sort((a, b) => rank(a) - rank(b));
+    }
     // The top grid (desktop9): pinned people, else the people you talked to
     // most recently. Loom has no message-frequency data yet, so recency of
     // one-to-one chats stands in for "frequent".
@@ -372,6 +381,7 @@ class Inbox extends HookConsumerWidget {
                                           ? r.latest.body
                                           : "$server · ${r.latest.body}",
                                       unread: unread,
+                                      query: query.value,
                                     ),
                                   ),
                                 ],
@@ -465,17 +475,49 @@ class _Count extends StatelessWidget {
   }
 }
 
+/// One line of text: a message body's line breaks would hide everything
+/// after them in a one-line preview.
+String _flat(String s) => s.replaceAll(RegExp(r"\s+"), " ").trim();
+
+/// A match deep in a long message starts the preview just before it.
+String _snippet(String text, String q) {
+  final i = q.isEmpty ? -1 : text.toLowerCase().indexOf(q.toLowerCase());
+  return i > 24 ? "…${text.substring(i - 16)}" : text;
+}
+
+/// [text] with every case-insensitive match of [q] in bold.
+TextSpan _hits(String text, String q, TextStyle style, Color hit) {
+  if (q.isEmpty) return TextSpan(text: text, style: style);
+  final lower = text.toLowerCase();
+  final needle = q.toLowerCase();
+  final strong = style.copyWith(fontWeight: FontWeight.w800, color: hit);
+  final spans = <TextSpan>[];
+  var at = 0;
+  for (var i = lower.indexOf(needle); i >= 0; i = lower.indexOf(needle, at)) {
+    if (i > at) spans.add(TextSpan(text: text.substring(at, i)));
+    spans.add(TextSpan(text: text.substring(i, i + q.length), style: strong));
+    at = i + q.length;
+  }
+  if (at < text.length) spans.add(TextSpan(text: text.substring(at)));
+  return TextSpan(style: style, children: spans);
+}
+
 class _RowText extends StatelessWidget {
   const new({
     required this.name,
     required this.time,
     required this.preview,
     required this.unread,
+    this.query = "",
   });
   final String name;
   final DateTime time;
   final String preview;
   final int unread;
+
+  /// Search text: matches in the name and preview are bold, so it is
+  /// obvious why a row is listed.
+  final String query;
 
   @override
   Widget build(BuildContext c) {
@@ -490,15 +532,19 @@ class _RowText extends StatelessWidget {
           textBaseline: TextBaseline.alphabetic,
           children: [
             Expanded(
-              child: Text(
-                name,
+              child: Text.rich(
+                _hits(
+                  name,
+                  query,
+                  type(
+                    16,
+                    bold ? FontWeight.w700 : FontWeight.w500,
+                    cs.onSurface,
+                  ).copyWith(letterSpacing: .15),
+                  cs.primary,
+                ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: type(
-                  16,
-                  bold ? FontWeight.w700 : FontWeight.w500,
-                  cs.onSurface,
-                ).copyWith(letterSpacing: .15),
               ),
             ),
             const SizedBox(width: 8),
@@ -516,15 +562,19 @@ class _RowText extends StatelessWidget {
         Row(
           children: [
             Expanded(
-              child: Text(
-                preview,
+              child: Text.rich(
+                _hits(
+                  _snippet(_flat(preview), query),
+                  query,
+                  type(
+                    14,
+                    FontWeight.w400,
+                    bold ? cs.onSurface : cs.onSurfaceVariant,
+                  ).copyWith(letterSpacing: .25),
+                  cs.primary,
+                ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: type(
-                  14,
-                  FontWeight.w400,
-                  bold ? cs.onSurface : cs.onSurfaceVariant,
-                ).copyWith(letterSpacing: .25),
               ),
             ),
             if (bold) ...[
@@ -544,7 +594,8 @@ class _RowText extends StatelessWidget {
       ..add(StringProperty("name", name))
       ..add(DiagnosticsProperty<DateTime>("time", time))
       ..add(StringProperty("preview", preview))
-      ..add(IntProperty("unread", unread));
+      ..add(IntProperty("unread", unread))
+      ..add(StringProperty("query", query));
   }
 }
 
