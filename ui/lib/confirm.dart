@@ -3,7 +3,8 @@ import "style.dart";
 /// The locked confirm dialog (confirm2, L1): a 28 dp card centred over a
 /// scrim with a Loom-type title, the thing being acted on, an optional
 /// network line, and pill buttons like the composer's. Returns true only on
-/// the action button.
+/// the action button. A [destructive] action, such as Delete, takes the
+/// error colour; others, such as sending a location, the primary tonal pill.
 Future<bool> confirm(
   BuildContext context, {
   required String title,
@@ -12,6 +13,7 @@ Future<bool> confirm(
   Widget? subject,
   Network? network,
   String? note,
+  bool destructive = true,
 }) async =>
     await showDialog<bool>(
       context: context,
@@ -92,7 +94,16 @@ Future<bool> confirm(
                     spacing: 8,
                     children: [
                       pill("Cancel", s.surfaceContainer, s.onSurface, false),
-                      pill(action, s.error, s.onError, true, icon),
+                      if (destructive)
+                        pill(action, s.error, s.onError, true, icon)
+                      else
+                        pill(
+                          action,
+                          s.primaryContainer,
+                          s.onPrimaryContainer,
+                          true,
+                          icon,
+                        ),
                     ],
                   ),
                 ],

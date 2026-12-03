@@ -23,6 +23,7 @@ class Lightbox extends HookWidget {
     required this.items,
     required this.initial,
     required this.sender,
+    required this.avatar,
     required this.network,
     required this.onReply,
     required this.onReact,
@@ -37,6 +38,9 @@ class Lightbox extends HookWidget {
   /// The sender's name for an event ("You" for your own).
   final String Function(Event) sender;
 
+  /// The sender's 32 dp avatar for the header (lightbox2).
+  final Widget Function(Event) avatar;
+
   /// The network an event came through.
   final Network Function(Event) network;
   final ValueChanged<Event> onReply;
@@ -48,6 +52,7 @@ class Lightbox extends HookWidget {
     required List<Event> items,
     required Event at,
     required String Function(Event) sender,
+    required Widget Function(Event) avatar,
     required Network Function(Event) network,
     required ValueChanged<Event> onReply,
     required ValueChanged<Event> onReact,
@@ -60,6 +65,7 @@ class Lightbox extends HookWidget {
         items: items,
         initial: math.max(0, items.indexWhere((e) => e.id == at.id)),
         sender: sender,
+        avatar: avatar,
         network: network,
         onReply: onReply,
         onReact: onReact,
@@ -165,6 +171,8 @@ class Lightbox extends HookWidget {
                                 icon: const Icon(Symbols.close_rounded),
                               ),
                               const SizedBox(width: 4),
+                              avatar(e),
+                              const SizedBox(width: 12),
                               Expanded(
                                 child: Column(
                                   mainAxisAlignment: MainAxisAlignment.center,
@@ -563,6 +571,7 @@ class Lightbox extends HookWidget {
       ..add(IterableProperty<Event>("items", items))
       ..add(IntProperty("initial", initial))
       ..add(ObjectFlagProperty<String Function(Event)>.has("sender", sender))
+      ..add(ObjectFlagProperty<Widget Function(Event)>.has("avatar", avatar))
       ..add(ObjectFlagProperty<Network Function(Event)>.has("network", network))
       ..add(ObjectFlagProperty<ValueChanged<Event>>.has("onReply", onReply))
       ..add(ObjectFlagProperty<ValueChanged<Event>>.has("onReact", onReact));

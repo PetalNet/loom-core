@@ -8,6 +8,7 @@ import "dart:math" as math;
 import "package:file_selector/file_selector.dart" show openFile;
 import "package:flutter/services.dart";
 import "package:flutter_hooks/flutter_hooks.dart";
+import "package:geolocator/geolocator.dart" show Geolocator;
 import "package:hooks_riverpod/experimental/mutation.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:image_picker/image_picker.dart";
@@ -360,9 +361,14 @@ class _ConversationState extends ConsumerState<Conversation> {
             coords(point),
             if (point.accuracy case final a?) "±${a.round()} m",
           ].join(" · "),
-          textAlign: TextAlign.center,
+          style: type(
+            15,
+            FontWeight.w400,
+            Theme.of(context).colorScheme.onSurface,
+          ),
         ),
         network: net,
+        destructive: false,
         note: "Sent once to ${widget.person.name} via ${net.label}",
       );
       if (!ok || !mounted) return;
@@ -605,6 +611,15 @@ class _ConversationState extends ConsumerState<Conversation> {
       items: photos.isEmpty ? [at] : photos,
       at: at,
       sender: (e) => e.delivery == Delivery.received ? p.name : "You",
+      // Your own photos use the account placeholder from Settings until
+      // Loom loads your profile picture.
+      avatar: (e) => e.delivery == Delivery.received
+          ? Avatar(p, size: 32, badges: false)
+          : CircleAvatar(
+              radius: 16,
+              backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+              child: const Icon(Symbols.person_rounded, size: 18),
+            ),
       network: (e) => networkOf(e.roomId),
       onReply: (e) {
         if (!mounted) return;
@@ -1095,8 +1110,40 @@ class _ConversationState extends ConsumerState<Conversation> {
               ),
             ),
             if (error != null || command is MutationError)
-              Text(
-                error ?? "Send not confirmed. Check the conversation before trying again.",
+              // Composer errors take stock3's red failed treatment: the
+              // error icon and colour. A blocked location opens the app's
+              // settings on Android.
+              GestureDetector(
+                onTap:
+                    error == LocationUnavailable.blocked &&
+                        !kIsWeb &&
+                        defaultTargetPlatform == TargetPlatform.android
+                    ? () => unawaited(Geolocator.openAppSettings())
+                    : null,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    spacing: 6,
+                    children: [
+                      Icon(
+                        Symbols.error_rounded,
+                        size: 16,
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                      Flexible(
+                        child: Text(
+                          error ?? "Send not confirmed. Check the conversation before trying again.",
+                          style: type(
+                            13,
+                            FontWeight.w500,
+                            Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             if (voice != null || document != null)
               ListTile(

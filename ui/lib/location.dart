@@ -39,9 +39,7 @@ Future<GeoPoint> currentLocation() async {
   }
   if (perm == LocationPermission.denied ||
       perm == LocationPermission.deniedForever) {
-    throw const LocationUnavailable(
-      "Loom isn't allowed to use your location. Allow it in settings.",
-    );
+    throw const LocationUnavailable(LocationUnavailable.blocked);
   }
   final p = await Geolocator.getCurrentPosition(
     locationSettings: const LocationSettings(
@@ -53,6 +51,10 @@ Future<GeoPoint> currentLocation() async {
 
 class LocationUnavailable implements Exception {
   const new(this.reason);
+
+  /// Permission was refused; on Android the composer line opens the app's
+  /// settings.
+  static const blocked = "Location blocked. Allow it in settings.";
   final String reason;
   @override
   String toString() => reason;
