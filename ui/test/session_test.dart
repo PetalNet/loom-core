@@ -154,6 +154,47 @@ void main() {
       ).not((it) => it.contains(NetworkOption.inAll));
     },
   );
+  testWidgets("reopening a room restores only its own unsent draft", (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final store = await SharedPreferences.getInstance();
+    final session = MockLoom();
+    final p = session.book.contacts.firstWhere((p) => p.id == "ines");
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel("com.llfbandit.record/messages"),
+      (_) async => null,
+    );
+    Future<void> open(String room) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            deviceSettingsProvider.overrideWithValue(store),
+            accountProvider.overrideWithBuild((_, _) => session),
+          ],
+          child: MaterialApp(
+            home: Conversation(
+              key: ValueKey(room),
+              session: session,
+              person: p,
+              initialRoom: room,
+              tick: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    final field = find.byType(TextField);
+    await open(p.routes.first.roomId);
+    await tester.enterText(field, "Unsent on first route");
+    await open(p.routes.last.roomId);
+    check(tester.widget<TextField>(field).controller!.text).equals("");
+    await open(p.routes.first.roomId);
+    check(tester.widget<TextField>(field).controller!.text)
+        .equals("Unsent on first route");
+  });
   testWidgets("a late send completion cannot clear the other route draft", (
     tester,
   ) async {

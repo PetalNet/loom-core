@@ -9,6 +9,7 @@ import "package:file_selector/file_selector.dart" show openFile;
 import "package:flutter/services.dart";
 import "package:flutter_hooks/flutter_hooks.dart";
 import "package:geolocator/geolocator.dart" show Geolocator;
+import "package:go_router/go_router.dart";
 import "package:hooks_riverpod/experimental/mutation.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:image_picker/image_picker.dart";
@@ -25,6 +26,8 @@ import "message_menu.dart";
 import "message_parts.dart";
 import "photo.dart";
 import "providers.dart";
+import "saved_identity.dart"
+    if (dart.library.js_interop) "saved_identity_web.dart";
 import "select_text.dart";
 import "shared_media.dart";
 import "style.dart";
@@ -81,6 +84,27 @@ class _ConversationState extends ConsumerState<Conversation> {
       : null;
   final draft = TextEditingController();
   final scroll = ScrollController();
+  late final _drafts = RoomDrafts(
+    ref.read(deviceSettingsProvider),
+    widget.session.userId(),
+  );
+  Timer? _draftTimer;
+  late final void Function() _stopPageListener;
+  void saveDraft() {
+    _draftTimer?.cancel();
+    if (editing == null) _drafts.write(route.roomId, draft.text, replyTo);
+  }
+
+  void queueDraft() {
+    _draftTimer?.cancel();
+    _draftTimer = Timer(const Duration(milliseconds: 300), saveDraft);
+  }
+
+  void restoreDraft() {
+    final saved = _drafts.read(route.roomId);
+    draft.text = saved.text;
+    _reply = saved.reply;
+  }
 
   /// Unread count across this person's rooms when the chat opened; the
   /// jump-up pill shows until it is used or the first unread is reached.
@@ -95,13 +119,22 @@ class _ConversationState extends ConsumerState<Conversation> {
   @override
   void initState() {
     super.initState();
+    restoreDraft();
+    draft.addListener(queueDraft);
+    _stopPageListener = onPageExit(saveDraft);
     final rooms = ref.read(roomListProvider(widget.session)).value;
     final ids = {for (final r in widget.person.routes) r.roomId};
     for (final r in rooms ?? const <RoomSummary>[]) {
       if (!ids.contains(r.id) || r.unread == BigInt.zero) continue;
       unreadAtOpen += r.unread.toInt();
     }
-    unawaited(older());
+    if (!(ref
+            .read(timelineProvider(widget.session, route.roomId))
+            .value
+            ?.isNotEmpty ??
+        false)) {
+      unawaited(older());
+    }
     scroll.addListener(() {
       if (scroll.hasClients &&
           scroll.position.extentAfter < 600 &&
@@ -191,7 +224,12 @@ class _ConversationState extends ConsumerState<Conversation> {
   bool uploading = false;
 
   /// The message the composer replies to (reply bar A1).
-  Event? replyTo;
+  Event? _reply;
+  Event? get replyTo => _reply;
+  set replyTo(Event? target) {
+    _reply = target;
+    queueDraft();
+  }
 
   /// Newest event per room this device sent a read receipt for.
   final _readUpTo = <String, String>{};
@@ -428,6 +466,8 @@ class _ConversationState extends ConsumerState<Conversation> {
 
   @override
   void dispose() {
+    saveDraft();
+    _stopPageListener();
     unawaited(recorder.dispose().whenComplete(clearVoice));
     draft.dispose();
     field.dispose();
@@ -441,6 +481,18 @@ class _ConversationState extends ConsumerState<Conversation> {
     widget.tick();
     setState(() => error = null);
     final target = route;
+    final quoted = replyTo;
+    bool sameDraft() {
+      if (mounted && route == target) {
+        return draft.text.trim() == text && replyTo == quoted;
+      }
+      final saved = _drafts.read(target.roomId);
+      if (saved.text.trim() == text && saved.reply?.id == quoted?.id) {
+        _drafts.write(target.roomId, "", null);
+      }
+      return false;
+    }
+
     if (editing case final e?) {
       if (text == e.body) return cancelEdit();
       if (await submitEdit(ref, widget.session, e, text)) {
@@ -450,7 +502,6 @@ class _ConversationState extends ConsumerState<Conversation> {
       }
       return;
     }
-    final quoted = replyTo;
     if (quoted != null) {
       try {
         await widget.session.reply(
@@ -458,17 +509,19 @@ class _ConversationState extends ConsumerState<Conversation> {
           itemId: quoted.id,
           body: text,
         );
-        if (!mounted) return;
+        if (!sameDraft()) return;
         setState(() => replyTo = null);
         draft.clear();
+        saveDraft();
       } on Object {
         if (mounted) setState(() => error = "Reply not sent.");
       }
       return;
     }
     if (await submitText(ref, widget.session, target.roomId, text)) {
-      if (!mounted || route != target || draft.text.trim() != text) return;
+      if (!sameDraft() || !mounted) return;
       draft.clear();
+      saveDraft();
       if (scroll.hasClients) {
         if (MediaQuery.disableAnimationsOf(context)) {
           scroll.jumpTo(0);
@@ -502,11 +555,20 @@ class _ConversationState extends ConsumerState<Conversation> {
   void pickRoute(Endpoint r) {
     if (r == route) return;
     widget.tick();
+    if (GoRouter.maybeOf(context) case final router?) {
+      router.go(Uri(pathSegments: ["", "room", r.roomId]).toString());
+      return;
+    }
     setState(() => route = r);
   }
 
   void startReply(Event e) {
     if (editing != null) cancelEdit();
+    if (route.roomId != e.roomId && GoRouter.maybeOf(context) != null) {
+      _drafts.write(e.roomId, _drafts.read(e.roomId).text, e);
+      pickRoute(widget.person.routes.firstWhere((r) => r.roomId == e.roomId));
+      return;
+    }
     setState(() {
       replyTo = e;
       if (route.roomId != e.roomId) {
@@ -542,16 +604,7 @@ class _ConversationState extends ConsumerState<Conversation> {
       case null || MessageAction.copy:
         return;
       case MessageAction.reply:
-        if (editing != null) cancelEdit();
-        setState(() {
-          replyTo = e;
-          if (route.roomId != e.roomId) {
-            route = widget.person.routes.firstWhere(
-              (r) => r.roomId == e.roomId,
-            );
-          }
-        });
-        field.requestFocus();
+        startReply(e);
       case MessageAction.hide:
         setState(() => _hidden.add((e.roomId, e.id)));
         try {
@@ -658,13 +711,7 @@ class _ConversationState extends ConsumerState<Conversation> {
       network: (e) => networkOf(e.roomId),
       onReply: (e) {
         if (!mounted) return;
-        setState(() {
-          replyTo = e;
-          if (route.roomId != e.roomId) {
-            route = p.routes.firstWhere((r) => r.roomId == e.roomId);
-          }
-        });
-        field.requestFocus();
+        startReply(e);
       },
       onReact: (e) {
         if (!mounted) return;

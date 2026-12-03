@@ -42,7 +42,7 @@ class IncomingVerification extends HookWidget {
         if (open || !c.mounted) return;
         final String? flow;
         try {
-          flow = await s.handle.incomingVerification();
+          flow = await s.resolved?.incomingVerification();
         } on Object {
           return;
         }
@@ -70,7 +70,7 @@ class _VerifySheet extends HookWidget {
 
   @override
   Widget build(BuildContext c) {
-    final h = session.handle;
+    final handle = session.ready;
     final flow = useState<String?>(incoming);
     final snap = useState<VerificationSnapshot?>(null);
     final error = useState<String?>(null);
@@ -83,7 +83,7 @@ class _VerifySheet extends HookWidget {
       if (flow.value case final f?) {
         busy.value = true;
         try {
-          await h.verificationAction(flowId: f, action: a);
+          await (await handle).verificationAction(flowId: f, action: a);
         } on Object catch (e) {
           trace("verification: $e");
           error.value = "Verification stopped. Try again.";
@@ -97,6 +97,7 @@ class _VerifySheet extends HookWidget {
       var live = true;
       Future<void> tick() async {
         try {
+          final h = await handle;
           flow.value ??= await h.requestSelfVerification();
           final next = await h.verificationState(flowId: flow.value!);
           if (!live) return;

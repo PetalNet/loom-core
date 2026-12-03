@@ -120,7 +120,19 @@ class Account extends _$Account {
       trace("restore failed: $e");
       rethrow;
     }
-    if (s != null) unawaited(startPush().catchError((Object _) => false));
+    if (s != null) {
+      unawaited(
+        s.ready.then<void>(
+          (_) {},
+          onError: (Object error, StackTrace stack) {
+            if (ref.mounted && identical(state.value, s)) {
+              state = AsyncError(error, stack);
+            }
+          },
+        ),
+      );
+      unawaited(startPush().catchError((Object _) => false));
+    }
     return s;
   }
 
@@ -302,7 +314,7 @@ AsyncValue<IList<ThreadRow>> inboxRows(
           n,
   };
   final book = _book(session);
-  return rooms.whenData((rs) {
+  IList<ThreadRow> rows(IList<RoomSummary> rs) {
     var list = rs.unlock;
     if (hidden.isNotEmpty) {
       final excluded = {
@@ -313,7 +325,12 @@ AsyncValue<IList<ThreadRow>> inboxRows(
       list = list.where((r) => !excluded.contains(r.id)).toList();
     }
     return book.inbox(session.userId(), list).lock;
-  });
+  }
+
+  // Riverpod restores a persisted stream as AsyncLoading with a cached value.
+  // whenData alone drops that value until the first live snapshot arrives.
+  if (rooms.value case final cached?) return AsyncData(rows(cached));
+  return rooms.whenData(rows);
 }
 
 @riverpod
@@ -383,6 +400,45 @@ Event _eventFrom(Map<String, Object?> m) => (
   senderAvatar: m["sa"] as String?,
 );
 
+/// The bridge doesn't expose the SDK draft store yet. Use the same device
+/// settings as the timeline cache; reply context is scoped to the send route.
+class RoomDrafts {
+  const new(this.prefs, this.user);
+  final SharedPreferences? prefs;
+  final String user;
+  String _key(String room) => "draft.${jsonEncode([user, room])}";
+
+  ({String text, Event? reply}) read(String room) {
+    final raw = prefs?.getString(_key(room));
+    if (raw != null) {
+      final m = jsonDecode(raw) as Map<String, Object?>;
+      final reply = m["reply"] as Map<String, Object?>?;
+      return (
+        text: m["text"]! as String,
+        reply: reply == null ? null : _eventFrom(reply),
+      );
+    }
+    return (text: "", reply: null);
+  }
+
+  void write(String room, String text, Event? reply) {
+    final key = _key(room);
+    if (text.isEmpty && reply == null) {
+      if (prefs?.containsKey(key) ?? false) unawaited(prefs?.remove(key));
+    } else {
+      unawaited(
+        prefs?.setString(
+          key,
+          jsonEncode({
+            "text": text,
+            "reply": reply == null ? null : _event(reply),
+          }),
+        ),
+      );
+    }
+  }
+}
+
 @riverpod
 AsyncValue<IList<Event>> mergedConversation(
   Ref ref,
@@ -398,11 +454,10 @@ AsyncValue<IList<Event>> mergedConversation(
     for (final r in person.routes)
       ref.watch(timelineProvider(session, r.roomId)),
   ];
-  for (final part in parts) {
-    if (part.hasError || !part.hasValue) return part;
-  }
+  final loaded = parts.where((p) => p.hasValue);
+  if (loaded.isEmpty && parts.isNotEmpty) return parts.first;
   return AsyncData(
-    parts
+    loaded
         .expand((p) => p.requireValue)
         .toIList()
         .sort((a, b) => a.time.compareTo(b.time)),
