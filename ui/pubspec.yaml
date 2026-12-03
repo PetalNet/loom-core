@@ -62,6 +62,7 @@ flutter:
     - third_party/openbubbles/LICENSE
     - third_party/openbubbles/NOTICE
     - third_party/openbubbles/assets/
+    - assets/badges/
     - assets/element.svg
     - assets/loom-logo.svg
     - assets/matrix.svg

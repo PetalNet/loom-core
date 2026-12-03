@@ -97,7 +97,14 @@ class _ConversationState extends ConsumerState<Conversation> {
         widget.session.markRead(roomId: r.id).catchError((Object _) {}),
       );
     }
+    unawaited(older());
     scroll.addListener(() {
+      if (scroll.hasClients &&
+          scroll.position.extentAfter < 600 &&
+          !paging &&
+          !atStart) {
+        unawaited(older());
+      }
       final up = scroll.hasClients && scroll.offset > 240;
       if (up != scrolledUp) {
         setState(() {
@@ -106,6 +113,26 @@ class _ConversationState extends ConsumerState<Conversation> {
         });
       }
     });
+  }
+
+  /// v3 sync hands the timeline only what arrived live, so history comes
+  /// from back-pagination: on open, then whenever the top is near.
+  bool paging = false;
+  bool atStart = false;
+
+  Future<void> older() async {
+    paging = true;
+    try {
+      final done = await Future.wait([
+        for (final r in widget.person.routes)
+          widget.session.paginateBack(roomId: r.roomId, count: 30),
+      ]);
+      atStart = done.every((d) => d);
+    } on Object {
+      // Offline or the room is gone; the header already says so.
+    } finally {
+      paging = false;
+    }
   }
 
   void jumpDown() {
@@ -1079,7 +1106,9 @@ class _ConversationState extends ConsumerState<Conversation> {
       ..add(DiagnosticsProperty<GlobalKey>("firstUnread", firstUnread))
       ..add(DiagnosticsProperty<bool>("scrolledUp", scrolledUp))
       ..add(DiagnosticsProperty<bool>("freshBelow", freshBelow))
-      ..add(IntProperty("seen", seen));
+      ..add(IntProperty("seen", seen))
+      ..add(DiagnosticsProperty<bool>("paging", paging))
+      ..add(DiagnosticsProperty<bool>("atStart", atStart));
   }
 }
 
