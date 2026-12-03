@@ -8,6 +8,7 @@ import 'package:loom_ui_shell/conversation.dart';
 import 'package:loom_ui_shell/loom.dart';
 import 'package:loom_ui_shell/mock.dart';
 import 'package:loom_ui_shell/providers.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 ProviderContainer containerFor(MockLoom session) => ProviderContainer.test(
   overrides: [accountProvider.overrideWithBuild((ref, notifier) => session)],
@@ -58,6 +59,47 @@ class _DelayedSend extends MockLoom {
 }
 
 void main() {
+  test(
+    'All hides only the selected network; its setting survives reopening',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = await SharedPreferences.getInstance(), s = MockLoom();
+      ProviderContainer open() => ProviderContainer.test(
+        overrides: [
+          deviceSettingsProvider.overrideWithValue(store),
+          accountProvider.overrideWithBuild((_, _) => s),
+        ],
+      );
+      final c = open();
+      final all = c.listen(inboxRowsProvider(s, all: true), (_, _) {});
+      final chats = c.listen(inboxRowsProvider(s), (_, _) {});
+      await c.read(roomListProvider(s).future);
+      await c
+          .read(networkOptionsProvider(Network.chat).notifier)
+          .change(NetworkOption.inAll, false);
+      expect(
+        all.read().requireValue.map((r) => r.contact.id),
+        isNot(contains('june')),
+      );
+      expect(
+        chats.read().requireValue.map((r) => r.contact.id),
+        contains('june'),
+      );
+      expect(
+        all
+            .read()
+            .requireValue
+            .singleWhere((r) => r.contact.id == 'ines')
+            .latest
+            .roomId,
+        '!ines-discord:example.org',
+      );
+      expect(
+        open().read(networkOptionsProvider(Network.chat)),
+        isNot(contains(NetworkOption.inAll)),
+      );
+    },
+  );
   testWidgets('a late send completion cannot clear the other route draft', (
     tester,
   ) async {

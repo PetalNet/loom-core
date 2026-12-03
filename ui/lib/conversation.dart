@@ -7,10 +7,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'dart:io';
 
 import 'package:image_picker/image_picker.dart';
+import 'package:file_selector/file_selector.dart' show openFile;
 import 'package:record/record.dart';
 import 'package:path_provider/path_provider.dart';
 
-import 'openbubbles/tail_clipper.dart';
+import 'shared_media.dart';
+import 'attachment_sheet.dart';
 import 'openbubbles/reaction_clipper.dart';
 import 'style.dart';
 import 'providers.dart';
@@ -57,7 +59,123 @@ class _ConversationState extends ConsumerState<Conversation> {
   final recorder = AudioRecorder();
   bool recording = false, capturing = false;
   XFile? photo;
+  XFile? document;
   File? voice;
+  void insert(String value) {
+    final selection = draft.selection;
+    final start = selection.isValid ? selection.start : draft.text.length;
+    draft.value = TextEditingValue(
+      text: draft.text.replaceRange(
+        start,
+        selection.isValid ? selection.end : start,
+        value,
+      ),
+      selection: TextSelection.collapsed(offset: start + value.length),
+    );
+  }
+
+  Future<void> emoji() async {
+    final pick = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (c) => SafeArea(
+        child: GridView.count(
+          shrinkWrap: true,
+          crossAxisCount: 6,
+          children: [
+            for (final symbol in [
+              '🙂',
+              '❤️',
+              '👍',
+              '😂',
+              '✨',
+              '🎉',
+              '👀',
+              '🙌',
+              '💙',
+              '🔥',
+              '🎶',
+              '☕',
+              '👏',
+              '💯',
+              '🌱',
+              '📷',
+              '🥹',
+              '🤝',
+            ])
+              InkWell(
+                onTap: () => Navigator.pop(c, symbol),
+                child: Center(
+                  child: Text(symbol, style: const TextStyle(fontSize: 28)),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (mounted && pick != null) insert(pick);
+  }
+
+  Future<void> attach() async {
+    FocusScope.of(context).unfocus();
+    final choice = await showModalBottomSheet<AttachmentChoice>(
+      context: context,
+      isScrollControlled: true,
+      clipBehavior: Clip.antiAlias,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => const AttachmentSheet(),
+    );
+    if (!mounted || choice == null) return;
+    switch (choice.action) {
+      case 'Photo':
+        setState(() => photo = XFile(choice.path!));
+      case 'Browse':
+        await media(ImageSource.gallery);
+      case 'Camera':
+        await media(ImageSource.camera);
+      case 'Voice':
+        await media(null);
+      case 'File':
+        try {
+          final picked = await openFile();
+          if (mounted && picked != null) setState(() => document = picked);
+        } catch (_) {
+          if (mounted) setState(() => error = 'Could not open this file.');
+        }
+      case 'Contact':
+        final people = ref
+            .read(contactsProvider(widget.session))
+            .where((p) => p.kind == Kind.chats);
+        final handle = await showModalBottomSheet<String>(
+          context: context,
+          showDragHandle: true,
+          builder: (c) => SafeArea(
+            child: ListView(
+              children: [
+                const Section('Share a contact'),
+                for (final p in people)
+                  ListTile(
+                    title: Text(p.name),
+                    subtitle: Text(p.routes.first.handle),
+                    leading: Avatar(p, size: 40),
+                    onTap: () =>
+                        Navigator.pop(c, '${p.name}: ${p.routes.first.handle}'),
+                  ),
+              ],
+            ),
+          ),
+        );
+        if (mounted && handle != null) insert(handle);
+      default:
+        setState(
+          () =>
+              error = '${choice.action} is not supported by this session yet.',
+        );
+    }
+  }
+
   Future<void> media(ImageSource? source) async {
     if (capturing) return;
     setState(() {
@@ -146,7 +264,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                 leading: Mark(r.network, size: 36),
                 title: Text(r.network.label),
                 subtitle: Text(r.handle),
-                trailing: r == route ? const Icon(LucideIcons.check) : null,
+                trailing: r == route ? const Icon(Symbols.check_rounded) : null,
                 onTap: () => Navigator.pop(c, r),
               ),
           ],
@@ -208,6 +326,13 @@ class _ConversationState extends ConsumerState<Conversation> {
     return Scaffold(
       backgroundColor: dark(c) ? Colors.black : Colors.white,
       appBar: AppBar(
+        actions: [
+          IconButton(
+            tooltip: 'Shared media',
+            icon: const Icon(Symbols.photo_library_rounded),
+            onPressed: () => go(c, SharedMediaPage(p, widget.session)),
+          ),
+        ],
         titleSpacing: 0,
         title: Row(
           children: [
@@ -232,7 +357,7 @@ class _ConversationState extends ConsumerState<Conversation> {
         top: false,
         child: Column(
           children: [
-            const Divider(),
+            const SizedBox(height: 4),
             Expanded(
               child: Builder(
                 builder: (c) {
@@ -345,19 +470,26 @@ class _ConversationState extends ConsumerState<Conversation> {
                                 child: Stack(
                                   clipBehavior: Clip.none,
                                   children: [
-                                    ClipPath(
-                                      clipper: TailClipper(own, tail),
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.only(
+                                        topLeft: const Radius.circular(20),
+                                        topRight: const Radius.circular(20),
+                                        bottomLeft: Radius.circular(
+                                          !own && tail ? 6 : 20,
+                                        ),
+                                        bottomRight: Radius.circular(
+                                          own && tail ? 6 : 20,
+                                        ),
+                                      ),
                                       child: Container(
                                         constraints: BoxConstraints(
                                           maxWidth:
                                               MediaQuery.sizeOf(c).width * .78,
                                           minHeight: 40,
                                         ),
-                                        padding: EdgeInsets.fromLTRB(
-                                          own ? 13 : 23,
-                                          9,
-                                          own ? 23 : 13,
-                                          9,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 13,
+                                          vertical: 9,
                                         ),
                                         color: own ? _sent : _received(c),
                                         child: Text(
@@ -475,10 +607,14 @@ class _ConversationState extends ConsumerState<Conversation> {
               Text(
                 error ?? 'Send not confirmed. Check the conversation before trying again.',
               ),
-            if (photo != null || voice != null)
+            if (photo != null || voice != null || document != null)
               ListTile(
                 leading: photo == null
-                    ? const Icon(LucideIcons.mic)
+                    ? Icon(
+                        document == null
+                            ? Symbols.mic_rounded
+                            : Symbols.description_rounded,
+                      )
                     : Image.file(
                         File(photo!.path),
                         width: 40,
@@ -490,7 +626,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                       ? 'Recording…'
                       : photo != null
                       ? 'Photo draft'
-                      : 'Voice draft',
+                      : document?.name ?? 'Voice draft',
                 ),
                 subtitle: const Text(
                   'Local only. Media sending is not available.',
@@ -501,9 +637,14 @@ class _ConversationState extends ConsumerState<Conversation> {
                         tooltip: 'Discard draft',
                         onPressed: () async {
                           await clearVoice();
-                          if (mounted) setState(() => photo = null);
+                          if (mounted) {
+                            setState(() {
+                              photo = null;
+                              document = null;
+                            });
+                          }
                         },
-                        icon: const Icon(LucideIcons.x),
+                        icon: const Icon(Symbols.close_rounded),
                       ),
               ),
             Padding(
@@ -523,6 +664,18 @@ class _ConversationState extends ConsumerState<Conversation> {
                     ),
                   ),
                   const SizedBox(width: 8),
+                  IconButton(
+                    tooltip: 'Attachments',
+                    onPressed:
+                        sending ||
+                            capturing ||
+                            voice != null ||
+                            photo != null ||
+                            document != null
+                        ? null
+                        : attach,
+                    icon: const Icon(Symbols.add_rounded),
+                  ),
                   Expanded(
                     child: Container(
                       decoration: BoxDecoration(
@@ -556,65 +709,44 @@ class _ConversationState extends ConsumerState<Conversation> {
                           border: InputBorder.none,
                           suffixIcon: ValueListenableBuilder(
                             valueListenable: draft,
-                            builder: (c, v, _) =>
-                                recording || v.text.trim().isEmpty
-                                ? Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      for (final action in [
-                                        (
-                                          LucideIcons.camera,
-                                          'Camera',
-                                          ImageSource.camera,
-                                        ),
-                                        (
-                                          LucideIcons.image,
-                                          'Gallery',
-                                          ImageSource.gallery,
-                                        ),
-                                        (
-                                          recording
-                                              ? LucideIcons.square
-                                              : LucideIcons.mic,
-                                          recording
-                                              ? 'Stop recording'
-                                              : 'Record voice',
-                                          null,
-                                        ),
-                                      ])
-                                        IconButton(
-                                          constraints:
-                                              const BoxConstraints.tightFor(
-                                                width: 48,
-                                                height: 48,
-                                              ),
-                                          tooltip: action.$2,
-                                          onPressed:
-                                              capturing ||
-                                                  (recording &&
-                                                      action.$3 != null) ||
-                                                  (!recording &&
-                                                      (voice != null ||
-                                                          photo != null))
-                                              ? null
-                                              : () => media(action.$3),
-                                          icon: Icon(action.$1, size: 19),
-                                        ),
-                                    ],
+                            builder: (c, v, _) => Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  tooltip: 'Emoji',
+                                  onPressed: sending ? null : emoji,
+                                  icon: const Icon(
+                                    Symbols.sentiment_satisfied_rounded,
+                                  ),
+                                ),
+                                if (recording)
+                                  IconButton(
+                                    tooltip: 'Stop recording',
+                                    onPressed: capturing
+                                        ? null
+                                        : () => media(null),
+                                    icon: const Icon(Symbols.stop_rounded),
                                   )
-                                : IconButton(
+                                else if (v.text.trim().isNotEmpty)
+                                  IconButton(
                                     tooltip: 'Send message',
-                                    onPressed: sending || v.text.trim().isEmpty
+                                    onPressed:
+                                        sending ||
+                                            voice != null ||
+                                            photo != null ||
+                                            document != null
                                         ? null
                                         : send,
                                     icon: Icon(
-                                      Icons.arrow_circle_up,
+                                      Symbols.arrow_circle_up_rounded,
                                       color: v.text.trim().isEmpty
                                           ? muted(c)
                                           : _sent,
                                       size: 28,
                                     ),
                                   ),
+                              ],
+                            ),
                           ),
                         ),
                       ),

@@ -1,6 +1,7 @@
 // Inbox ListTile adapted from OpenBubbles / BlueBubbles CupertinoConversationTile
 // (Apache-2.0). Loom supplies merged rows, badge fan and unread tint; see third_party/openbubbles/NOTICE.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'style.dart';
 import 'mock.dart';
@@ -8,9 +9,15 @@ import 'providers.dart';
 import 'conversation.dart';
 import 'account.dart';
 
-void main() {
-  LucideIcons.forceCompileTimeTreeShaking();
-  runApp(const ProviderScope(child: LoomApp()));
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final settings = await SharedPreferences.getInstance();
+  runApp(
+    ProviderScope(
+      overrides: [deviceSettingsProvider.overrideWithValue(settings)],
+      child: const LoomApp(),
+    ),
+  );
 }
 
 class LoomApp extends ConsumerWidget {
@@ -55,6 +62,13 @@ class _InboxState extends ConsumerState<Inbox> {
   String filter = 'All', query = '';
   String? pressed;
   bool searching = false;
+  final scroll = ScrollController();
+  @override
+  void dispose() {
+    scroll.dispose();
+    super.dispose();
+  }
+
   final read = <String>{}; // Local to the fixture session; no receipt is sent.
   void open(Contact p, {String? room}) {
     if (widget.session is MockLoom) setState(() => read.add(p.id));
@@ -84,7 +98,12 @@ class _InboxState extends ConsumerState<Inbox> {
 
   @override
   Widget build(BuildContext c) {
-    final s = ref.watch(inboxRowsProvider(widget.session));
+    final s = ref.watch(
+      inboxRowsProvider(widget.session, all: filter == 'All'),
+    );
+    final showServers = ref
+        .watch(networkOptionsProvider(Network.discord))
+        .contains(NetworkOption.servers);
     final data = s.value ?? [];
     final visible = data
         .where(
@@ -110,9 +129,17 @@ class _InboxState extends ConsumerState<Inbox> {
     }
 
     return Scaffold(
+      floatingActionButton: FloatingActionButton(
+        tooltip: 'New chat',
+        backgroundColor: Theme.of(c).colorScheme.onSurface,
+        foregroundColor: Theme.of(c).colorScheme.surface,
+        onPressed: () => directory('New chat'),
+        child: const Icon(Symbols.edit_square_rounded),
+      ),
       body: SafeArea(
         top: false,
         child: CustomScrollView(
+          controller: scroll,
           slivers: [
             SliverAppBar(
               floating: true,
@@ -132,24 +159,21 @@ class _InboxState extends ConsumerState<Inbox> {
               actions: [
                 IconButton(
                   tooltip: 'Settings',
-                  icon: const Icon(LucideIcons.settings2),
+                  icon: const Icon(Symbols.tune_rounded),
                   onPressed: () => go(c, SettingsPage(session: widget.session)),
                 ),
                 IconButton(
                   tooltip: searching ? 'Close search' : 'Search inbox',
                   icon: Icon(
-                    searching ? LucideIcons.x : LucideIcons.search,
-                    size: 21,
+                    searching ? Symbols.close_rounded : Symbols.search_rounded,
                   ),
-                  onPressed: () => setState(() {
-                    searching = !searching;
-                    query = '';
-                  }),
-                ),
-                IconButton(
-                  tooltip: 'People · New chat',
-                  icon: const Icon(LucideIcons.usersRound),
-                  onPressed: () => directory('New chat'),
+                  onPressed: () {
+                    scroll.jumpTo(0);
+                    setState(() {
+                      searching = !searching;
+                      query = '';
+                    });
+                  },
                 ),
                 const SizedBox(width: 8),
               ],
@@ -175,11 +199,7 @@ class _InboxState extends ConsumerState<Inbox> {
                     ])
                       Row(
                         children: [
-                          if (f == 'Archive')
-                            const SizedBox(
-                              height: 18,
-                              child: VerticalDivider(),
-                            ),
+                          if (f == 'Archive') const SizedBox(width: 8),
                           InkWell(
                             borderRadius: BorderRadius.circular(24),
                             onTap: () {
@@ -229,80 +249,78 @@ class _InboxState extends ConsumerState<Inbox> {
                     const SizedBox(height: 12),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 14),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          for (final r in pins.take(3))
-                            Expanded(
-                              child: InkWell(
-                                onTap: () => pick(r),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 6,
-                                  ),
-                                  child: Column(
-                                    children: [
-                                      Hero(
-                                        tag: r.contact.id,
-                                        child: Avatar(
-                                          r.contact,
-                                          size: 80,
-                                          active:
-                                              read.contains(r.contact.id) ||
-                                                  r.unread == 0
-                                              ? null
-                                              : r.latest.roomId,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 6),
-                                      Text(
-                                        r.contact.name.split(' ').first,
-                                        style: type(15, FontWeight.w600),
-                                      ),
-                                      const SizedBox(height: 5),
-                                      Container(
-                                        margin: const EdgeInsets.symmetric(
-                                          horizontal: 4,
-                                        ),
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 7,
-                                          vertical: 4,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: plate(c),
-                                          borderRadius: BorderRadius.circular(
-                                            12,
+                      child: LayoutBuilder(
+                        builder: (_, bounds) => Wrap(
+                          runSpacing: 4,
+                          children: [
+                            for (final r in pins)
+                              SizedBox(
+                                width: bounds.maxWidth / 3,
+                                child: InkWell(
+                                  onTap: () => pick(r),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 6,
+                                    ),
+                                    child: Column(
+                                      children: [
+                                        Hero(
+                                          tag: r.contact.id,
+                                          child: Avatar(
+                                            r.contact,
+                                            size: 72,
+                                            active:
+                                                read.contains(r.contact.id) ||
+                                                    r.unread == 0
+                                                ? null
+                                                : r.latest.roomId,
                                           ),
                                         ),
-                                        child: Text(
-                                          r.latest.body,
-                                          maxLines: 2,
-                                          textAlign: TextAlign.center,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: type(
-                                            11,
-                                            FontWeight.w400,
-                                            muted(c),
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          r.contact.name.split(' ').first,
+                                          style: type(15, FontWeight.w600),
+                                        ),
+                                        const SizedBox(height: 5),
+                                        Container(
+                                          margin: const EdgeInsets.symmetric(
+                                            horizontal: 4,
+                                          ),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 7,
+                                            vertical: 4,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: plate(c),
+                                            borderRadius: BorderRadius.circular(
+                                              12,
+                                            ),
+                                          ),
+                                          child: Text(
+                                            r.latest.body,
+                                            maxLines: 2,
+                                            textAlign: TextAlign.center,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: type(
+                                              11,
+                                              FontWeight.w400,
+                                              muted(c),
+                                            ),
                                           ),
                                         ),
-                                      ),
-                                    ],
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ],
                 ),
               ),
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-                child: const Divider(),
-              ),
-            ),
+            const SliverToBoxAdapter(child: SizedBox(height: 12)),
             if (visible.isEmpty)
               SliverToBoxAdapter(
                 child: Padding(
@@ -318,9 +336,7 @@ class _InboxState extends ConsumerState<Inbox> {
                   ),
                 ),
               ),
-            SliverList.separated(
-              separatorBuilder: (_, _) =>
-                  const Divider(indent: 80, height: .36, thickness: .36),
+            SliverList.builder(
               itemCount: visible.length,
               itemBuilder: (c, i) {
                 final r = visible[i],
@@ -328,6 +344,9 @@ class _InboxState extends ConsumerState<Inbox> {
                         .firstWhere((e) => e.roomId == r.latest.roomId)
                         .network;
                 final unread = read.contains(r.contact.id) ? 0 : r.unread;
+                final server = showServers && widget.session is MockLoom
+                    ? MockLoom.servers[r.latest.roomId]
+                    : null;
                 return Listener(
                   key: ValueKey(r.contact.id),
                   onPointerDown: (_) => setState(() => pressed = r.contact.id),
@@ -367,7 +386,7 @@ class _InboxState extends ConsumerState<Inbox> {
                               overflow: TextOverflow.ellipsis,
                               style: Theme.of(c).textTheme.bodyLarge!.copyWith(
                                 fontWeight: unread > 0
-                                    ? FontWeight.w700
+                                    ? FontWeight.w600
                                     : FontWeight.w500,
                               ),
                             ),
@@ -401,7 +420,9 @@ class _InboxState extends ConsumerState<Inbox> {
                           children: [
                             Expanded(
                               child: Text(
-                                r.latest.body,
+                                server == null
+                                    ? r.latest.body
+                                    : '$server · ${r.latest.body}',
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: Theme.of(c).textTheme.bodyMedium!
@@ -411,7 +432,7 @@ class _InboxState extends ConsumerState<Inbox> {
                                           ? Theme.of(c).colorScheme.onSurface
                                           : muted(c),
                                       fontWeight: unread > 0
-                                          ? FontWeight.w600
+                                          ? FontWeight.w500
                                           : FontWeight.w400,
                                     ),
                               ),
@@ -444,7 +465,7 @@ class _InboxState extends ConsumerState<Inbox> {
                 );
               },
             ),
-            const SliverToBoxAdapter(child: SizedBox(height: 8)),
+            const SliverToBoxAdapter(child: SizedBox(height: 80)),
           ],
         ),
       ),
@@ -491,7 +512,7 @@ class _DirectoryPageState extends ConsumerState<DirectoryPage> {
           if (widget.settings != null)
             IconButton(
               tooltip: 'Settings',
-              icon: const Icon(LucideIcons.settings2),
+              icon: const Icon(Symbols.tune_rounded),
               onPressed: () => go(c, widget.settings!),
             ),
         ],
@@ -509,7 +530,7 @@ class _DirectoryPageState extends ConsumerState<DirectoryPage> {
               child: TextField(
                 onChanged: (v) => setState(() => query = v),
                 decoration: const InputDecoration(
-                  prefixIcon: Icon(LucideIcons.search, size: 19),
+                  prefixIcon: Icon(Symbols.search_rounded, size: 19),
                   hintText: 'Name or handle',
                 ),
               ),
@@ -527,7 +548,7 @@ class _DirectoryPageState extends ConsumerState<DirectoryPage> {
                   p.routes.map((r) => r.network.label).join('  ·  '),
                   style: type(13, FontWeight.w400, muted(c)),
                 ),
-                trailing: const Icon(LucideIcons.chevronRight, size: 16),
+                trailing: const Icon(Symbols.chevron_right_rounded, size: 20),
                 onTap: () {
                   FocusScope.of(c).unfocus();
                   widget.onOpen(p);

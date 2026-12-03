@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'live.dart';
 import 'loom.dart';
@@ -10,6 +11,41 @@ import 'mock.dart';
 part 'providers.g.dart';
 
 Duration? noRetry(int _, Object _) => null;
+
+@Riverpod(keepAlive: true)
+SharedPreferences? deviceSettings(Ref ref) => null;
+
+enum NetworkOption { inAll, icon, colour, notifications, servers }
+
+@Riverpod(keepAlive: true)
+class NetworkOptions extends _$NetworkOptions {
+  late String _prefix;
+  @override
+  Set<NetworkOption> build(Network network) {
+    final user = ref.watch(accountProvider).value?.userId();
+    _prefix = 'network.$user.${network.name}';
+    final store = ref.watch(deviceSettingsProvider);
+    return {
+      for (final option in NetworkOption.values)
+        if (store?.getBool('$_prefix.${option.name}') ??
+            (option != NetworkOption.servers))
+          option,
+    };
+  }
+
+  Future<void> change(NetworkOption option, bool enabled) async {
+    final next = {...state};
+    if (enabled) {
+      next.add(option);
+    } else {
+      next.remove(option);
+    }
+    state = next;
+    await ref
+        .read(deviceSettingsProvider)
+        ?.setBool('$_prefix.${option.name}', enabled);
+  }
+}
 
 @Riverpod(keepAlive: true, retry: noRetry)
 class Account extends _$Account {
@@ -76,7 +112,11 @@ PeopleBook _book(LoomSession session) => session is MockLoom
     : PeopleBook([], {}, {}, fromRooms: true);
 
 @riverpod
-AsyncValue<List<ThreadRow>> inboxRows(Ref ref, LoomSession session) {
+AsyncValue<List<ThreadRow>> inboxRows(
+  Ref ref,
+  LoomSession session, {
+  bool all = false,
+}) {
   final rooms = ref.watch(roomListProvider(session));
   if (!rooms.hasValue) {
     final status = ref.watch(syncStatusProvider(session));
@@ -89,7 +129,24 @@ AsyncValue<List<ThreadRow>> inboxRows(Ref ref, LoomSession session) {
       );
     }
   }
-  return rooms.whenData((rs) => _book(session).inbox(session.userId(), rs));
+  final hidden = {
+    if (all)
+      for (final n in Network.values)
+        if (!ref.watch(networkOptionsProvider(n)).contains(NetworkOption.inAll))
+          n,
+  };
+  final book = _book(session);
+  return rooms.whenData((rs) {
+    if (hidden.isNotEmpty) {
+      final excluded = {
+        for (final p in book.directory(rs))
+          for (final r in p.routes)
+            if (hidden.contains(r.network)) r.roomId,
+      };
+      rs = rs.where((r) => !excluded.contains(r.id)).toList();
+    }
+    return book.inbox(session.userId(), rs);
+  });
 }
 
 @riverpod

@@ -1,10 +1,14 @@
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'providers.dart';
+
 import 'package:material_ui/material_ui.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import 'loom.dart';
 
-export 'package:lucide_icons_flutter/lucide_icons.dart';
+export 'package:material_symbols_icons/symbols.dart';
 export 'package:material_ui/material_ui.dart';
 
 export 'loom.dart';
@@ -12,8 +16,8 @@ export 'loom.dart';
 const blue = Color(0xff2d6cf6);
 const textFamily = 'Schibsted Grotesk';
 const figures = TextStyle(
-  fontFamily: 'IBM Plex Mono',
-  fontWeight: FontWeight.w400,
+  fontFamily: textFamily,
+  fontFeatures: [FontFeature.tabularFigures()],
 );
 bool dark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
 Color muted(BuildContext c) =>
@@ -37,11 +41,6 @@ ThemeData theme(bool night) {
     appBarTheme: AppBarTheme(
       backgroundColor: bg,
       surfaceTintColor: Colors.transparent,
-    ),
-    dividerTheme: DividerThemeData(
-      color: night ? const Color(0xff2c3034) : const Color(0xffd7dadd),
-      thickness: 0.75,
-      space: 1,
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
@@ -95,7 +94,7 @@ class Section extends StatelessWidget {
       children: [
         Text(label, style: type(13, FontWeight.w600, muted(c))),
         const SizedBox(width: 12),
-        const Expanded(child: Divider()),
+        const Spacer(),
         if (detail != null) ...[
           const SizedBox(width: 12),
           Text(
@@ -119,7 +118,7 @@ Color dye(Network n) => switch (n) {
   Network.matrix => const Color(0xff363a40),
 };
 
-class Mark extends StatelessWidget {
+class Mark extends ConsumerWidget {
   final Network net;
   final double size;
   final bool active, element;
@@ -131,35 +130,40 @@ class Mark extends StatelessWidget {
     super.key,
   });
   @override
-  Widget build(BuildContext c) => Semantics(
-    label: element ? 'Element' : net.label,
-    image: true,
-    child: Container(
-      width: size,
-      height: size,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: active ? dye(net) : const Color(0xff333638),
-        borderRadius: BorderRadius.circular(3),
-      ),
-      child: SvgPicture.asset(
-        'assets/${element
-            ? 'element'
-            : net == Network.chat
-            ? 'googlechat'
-            : net.name}.svg',
-        width: size * .64,
-        height: size * .64,
-        colorFilter: ColorFilter.mode(
-          active ? ink(net) : const Color(0xffafb3b5),
-          BlendMode.srcIn,
+  Widget build(BuildContext c, WidgetRef ref) {
+    final coloured =
+        active &&
+        ref.watch(networkOptionsProvider(net)).contains(NetworkOption.colour);
+    return Semantics(
+      label: element ? 'Element' : net.label,
+      image: true,
+      child: Container(
+        width: size,
+        height: size,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: coloured ? dye(net) : const Color(0xff333638),
+          borderRadius: BorderRadius.circular(3),
+        ),
+        child: SvgPicture.asset(
+          'assets/${element
+              ? 'element'
+              : net == Network.chat
+              ? 'googlechat'
+              : net.name}.svg',
+          width: size * .64,
+          height: size * .64,
+          colorFilter: ColorFilter.mode(
+            coloured ? ink(net) : const Color(0xffc5c9cc),
+            BlendMode.srcIn,
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
-class Avatar extends StatelessWidget {
+class Avatar extends ConsumerWidget {
   final Contact p;
   final double size;
   final bool badges;
@@ -172,17 +176,26 @@ class Avatar extends StatelessWidget {
     super.key,
   });
   @override
-  Widget build(BuildContext c) {
+  Widget build(BuildContext c, WidgetRef ref) {
     final photo = const {
       'ines': 'chelsea',
+      'milo': 'deep-field',
+      'theo': 'meadow',
       'june': 'camera',
       'studio': 'rocket',
       'sage': 'coffee',
     }[p.id];
-    final routes = [
-      ...p.routes.where((r) => r.roomId != active).toList().reversed,
-      ...p.routes.where((r) => r.roomId == active),
-    ];
+    final routes =
+        [
+              ...p.routes.where((r) => r.roomId != active).toList().reversed,
+              ...p.routes.where((r) => r.roomId == active),
+            ]
+            .where(
+              (r) => ref
+                  .watch(networkOptionsProvider(r.network))
+                  .contains(NetworkOption.icon),
+            )
+            .toList();
     return SizedBox(
       width: size,
       height: size,
@@ -214,13 +227,13 @@ class Avatar extends StatelessWidget {
                     )
                   : Icon(
                       p.kind == Kind.channels
-                          ? LucideIcons.radio
-                          : LucideIcons.bot,
+                          ? Symbols.radio_rounded
+                          : Symbols.smart_toy_rounded,
                       size: size * .48,
                     ),
             ),
           ),
-          if (badges)
+          if (badges && routes.isNotEmpty)
             Positioned(
               bottom: 0,
               right: 0,
@@ -256,7 +269,7 @@ class Brand extends StatelessWidget {
     mainAxisSize: MainAxisSize.min,
     children: [
       Icon(
-        LucideIcons.audioLines,
+        Symbols.graphic_eq_rounded,
         size: 24,
         color: Theme.of(c).colorScheme.primary,
       ),

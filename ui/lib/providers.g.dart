@@ -9,6 +9,150 @@ part of 'providers.dart';
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
 
+@ProviderFor(deviceSettings)
+final deviceSettingsProvider = DeviceSettingsProvider._();
+
+final class DeviceSettingsProvider
+    extends
+        $FunctionalProvider<
+          SharedPreferences?,
+          SharedPreferences?,
+          SharedPreferences?
+        >
+    with $Provider<SharedPreferences?> {
+  DeviceSettingsProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'deviceSettingsProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$deviceSettingsHash();
+
+  @$internal
+  @override
+  $ProviderElement<SharedPreferences?> $createElement(
+    $ProviderPointer pointer,
+  ) => $ProviderElement(pointer);
+
+  @override
+  SharedPreferences? create(Ref ref) {
+    return deviceSettings(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(SharedPreferences? value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<SharedPreferences?>(value),
+    );
+  }
+}
+
+String _$deviceSettingsHash() => r'35dd8076d2689f7a17a9f860f0b55ce3782c2655';
+
+@ProviderFor(NetworkOptions)
+final networkOptionsProvider = NetworkOptionsFamily._();
+
+final class NetworkOptionsProvider
+    extends $NotifierProvider<NetworkOptions, Set<NetworkOption>> {
+  NetworkOptionsProvider._({
+    required NetworkOptionsFamily super.from,
+    required Network super.argument,
+  }) : super(
+         retry: null,
+         name: r'networkOptionsProvider',
+         isAutoDispose: false,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$networkOptionsHash();
+
+  @override
+  String toString() {
+    return r'networkOptionsProvider'
+        ''
+        '($argument)';
+  }
+
+  @$internal
+  @override
+  NetworkOptions create() => NetworkOptions();
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(Set<NetworkOption> value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<Set<NetworkOption>>(value),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is NetworkOptionsProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$networkOptionsHash() => r'0f490fdd67cb6a8d9fa655b905c39c8d595afc2d';
+
+final class NetworkOptionsFamily extends $Family
+    with
+        $ClassFamilyOverride<
+          NetworkOptions,
+          Set<NetworkOption>,
+          Set<NetworkOption>,
+          Set<NetworkOption>,
+          Network
+        > {
+  NetworkOptionsFamily._()
+    : super(
+        retry: null,
+        name: r'networkOptionsProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: false,
+      );
+
+  NetworkOptionsProvider call(Network network) =>
+      NetworkOptionsProvider._(argument: network, from: this);
+
+  @override
+  String toString() => r'networkOptionsProvider';
+}
+
+abstract class _$NetworkOptions extends $Notifier<Set<NetworkOption>> {
+  late final _$args = ref.$arg as Network;
+  Network get network => _$args;
+
+  Set<NetworkOption> build(Network network);
+  @$mustCallSuper
+  @override
+  WhenComplete runBuild() {
+    final ref = this.ref as $Ref<Set<NetworkOption>, Set<NetworkOption>>;
+    final element =
+        ref.element
+            as $ClassProviderElement<
+              AnyNotifier<Set<NetworkOption>, Set<NetworkOption>>,
+              Set<NetworkOption>,
+              Object?,
+              Object?
+            >;
+    return element.handleCreate(ref, () => build(_$args));
+  }
+}
+
 @ProviderFor(Account)
 final accountProvider = AccountProvider._();
 
@@ -269,7 +413,7 @@ final class InboxRowsProvider
     with $Provider<AsyncValue<List<ThreadRow>>> {
   InboxRowsProvider._({
     required InboxRowsFamily super.from,
-    required LoomSession super.argument,
+    required (LoomSession, {bool all}) super.argument,
   }) : super(
          retry: null,
          name: r'inboxRowsProvider',
@@ -285,7 +429,7 @@ final class InboxRowsProvider
   String toString() {
     return r'inboxRowsProvider'
         ''
-        '($argument)';
+        '$argument';
   }
 
   @$internal
@@ -296,8 +440,8 @@ final class InboxRowsProvider
 
   @override
   AsyncValue<List<ThreadRow>> create(Ref ref) {
-    final argument = this.argument as LoomSession;
-    return inboxRows(ref, argument);
+    final argument = this.argument as (LoomSession, {bool all});
+    return inboxRows(ref, argument.$1, all: argument.all);
   }
 
   /// {@macro riverpod.override_with_value}
@@ -319,10 +463,14 @@ final class InboxRowsProvider
   }
 }
 
-String _$inboxRowsHash() => r'62408dab8c621d1f4949892754c19e977a62c990';
+String _$inboxRowsHash() => r'ae76de4f7f225a2452719c985eecc3067ae1290a';
 
 final class InboxRowsFamily extends $Family
-    with $FunctionalFamilyOverride<AsyncValue<List<ThreadRow>>, LoomSession> {
+    with
+        $FunctionalFamilyOverride<
+          AsyncValue<List<ThreadRow>>,
+          (LoomSession, {bool all})
+        > {
   InboxRowsFamily._()
     : super(
         retry: null,
@@ -332,8 +480,8 @@ final class InboxRowsFamily extends $Family
         isAutoDispose: true,
       );
 
-  InboxRowsProvider call(LoomSession session) =>
-      InboxRowsProvider._(argument: session, from: this);
+  InboxRowsProvider call(LoomSession session, {bool all = false}) =>
+      InboxRowsProvider._(argument: (session, all: all), from: this);
 
   @override
   String toString() => r'inboxRowsProvider';

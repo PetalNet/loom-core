@@ -22,27 +22,27 @@ class SettingsPage extends ConsumerWidget {
           children: [
             const Section('Account'),
             ListTile(
-              leading: const CircleAvatar(child: Icon(LucideIcons.userRound)),
+              leading: const CircleAvatar(child: Icon(Symbols.person_rounded)),
               title: Text(
                 session is LiveSession
                     ? session.userId().split(':').first
                     : 'Avery Lane',
               ),
-              subtitle: Text(session.userId(), style: figures),
+              subtitle: Text(session.userId()),
             ),
             ListTile(
-              leading: const Icon(LucideIcons.shieldCheck),
+              leading: const Icon(Symbols.verified_user_rounded),
               title: const Text('Device verification'),
               subtitle: const Text('Device, key backup and recovery'),
-              trailing: const Icon(LucideIcons.chevronRight, size: 18),
+              trailing: const Icon(Symbols.chevron_right_rounded, size: 20),
               onTap: () => go(c, VerificationPage(session: session)),
             ),
             if (session is! LiveSession)
               ListTile(
-                leading: const Icon(LucideIcons.logIn),
+                leading: const Icon(Symbols.login_rounded),
                 title: const Text('Preview sign-in'),
                 subtitle: const Text('Beeper email code'),
-                trailing: const Icon(LucideIcons.chevronRight, size: 18),
+                trailing: const Icon(Symbols.chevron_right_rounded, size: 20),
                 onTap: () async {
                   final s = await go<LoomSession>(c, const LoginPage());
                   if (s != null && c.mounted) {
@@ -52,13 +52,13 @@ class SettingsPage extends ConsumerWidget {
               ),
             const Section('Preferences'),
             SwitchListTile(
-              secondary: const Icon(LucideIcons.moon),
+              secondary: const Icon(Symbols.dark_mode_rounded),
               title: const Text('Dark appearance'),
               value: prefs.night,
               onChanged: actions.themeMode,
             ),
             SwitchListTile(
-              secondary: const Icon(LucideIcons.vibrate),
+              secondary: const Icon(Symbols.vibration_rounded),
               title: const Text('Haptic feedback'),
               value: prefs.haptics,
               onChanged: (v) {
@@ -66,19 +66,16 @@ class SettingsPage extends ConsumerWidget {
                 actions.tick();
               },
             ),
-            if (session is! LiveSession)
-              const Section('Preview networks', detail: '3'),
+            Section(session is LiveSession ? 'Networks' : 'Preview networks'),
             for (final n
-                in session is LiveSession ? <Network>[] : Network.values)
+                in session is LiveSession ? [Network.matrix] : Network.values)
               ListTile(
                 leading: Mark(n, size: 32),
                 title: Text(n.label),
-                trailing: Text(
-                  'Demo',
-                  style: type(13, FontWeight.w400, muted(c)),
-                ),
+                trailing: const Icon(Symbols.chevron_right_rounded, size: 20),
+                onTap: () => go(c, NetworkPage(n)),
               ),
-            const Divider(),
+            const SizedBox(height: 12),
             Padding(
               padding: const EdgeInsets.all(20),
               child: Text(
@@ -87,6 +84,60 @@ class SettingsPage extends ConsumerWidget {
                     : 'Loom  /  UI preview',
                 style: type(12, FontWeight.w500, muted(c)),
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class NetworkPage extends ConsumerWidget {
+  final Network network;
+  const NetworkPage(this.network, {super.key});
+  @override
+  Widget build(BuildContext c, WidgetRef ref) {
+    final options = ref.watch(networkOptionsProvider(network));
+    Widget option(NetworkOption key, String title, {String? detail}) =>
+        SwitchListTile(
+          title: Text(title),
+          subtitle: detail == null ? null : Text(detail),
+          value: options.contains(key),
+          onChanged: (v) =>
+              ref.read(networkOptionsProvider(network).notifier).change(key, v),
+        );
+    return Scaffold(
+      appBar: AppBar(),
+      body: SafeArea(
+        top: false,
+        child: ListView(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+              child: Row(
+                children: [
+                  Mark(network, size: 44),
+                  const SizedBox(width: 14),
+                  Text(network.label, style: type(32, FontWeight.w500)),
+                ],
+              ),
+            ),
+            const Section('Inbox'),
+            option(NetworkOption.inAll, 'Show in All Chats'),
+            option(NetworkOption.icon, 'Show network icon'),
+            option(NetworkOption.colour, 'Colour network icon'),
+            if (network == Network.discord)
+              option(
+                NetworkOption.servers,
+                'Show servers',
+                detail: 'Include the server name in channel previews.',
+              ),
+            const Section('Alerts'),
+            option(
+              NetworkOption.notifications,
+              'Notifications',
+              detail:
+                  'Saved on this device. Push delivery is not connected yet.',
             ),
           ],
         ),
@@ -197,8 +248,8 @@ class _VerificationState extends State<VerificationPage> {
             children: [
               Icon(
                 data.deviceVerified
-                    ? LucideIcons.shieldCheck
-                    : LucideIcons.shield,
+                    ? Symbols.verified_user_rounded
+                    : Symbols.shield_rounded,
                 size: 64,
               ),
               const SizedBox(height: 16),
@@ -415,7 +466,7 @@ class _LoginState extends State<LoginPage> {
             Align(
               alignment: Alignment.centerLeft,
               child: Icon(
-                verify ? LucideIcons.mailCheck : LucideIcons.mail,
+                verify ? Symbols.mark_email_read_rounded : Symbols.mail_rounded,
                 size: 40,
               ),
             ),
@@ -490,7 +541,7 @@ class _LoginState extends State<LoginPage> {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(LucideIcons.flaskConical, size: 16, color: muted(c)),
+                  Icon(Symbols.science_rounded, size: 16, color: muted(c)),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(

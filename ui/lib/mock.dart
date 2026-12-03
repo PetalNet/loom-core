@@ -22,6 +22,24 @@ Future<LoomSession?> restoreSession({required String dataDir}) async =>
     _session;
 
 class MockLoom implements LoomSession, EventAnnotations {
+  static const servers = {'!studio-discord:example.org': 'Field Notes'};
+  // Shared media fixtures are distinct from device photos and unsent drafts.
+  static const photos = {
+    'coffee': 'Coffee at the counter',
+    'camera': 'Contact sheet',
+    'rocket': 'Evening launch',
+    'chelsea': 'Studio visitor',
+    'hubble_deep_field': 'Deep field',
+    'brick': 'Brickwork study',
+    'astronaut': 'From the space archive',
+    'grass': 'Garden texture',
+  };
+  List<String> sharedPhotos(String personId) => switch (personId) {
+    'ines' => photos.keys.toList(),
+    'june' => ['camera', 'brick'],
+    'studio' => ['rocket', 'hubble_deep_field'],
+    _ => [],
+  };
   final _reactions = <(String, String), String>{
     ('!ines-chat:example.org', 'ines-p4'): '❤️',
   };
@@ -51,7 +69,7 @@ class MockLoom implements LoomSession, EventAnnotations {
   final _events = <String, List<Event>>{};
   final _unread = <String, int>{};
   int _sequence = 0;
-  final _pins = {'ines', 'milo', 'theo'};
+  final _pins = {'ines', 'milo', 'theo', 'june', 'studio', 'sage'};
   late final DateTime day;
 
   MockLoom({DateTime? now}) {
