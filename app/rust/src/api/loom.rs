@@ -67,6 +67,8 @@ pub struct TimelineEntry {
     pub edited: bool,
     pub reactions: std::collections::HashMap<String, u32>,
     pub my_reactions: Vec<String>,
+    /// This account's reactions by key: "sending", "failed" or "sent".
+    pub reaction_states: std::collections::HashMap<String, String>,
     pub read_by: Vec<String>,
     /// Each reader whose receipt sits on this event, with the receipt time.
     pub read_receipts: Vec<ReadReceipt>,
@@ -254,6 +256,7 @@ impl LoomSession {
                             edited: i.edited,
                             reactions: i.reactions,
                             my_reactions: i.my_reactions,
+                            reaction_states: i.reaction_states,
                             read_by: i.read_by,
                             read_receipts: i
                                 .read_receipts
@@ -307,6 +310,9 @@ impl LoomSession {
             TimelineAction::Read { private } => A::Read { private },
             TimelineAction::Retry => A::Retry,
             TimelineAction::Cancel => A::Cancel,
+            TimelineAction::RetryReaction { key } => A::RetryReaction(key),
+            TimelineAction::RetryEdit => A::RetryEdit,
+            TimelineAction::RetryRedaction => A::RetryRedaction,
             TimelineAction::Redact { reason } => A::Redact { reason },
         };
         let c = self.inner.clone();
@@ -436,6 +442,11 @@ pub enum TimelineAction {
     Retry,
     /// Drops a message that has not been sent.
     Cancel,
+    /// Re-sends this account's failed reaction (same transaction ID).
+    RetryReaction { key: String },
+    /// Re-sends this account's failed edit or redaction of the item.
+    RetryEdit,
+    RetryRedaction,
     Redact { reason: Option<String> },
 }
 pub enum PushPreview {

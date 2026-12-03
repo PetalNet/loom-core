@@ -169,6 +169,9 @@ pub struct TimelineEntry {
     pub reactions: HashMap<String, u32>,
     /// Reaction keys this account sent, so the UI can show and toggle them.
     pub my_reactions: Vec<String>,
+    /// Send state of each of this account's reactions, by key: "sending",
+    /// "failed" (retry with `RetryReaction`, same transaction ID) or "sent".
+    pub reaction_states: HashMap<String, String>,
     pub read_by: Vec<String>,
     /// Who has read up to this event (the SDK puts each reader's receipt on
     /// the newest visible event they read), with the receipt time.
@@ -751,21 +754,31 @@ fn fetch_replies(
     }
 }
 
+fn send_label(s: &matrix_sdk_ui::timeline::EventSendState) -> String {
+    use matrix_sdk_ui::timeline::EventSendState::*;
+    match s {
+        NotSentYet { .. } => "sending",
+        // Recoverable failures go out again once the send queue is
+        // re-enabled after the next successful sync.
+        SendingFailed { is_recoverable: true, .. } => "sending",
+        SendingFailed { .. } => "failed",
+        Sent { .. } => "sent",
+    }
+    .to_owned()
+}
+
 fn entry(item: &Arc<TimelineItem>, me: Option<&matrix_sdk::ruma::UserId>) -> Option<TimelineEntry> {
     let ev = item.as_event()?;
     let (kind, body) = content_text(ev.content());
-    let send_state = ev.send_state().map(|s| {
-        use matrix_sdk_ui::timeline::EventSendState::*;
-        match s {
-            NotSentYet { .. } => "sending",
-            // Recoverable failures go out again once the send queue is
-            // re-enabled after the next successful sync.
-            SendingFailed { is_recoverable: true, .. } => "sending",
-            SendingFailed { .. } => "failed",
-            Sent { .. } => "sent",
-        }
-        .to_owned()
-    });
+    let send_state = ev.send_state().map(send_label);
+    let reaction_states = ev
+        .reactions()
+        .iter()
+        .filter_map(|(k, by)| {
+            let info = by.get(me?)?;
+            Some((k.clone(), info.send_state.as_ref().map_or_else(|| "sent".to_owned(), send_label)))
+        })
+        .collect();
     let reply = ev.content().in_reply_to().map(|r| {
         let (sender, sender_name, body) = match &r.event {
             TimelineDetails::Ready(e) => (
@@ -797,6 +810,7 @@ fn entry(item: &Arc<TimelineItem>, me: Option<&matrix_sdk::ruma::UserId>) -> Opt
         edited: ev.content().as_message().is_some_and(|m| m.is_edited()),
         reactions: ev.reactions().iter().map(|(k, senders)| (k.clone(), senders.len() as u32)).collect(),
         my_reactions,
+        reaction_states,
         read_by: ev.read_receipts().keys().map(ToString::to_string).collect(),
         read_receipts: ev
             .read_receipts()

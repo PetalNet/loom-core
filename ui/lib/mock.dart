@@ -451,6 +451,7 @@ class MockLoom implements LoomSession, EventAnnotations {
             readBy: e.readAt == null ? [] : ["@reader:example.org"],
             reactions: {?_reactions[(roomId, e.id)]: 1},
             myReactions: [?_reactions[(roomId, e.id)]],
+            reactionStates: {?_reactions[(roomId, e.id)]: "sent"},
             readReceipts: [
               if (e.readAt case final t?)
                 ReadReceipt(

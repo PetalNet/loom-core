@@ -1369,6 +1369,14 @@ impl SseDecode for LoomSession {
     }
 }
 
+impl SseDecode for std::collections::HashMap<String, String> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <Vec<(String, String)>>::sse_decode(deserializer);
+        return inner.into_iter().collect();
+    }
+}
+
 impl SseDecode for std::collections::HashMap<String, u32> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1501,6 +1509,18 @@ impl SseDecode for Vec<crate::api::loom::ReadReceipt> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<crate::api::loom::ReadReceipt>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<(String, String)> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<(String, String)>::sse_decode(deserializer));
         }
         return ans_;
     }
@@ -1688,6 +1708,15 @@ impl SseDecode for crate::api::loom::ReadReceipt {
     }
 }
 
+impl SseDecode for (String, String) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_field0 = <String>::sse_decode(deserializer);
+        let mut var_field1 = <String>::sse_decode(deserializer);
+        return (var_field0, var_field1);
+    }
+}
+
 impl SseDecode for (String, u32) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1777,6 +1806,16 @@ impl SseDecode for crate::api::loom::TimelineAction {
                 return crate::api::loom::TimelineAction::Cancel;
             }
             6 => {
+                let mut var_key = <String>::sse_decode(deserializer);
+                return crate::api::loom::TimelineAction::RetryReaction { key: var_key };
+            }
+            7 => {
+                return crate::api::loom::TimelineAction::RetryEdit;
+            }
+            8 => {
+                return crate::api::loom::TimelineAction::RetryRedaction;
+            }
+            9 => {
                 let mut var_reason = <Option<String>>::sse_decode(deserializer);
                 return crate::api::loom::TimelineAction::Redact { reason: var_reason };
             }
@@ -1803,6 +1842,8 @@ impl SseDecode for crate::api::loom::TimelineEntry {
         let mut var_edited = <bool>::sse_decode(deserializer);
         let mut var_reactions = <std::collections::HashMap<String, u32>>::sse_decode(deserializer);
         let mut var_myReactions = <Vec<String>>::sse_decode(deserializer);
+        let mut var_reactionStates =
+            <std::collections::HashMap<String, String>>::sse_decode(deserializer);
         let mut var_readBy = <Vec<String>>::sse_decode(deserializer);
         let mut var_readReceipts = <Vec<crate::api::loom::ReadReceipt>>::sse_decode(deserializer);
         let mut var_media = <Option<crate::api::loom::MediaInfo>>::sse_decode(deserializer);
@@ -1822,6 +1863,7 @@ impl SseDecode for crate::api::loom::TimelineEntry {
             edited: var_edited,
             reactions: var_reactions,
             my_reactions: var_myReactions,
+            reaction_states: var_reactionStates,
             read_by: var_readBy,
             read_receipts: var_readReceipts,
             media: var_media,
@@ -2169,8 +2211,13 @@ impl flutter_rust_bridge::IntoDart for crate::api::loom::TimelineAction {
             }
             crate::api::loom::TimelineAction::Retry => [4.into_dart()].into_dart(),
             crate::api::loom::TimelineAction::Cancel => [5.into_dart()].into_dart(),
+            crate::api::loom::TimelineAction::RetryReaction { key } => {
+                [6.into_dart(), key.into_into_dart().into_dart()].into_dart()
+            }
+            crate::api::loom::TimelineAction::RetryEdit => [7.into_dart()].into_dart(),
+            crate::api::loom::TimelineAction::RetryRedaction => [8.into_dart()].into_dart(),
             crate::api::loom::TimelineAction::Redact { reason } => {
-                [6.into_dart(), reason.into_into_dart().into_dart()].into_dart()
+                [9.into_dart(), reason.into_into_dart().into_dart()].into_dart()
             }
             _ => {
                 unimplemented!("");
@@ -2206,6 +2253,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::loom::TimelineEntry {
             self.edited.into_into_dart().into_dart(),
             self.reactions.into_into_dart().into_dart(),
             self.my_reactions.into_into_dart().into_dart(),
+            self.reaction_states.into_into_dart().into_dart(),
             self.read_by.into_into_dart().into_dart(),
             self.read_receipts.into_into_dart().into_dart(),
             self.media.into_into_dart().into_dart(),
@@ -2283,6 +2331,13 @@ impl SseEncode for LoomSession {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<LoomSession>>>::sse_encode(flutter_rust_bridge::for_generated::rust_auto_opaque_encode::<_, MoiArc<_>>(self), serializer);
+    }
+}
+
+impl SseEncode for std::collections::HashMap<String, String> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<(String, String)>>::sse_encode(self.into_iter().collect(), serializer);
     }
 }
 
@@ -2400,6 +2455,16 @@ impl SseEncode for Vec<crate::api::loom::ReadReceipt> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::api::loom::ReadReceipt>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<(String, String)> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <(String, String)>::sse_encode(item, serializer);
         }
     }
 }
@@ -2558,6 +2623,14 @@ impl SseEncode for crate::api::loom::ReadReceipt {
     }
 }
 
+impl SseEncode for (String, String) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.0, serializer);
+        <String>::sse_encode(self.1, serializer);
+    }
+}
+
 impl SseEncode for (String, u32) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -2621,8 +2694,18 @@ impl SseEncode for crate::api::loom::TimelineAction {
             crate::api::loom::TimelineAction::Cancel => {
                 <i32>::sse_encode(5, serializer);
             }
-            crate::api::loom::TimelineAction::Redact { reason } => {
+            crate::api::loom::TimelineAction::RetryReaction { key } => {
                 <i32>::sse_encode(6, serializer);
+                <String>::sse_encode(key, serializer);
+            }
+            crate::api::loom::TimelineAction::RetryEdit => {
+                <i32>::sse_encode(7, serializer);
+            }
+            crate::api::loom::TimelineAction::RetryRedaction => {
+                <i32>::sse_encode(8, serializer);
+            }
+            crate::api::loom::TimelineAction::Redact { reason } => {
+                <i32>::sse_encode(9, serializer);
                 <Option<String>>::sse_encode(reason, serializer);
             }
             _ => {
@@ -2648,6 +2731,7 @@ impl SseEncode for crate::api::loom::TimelineEntry {
         <bool>::sse_encode(self.edited, serializer);
         <std::collections::HashMap<String, u32>>::sse_encode(self.reactions, serializer);
         <Vec<String>>::sse_encode(self.my_reactions, serializer);
+        <std::collections::HashMap<String, String>>::sse_encode(self.reaction_states, serializer);
         <Vec<String>>::sse_encode(self.read_by, serializer);
         <Vec<crate::api::loom::ReadReceipt>>::sse_encode(self.read_receipts, serializer);
         <Option<crate::api::loom::MediaInfo>>::sse_encode(self.media, serializer);

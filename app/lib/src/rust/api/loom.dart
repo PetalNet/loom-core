@@ -353,6 +353,14 @@ sealed class TimelineAction with _$TimelineAction {
 
   /// Drops a message that has not been sent.
   const factory TimelineAction.cancel() = TimelineAction_Cancel;
+
+  /// Re-sends this account's failed reaction (same transaction ID).
+  const factory TimelineAction.retryReaction({required String key}) =
+      TimelineAction_RetryReaction;
+
+  /// Re-sends this account's failed edit or redaction of the item.
+  const factory TimelineAction.retryEdit() = TimelineAction_RetryEdit;
+  const factory TimelineAction.retryRedaction() = TimelineAction_RetryRedaction;
   const factory TimelineAction.redact({String? reason}) = TimelineAction_Redact;
 }
 
@@ -370,6 +378,9 @@ class TimelineEntry {
   final bool edited;
   final Map<String, int> reactions;
   final List<String> myReactions;
+
+  /// This account's reactions by key: "sending", "failed" or "sent".
+  final Map<String, String> reactionStates;
   final List<String> readBy;
 
   /// Each reader whose receipt sits on this event, with the receipt time.
@@ -392,6 +403,7 @@ class TimelineEntry {
     required this.edited,
     required this.reactions,
     required this.myReactions,
+    required this.reactionStates,
     required this.readBy,
     required this.readReceipts,
     this.media,
@@ -414,6 +426,7 @@ class TimelineEntry {
       edited.hashCode ^
       reactions.hashCode ^
       myReactions.hashCode ^
+      reactionStates.hashCode ^
       readBy.hashCode ^
       readReceipts.hashCode ^
       media.hashCode ^
@@ -438,6 +451,7 @@ class TimelineEntry {
           edited == other.edited &&
           reactions == other.reactions &&
           myReactions == other.myReactions &&
+          reactionStates == other.reactionStates &&
           readBy == other.readBy &&
           readReceipts == other.readReceipts &&
           media == other.media &&

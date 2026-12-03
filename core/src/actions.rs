@@ -23,6 +23,10 @@ pub enum ItemAction {
     Read { private: bool },
     /// Re-sends a failed local echo with its original transaction ID.
     Retry,
+    /// Same for this account's reaction, edit or redaction of the item.
+    RetryReaction(String),
+    RetryEdit,
+    RetryRedaction,
     /// Drops a local echo that has not gone out.
     Cancel,
     Redact { reason: Option<String> },
@@ -86,6 +90,9 @@ impl LoomClient {
                 )
                 .await.sdk()?),
             ItemAction::Retry => Ok(tl.retry_send(&id, SendTarget::Event).await.sdk()?),
+            ItemAction::RetryReaction(key) => Ok(tl.retry_send(&id, SendTarget::Reaction { key }).await.sdk()?),
+            ItemAction::RetryEdit => Ok(tl.retry_send(&id, SendTarget::Edit).await.sdk()?),
+            ItemAction::RetryRedaction => Ok(tl.retry_send(&id, SendTarget::Redaction).await.sdk()?),
             ItemAction::Cancel => Ok(tl.abort_send(&id, SendTarget::Event).await.sdk()?),
             ItemAction::Redact { reason } => {
                 tl.redact(&id, reason.as_deref()).await.sdk()?;

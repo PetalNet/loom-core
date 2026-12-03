@@ -1145,6 +1145,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Map<String, String> dco_decode_Map_String_String_None(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return Map.fromEntries(
+      dco_decode_list_record_string_string(raw)
+          .map((e) => MapEntry(e.$1, e.$2)),
+    );
+  }
+
+  @protected
   Map<String, int> dco_decode_Map_String_u_32_None(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return Map.fromEntries(
@@ -1287,6 +1296,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<(String, String)> dco_decode_list_record_string_string(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_record_string_string).toList();
+  }
+
+  @protected
   List<(String, int)> dco_decode_list_record_string_u_32(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_record_string_u_32).toList();
@@ -1406,6 +1421,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  (String, String) dco_decode_record_string_string(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2) {
+      throw Exception('Expected 2 elements, got ${arr.length}');
+    }
+    return (dco_decode_String(arr[0]), dco_decode_String(arr[1]));
+  }
+
+  @protected
   (String, int) dco_decode_record_string_u_32(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -1469,6 +1494,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 5:
         return TimelineAction_Cancel();
       case 6:
+        return TimelineAction_RetryReaction(key: dco_decode_String(raw[1]));
+      case 7:
+        return TimelineAction_RetryEdit();
+      case 8:
+        return TimelineAction_RetryRedaction();
+      case 9:
         return TimelineAction_Redact(reason: dco_decode_opt_String(raw[1]));
       default:
         throw Exception("unreachable");
@@ -1479,8 +1510,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TimelineEntry dco_decode_timeline_entry(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 18)
-      throw Exception('unexpected arr length: expect 18 but see ${arr.length}');
+    if (arr.length != 19)
+      throw Exception('unexpected arr length: expect 19 but see ${arr.length}');
     return TimelineEntry(
       id: dco_decode_String(arr[0]),
       sender: dco_decode_String(arr[1]),
@@ -1495,11 +1526,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       edited: dco_decode_bool(arr[10]),
       reactions: dco_decode_Map_String_u_32_None(arr[11]),
       myReactions: dco_decode_list_String(arr[12]),
-      readBy: dco_decode_list_String(arr[13]),
-      readReceipts: dco_decode_list_read_receipt(arr[14]),
-      media: dco_decode_opt_box_autoadd_media_info(arr[15]),
-      reply: dco_decode_opt_box_autoadd_reply_quote(arr[16]),
-      threadRoot: dco_decode_opt_String(arr[17]),
+      reactionStates: dco_decode_Map_String_String_None(arr[13]),
+      readBy: dco_decode_list_String(arr[14]),
+      readReceipts: dco_decode_list_read_receipt(arr[15]),
+      media: dco_decode_opt_box_autoadd_media_info(arr[16]),
+      reply: dco_decode_opt_box_autoadd_reply_quote(arr[17]),
+      threadRoot: dco_decode_opt_String(arr[18]),
     );
   }
 
@@ -1586,6 +1618,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       sse_decode_usize(deserializer),
       sse_decode_i_32(deserializer),
     );
+  }
+
+  @protected
+  Map<String, String> sse_decode_Map_String_String_None(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_list_record_string_string(deserializer);
+    return Map.fromEntries(inner.map((e) => MapEntry(e.$1, e.$2)));
   }
 
   @protected
@@ -1752,6 +1793,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <ReadReceipt>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_read_receipt(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<(String, String)> sse_decode_list_record_string_string(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <(String, String)>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_record_string_string(deserializer));
     }
     return ans_;
   }
@@ -1944,6 +1999,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  (String, String) sse_decode_record_string_string(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_field0 = sse_decode_String(deserializer);
+    var var_field1 = sse_decode_String(deserializer);
+    return (var_field0, var_field1);
+  }
+
+  @protected
   (String, int) sse_decode_record_string_u_32(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_field0 = sse_decode_String(deserializer);
@@ -2022,6 +2087,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 5:
         return TimelineAction_Cancel();
       case 6:
+        var var_key = sse_decode_String(deserializer);
+        return TimelineAction_RetryReaction(key: var_key);
+      case 7:
+        return TimelineAction_RetryEdit();
+      case 8:
+        return TimelineAction_RetryRedaction();
+      case 9:
         var var_reason = sse_decode_opt_String(deserializer);
         return TimelineAction_Redact(reason: var_reason);
       default:
@@ -2045,6 +2117,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_edited = sse_decode_bool(deserializer);
     var var_reactions = sse_decode_Map_String_u_32_None(deserializer);
     var var_myReactions = sse_decode_list_String(deserializer);
+    var var_reactionStates = sse_decode_Map_String_String_None(deserializer);
     var var_readBy = sse_decode_list_String(deserializer);
     var var_readReceipts = sse_decode_list_read_receipt(deserializer);
     var var_media = sse_decode_opt_box_autoadd_media_info(deserializer);
@@ -2064,6 +2137,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       edited: var_edited,
       reactions: var_reactions,
       myReactions: var_myReactions,
+      reactionStates: var_reactionStates,
       readBy: var_readBy,
       readReceipts: var_readReceipts,
       media: var_media,
@@ -2157,6 +2231,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_usize(
       (self as LoomSessionImpl).frbInternalSseEncode(move: false),
+      serializer,
+    );
+  }
+
+  @protected
+  void sse_encode_Map_String_String_None(
+    Map<String, String> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_record_string_string(
+      self.entries.map((e) => (e.key, e.value)).toList(),
       serializer,
     );
   }
@@ -2371,6 +2457,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_record_string_string(
+    List<(String, String)> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_record_string_string(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_record_string_u_32(
     List<(String, int)> self,
     SseSerializer serializer,
@@ -2537,6 +2635,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_record_string_string(
+    (String, String) self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.$1, serializer);
+    sse_encode_String(self.$2, serializer);
+  }
+
+  @protected
   void sse_encode_record_string_u_32(
     (String, int) self,
     SseSerializer serializer,
@@ -2596,8 +2704,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_i_32(4, serializer);
       case TimelineAction_Cancel():
         sse_encode_i_32(5, serializer);
-      case TimelineAction_Redact(reason: final reason):
+      case TimelineAction_RetryReaction(key: final key):
         sse_encode_i_32(6, serializer);
+        sse_encode_String(key, serializer);
+      case TimelineAction_RetryEdit():
+        sse_encode_i_32(7, serializer);
+      case TimelineAction_RetryRedaction():
+        sse_encode_i_32(8, serializer);
+      case TimelineAction_Redact(reason: final reason):
+        sse_encode_i_32(9, serializer);
         sse_encode_opt_String(reason, serializer);
     }
   }
@@ -2618,6 +2733,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self.edited, serializer);
     sse_encode_Map_String_u_32_None(self.reactions, serializer);
     sse_encode_list_String(self.myReactions, serializer);
+    sse_encode_Map_String_String_None(self.reactionStates, serializer);
     sse_encode_list_String(self.readBy, serializer);
     sse_encode_list_read_receipt(self.readReceipts, serializer);
     sse_encode_opt_box_autoadd_media_info(self.media, serializer);
