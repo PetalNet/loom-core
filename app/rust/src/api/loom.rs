@@ -264,6 +264,14 @@ pub struct VerificationSnapshot {
 
 #[frb(init)]
 pub fn init_app() {
+    #[cfg(target_family = "wasm")]
+    crate::web_logging::init();
+    #[cfg(not(target_family = "wasm"))]
+    init_native_logging();
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn init_native_logging() {
     flutter_rust_bridge::setup_default_user_utils();
     use tracing_subscriber::{EnvFilter, prelude::*};
     let filter = EnvFilter::new("loom_core=info,matrix_sdk::sliding_sync=info,warn");

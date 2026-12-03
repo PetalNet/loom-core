@@ -3272,6 +3272,7 @@ dependencies = [
  "paranoid-android",
  "tracing",
  "tracing-subscriber",
+ "web-sys",
 ]
 
 [[package]]
