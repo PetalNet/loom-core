@@ -124,6 +124,8 @@ class LiveSession implements LoomSession {
       handle.recover(recoveryKey: recoveryKey);
   @override
   Future<E2eeStatus> e2EeStatus() => handle.e2EeStatus();
+  @override
+  Future<String?> ownAvatar() => handle.ownAvatar();
 
   Future<void> _act(String roomId, String itemId, rust.TimelineAction a) =>
       handle.timelineAction(roomId: roomId, itemId: itemId, action: a);

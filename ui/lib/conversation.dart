@@ -24,6 +24,7 @@ import "location.dart";
 import "message_menu.dart";
 import "message_parts.dart";
 import "openbubbles/reaction_clipper.dart";
+import "photo.dart";
 import "providers.dart";
 import "select_text.dart";
 import "shared_media.dart";
@@ -124,7 +125,7 @@ class _ConversationState extends ConsumerState<Conversation> {
   bool atStart = false;
 
   Future<void> older() async {
-    paging = true;
+    setState(() => paging = true);
     try {
       final done = await Future.wait([
         for (final r in widget.person.routes)
@@ -134,7 +135,7 @@ class _ConversationState extends ConsumerState<Conversation> {
     } on Object {
       // Offline or the room is gone; the header already says so.
     } finally {
-      paging = false;
+      if (mounted) setState(() => paging = false);
     }
   }
 
@@ -504,6 +505,26 @@ class _ConversationState extends ConsumerState<Conversation> {
     setState(() => route = r);
   }
 
+  void startReply(Event e) {
+    if (editing != null) cancelEdit();
+    setState(() {
+      replyTo = e;
+      if (route.roomId != e.roomId) {
+        route = widget.person.routes.firstWhere((r) => r.roomId == e.roomId);
+      }
+    });
+    field.requestFocus();
+  }
+
+  void startReact(Event e) {
+    field.unfocus();
+    setState(() {
+      panel = true;
+      attaching = false;
+      reactTo = e;
+    });
+  }
+
   /// Long-press on a bubble: the locked menu (longpress3). Delete asks first
   /// with the locked confirm dialog (confirm2, L1).
   Future<void> react(Event e, BuildContext bubble) async {
@@ -619,8 +640,7 @@ class _ConversationState extends ConsumerState<Conversation> {
           : group
           ? _senderLabel(e)
           : p.name,
-      // Your own photos use the account placeholder from Settings until
-      // Loom loads your profile picture.
+      // Your own photos show your account photo.
       avatar: (e) => e.delivery == Delivery.received
           ? group
                 ? SizedBox.square(
@@ -634,11 +654,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                     ),
                   )
                 : Avatar(p, size: 32, badges: false)
-          : CircleAvatar(
-              radius: 16,
-              backgroundColor: Theme.of(context).colorScheme.primaryContainer,
-              child: const Icon(Symbols.person_rounded, size: 18),
-            ),
+          : AccountPhoto(session: widget.session, size: 32),
       network: (e) => networkOf(e.roomId),
       onReply: (e) {
         if (!mounted) return;
@@ -881,8 +897,26 @@ class _ConversationState extends ConsumerState<Conversation> {
                               16,
                               _band,
                             ),
-                            itemCount: list.length + (typers.isEmpty ? 0 : 1),
+                            // The oldest slot (top) says where history
+                            // stands: loading more, or the very start.
+                            itemCount:
+                                list.length +
+                                (typers.isEmpty ? 0 : 1) +
+                                (paging || atStart ? 1 : 0),
                             itemBuilder: (c, k) {
+                              if (k == list.length + (typers.isEmpty ? 0 : 1)) {
+                                return atStart && !paging
+                                    ? const _StartDivider()
+                                    : const Padding(
+                                        padding: EdgeInsets.all(12),
+                                        child: SizedBox.square(
+                                          dimension: 32,
+                                          child: FittedBox(
+                                            child: KnotLoader(),
+                                          ),
+                                        ),
+                                      );
+                              }
                               if (typers.isNotEmpty && k == 0) {
                                 return _TypingBubble(
                                   face: group
@@ -980,126 +1014,146 @@ class _ConversationState extends ConsumerState<Conversation> {
                                           top: reaction != null ? 12 : 0,
                                         ),
                                         child: Builder(
-                                          builder: (bubble) => GestureDetector(
-                                            onTap:
-                                                e.delivery == Delivery.failed &&
-                                                    e.rejected == null
-                                                ? () => unawaited(retry(e))
-                                                : () => setState(
-                                                    () => expanded = tapped
-                                                        ? null
-                                                        : key,
-                                                  ),
-                                            onLongPress: () => react(e, bubble),
-                                            child: Stack(
-                                              clipBehavior: Clip.none,
-                                              children: [
-                                                ClipRRect(
-                                                  borderRadius:
-                                                      BorderRadius.circular(20),
-                                                  child: Container(
-                                                    constraints: BoxConstraints(
-                                                      maxWidth: math.min(
-                                                        480,
-                                                        MediaQuery.sizeOf(c)
-                                                                .width *
-                                                            .78,
-                                                      ),
-                                                    ),
-                                                    padding:
-                                                        const EdgeInsets.symmetric(
-                                                          horizontal: 13,
-                                                          vertical: 9,
-                                                        ),
-                                                    decoration: BoxDecoration(
-                                                      color:
-                                                          e.delivery ==
-                                                              Delivery.failed
+                                          builder: (bubble) => _HoverActions(
+                                            own: own,
+                                            onReact: () => startReact(e),
+                                            onReply: () => startReply(e),
+                                            onMore: () => react(e, bubble),
+                                            child: GestureDetector(
+                                              onTap:
+                                                  e.delivery ==
+                                                          Delivery.failed &&
+                                                      e.rejected == null
+                                                  ? () => unawaited(retry(e))
+                                                  : () => setState(
+                                                      () => expanded = tapped
                                                           ? null
-                                                          : own
-                                                          ? _sent(c)
-                                                          : _received(c),
-                                                      border:
-                                                          e.delivery ==
-                                                              Delivery.failed
-                                                          ? Border.all(
-                                                              color: Theme.of(
-                                                                c,
-                                                              ).colorScheme.error,
-                                                              width: 1.5,
-                                                            )
-                                                          : null,
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                            20,
-                                                          ),
+                                                          : key,
                                                     ),
-                                                    child: _content(c, e, own),
-                                                  ),
-                                                ),
-                                                if (reaction != null)
-                                                  Positioned(
-                                                    top: -14,
-                                                    left: own ? -20 : null,
-                                                    right: own ? null : -20,
-                                                    child: Semantics(
-                                                      label:
-                                                          'Reactions: ${e.reactions.entries.map((r) => "${r.key} ${r.value}").join(", ")}',
-                                                      child: Stack(
-                                                        children: [
-                                                          ClipPath(
-                                                            clipper:
-                                                                ReactionBorderClipper(
-                                                                  isFromMe: own,
-                                                                ),
-                                                            child: ColoredBox(
-                                                              color: dark(c)
-                                                                  ? Theme.of(
-                                                                      c,
-                                                                    ).scaffoldBackgroundColor
-                                                                  : Colors
-                                                                        .white,
-                                                              child:
-                                                                  const SizedBox.square(
-                                                                    dimension:
-                                                                        37,
-                                                                  ),
+                                              onLongPress: () =>
+                                                  react(e, bubble),
+                                              onSecondaryTap: () =>
+                                                  react(e, bubble),
+                                              child: Stack(
+                                                clipBehavior: Clip.none,
+                                                children: [
+                                                  ClipRRect(
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          20,
+                                                        ),
+                                                    child: Container(
+                                                      constraints:
+                                                          BoxConstraints(
+                                                            maxWidth: math.min(
+                                                              480,
+                                                              MediaQuery.sizeOf(
+                                                                    c,
+                                                                  ).width *
+                                                                  .78,
                                                             ),
                                                           ),
-                                                          ClipPath(
-                                                            clipper:
-                                                                ReactionClipper(
-                                                                  isFromMe: own,
-                                                                ),
-                                                            child: Container(
-                                                              width: 35,
-                                                              height: 35,
-                                                              color: _sent(c),
-                                                              alignment: own
-                                                                  ? Alignment
-                                                                        .topRight
-                                                                  : Alignment
-                                                                        .topLeft,
-                                                              child: SizedBox.square(
-                                                                dimension: 28,
-                                                                child: Center(
-                                                                  child: Text(
-                                                                    _reactions[reaction] ??
-                                                                        reaction,
-                                                                    style: const TextStyle(
-                                                                      fontSize:
-                                                                          16,
+                                                      padding:
+                                                          const EdgeInsets.symmetric(
+                                                            horizontal: 13,
+                                                            vertical: 9,
+                                                          ),
+                                                      decoration: BoxDecoration(
+                                                        color:
+                                                            e.delivery ==
+                                                                Delivery.failed
+                                                            ? null
+                                                            : own
+                                                            ? _sent(c)
+                                                            : _received(c),
+                                                        border:
+                                                            e.delivery ==
+                                                                Delivery.failed
+                                                            ? Border.all(
+                                                                color: Theme.of(
+                                                                  c,
+                                                                ).colorScheme.error,
+                                                                width: 1.5,
+                                                              )
+                                                            : null,
+                                                        borderRadius:
+                                                            BorderRadius.circular(
+                                                              20,
+                                                            ),
+                                                      ),
+                                                      child: _content(
+                                                        c,
+                                                        e,
+                                                        own,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  if (reaction != null)
+                                                    Positioned(
+                                                      top: -14,
+                                                      left: own ? -20 : null,
+                                                      right: own ? null : -20,
+                                                      child: Semantics(
+                                                        label:
+                                                            'Reactions: ${e.reactions.entries.map((r) => "${r.key} ${r.value}").join(", ")}',
+                                                        child: Stack(
+                                                          children: [
+                                                            ClipPath(
+                                                              clipper:
+                                                                  ReactionBorderClipper(
+                                                                    isFromMe:
+                                                                        own,
+                                                                  ),
+                                                              child: ColoredBox(
+                                                                color: dark(c)
+                                                                    ? Theme.of(
+                                                                        c,
+                                                                      ).scaffoldBackgroundColor
+                                                                    : Colors
+                                                                          .white,
+                                                                child:
+                                                                    const SizedBox.square(
+                                                                      dimension:
+                                                                          37,
+                                                                    ),
+                                                              ),
+                                                            ),
+                                                            ClipPath(
+                                                              clipper:
+                                                                  ReactionClipper(
+                                                                    isFromMe:
+                                                                        own,
+                                                                  ),
+                                                              child: Container(
+                                                                width: 35,
+                                                                height: 35,
+                                                                color: _sent(c),
+                                                                alignment: own
+                                                                    ? Alignment
+                                                                          .topRight
+                                                                    : Alignment
+                                                                          .topLeft,
+                                                                child: SizedBox.square(
+                                                                  dimension: 28,
+                                                                  child: Center(
+                                                                    child: Text(
+                                                                      _reactions[reaction] ??
+                                                                          reaction,
+                                                                      style: const TextStyle(
+                                                                        fontSize:
+                                                                            16,
+                                                                      ),
                                                                     ),
                                                                   ),
                                                                 ),
                                                               ),
                                                             ),
-                                                          ),
-                                                        ],
+                                                          ],
+                                                        ),
                                                       ),
                                                     ),
-                                                  ),
-                                              ],
+                                                ],
+                                              ),
                                             ),
                                           ),
                                         ),
@@ -2120,52 +2174,57 @@ class _SendLabel extends HookWidget {
             ),
             child: Tooltip(
               message: "Send via ${current.network.label}",
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: routes.length < 2
-                    ? null
-                    : () {
-                        sticky.value = true;
-                        hover.value = null;
-                        portal.show();
-                      },
-                onHorizontalDragStart: (_) => drag.value = 0,
-                onHorizontalDragUpdate: (d) => drag.value += d.delta.dx,
-                onHorizontalDragEnd: (_) {
-                  if (drag.value.abs() > 24) step(drag.value < 0 ? 1 : -1);
-                },
-                onLongPressStart: (_) {
-                  if (routes.length < 2) return;
-                  sticky.value = false;
-                  hover.value = 0;
-                  portal.show();
-                  unawaited(HapticFeedback.selectionClick());
-                },
-                onLongPressMoveUpdate: (d) {
-                  if (!portal.isShowing) return;
-                  // The label row sits under the list, so rows start above it.
-                  final up = -d.localOffsetFromOrigin.dy - 14;
-                  final i = (up / _row).floor();
-                  final next =
-                      d.localOffsetFromOrigin.dx.abs() > _width ||
-                          i < 0 ||
-                          i >= stack.length
+              child: MouseRegion(
+                cursor: routes.length < 2
+                    ? MouseCursor.defer
+                    : SystemMouseCursors.click,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: routes.length < 2
                       ? null
-                      : i;
-                  if (next != hover.value) {
-                    hover.value = next;
-                    if (next != null) {
-                      unawaited(HapticFeedback.selectionClick());
+                      : () {
+                          sticky.value = true;
+                          hover.value = null;
+                          portal.show();
+                        },
+                  onHorizontalDragStart: (_) => drag.value = 0,
+                  onHorizontalDragUpdate: (d) => drag.value += d.delta.dx,
+                  onHorizontalDragEnd: (_) {
+                    if (drag.value.abs() > 24) step(drag.value < 0 ? 1 : -1);
+                  },
+                  onLongPressStart: (_) {
+                    if (routes.length < 2) return;
+                    sticky.value = false;
+                    hover.value = 0;
+                    portal.show();
+                    unawaited(HapticFeedback.selectionClick());
+                  },
+                  onLongPressMoveUpdate: (d) {
+                    if (!portal.isShowing) return;
+                    // The label row sits under the list, so rows start above it.
+                    final up = -d.localOffsetFromOrigin.dy - 14;
+                    final i = (up / _row).floor();
+                    final next =
+                        d.localOffsetFromOrigin.dx.abs() > _width ||
+                            i < 0 ||
+                            i >= stack.length
+                        ? null
+                        : i;
+                    if (next != hover.value) {
+                      hover.value = next;
+                      if (next != null) {
+                        unawaited(HapticFeedback.selectionClick());
+                      }
                     }
-                  }
-                },
-                onLongPressEnd: (_) {
-                  if (!portal.isShowing) return;
-                  portal.hide();
-                  if (hover.value case final i?) onPick(stack[i]);
-                  hover.value = null;
-                },
-                child: SizedBox(height: 28, child: label),
+                  },
+                  onLongPressEnd: (_) {
+                    if (!portal.isShowing) return;
+                    portal.hide();
+                    if (hover.value case final i?) onPick(stack[i]);
+                    hover.value = null;
+                  },
+                  child: SizedBox(height: 28, child: label),
+                ),
               ),
             ),
           ),
@@ -2426,33 +2485,24 @@ class _SenderName extends StatelessWidget {
 }
 
 /// A 28 dp face: their Matrix avatar when they have one, else an initial.
-class _SenderFace extends HookWidget {
+class _SenderFace extends StatelessWidget {
   const new({required this.session, required this.name, this.avatar});
   final LoomSession session;
   final String name;
   final String? avatar;
 
   @override
-  Widget build(BuildContext c) {
-    final source = avatar;
-    final bytes = useMemoized(
-      () => source == null
-          ? null
-          : session
-                .mediaBytes(source: source, width: 64, height: 64)
-                .then(Uint8List.fromList),
-      [source],
-    );
-    final got = useFuture(bytes);
-    return SizedBox.square(
-      dimension: 28,
-      child: got.data != null
-          ? ClipOval(
-              child: Image.memory(got.data!, fit: BoxFit.cover, width: 28),
-            )
-          : Face(name, size: 28),
-    );
-  }
+  Widget build(BuildContext c) => SizedBox.square(
+    dimension: 28,
+    child: ClipOval(
+      child: MatrixPhoto(
+        session: session,
+        source: avatar,
+        size: 28,
+        fallback: Face(name, size: 28),
+      ),
+    ),
+  );
 
   @override
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
@@ -2468,3 +2518,93 @@ class _SenderFace extends HookWidget {
 bool _viewable(MediaInfo? m) =>
     (m?.mimetype ?? "").startsWith("image/") ||
     (m?.mimetype ?? "").startsWith("video/");
+
+/// The top of a chat's history, once back-pagination reaches it.
+class _StartDivider extends StatelessWidget {
+  const new();
+  @override
+  Widget build(BuildContext c) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 16),
+    child: Row(
+      spacing: 12,
+      children: [
+        const Expanded(child: Divider()),
+        Text(
+          "Start of conversation",
+          style: type(12, FontWeight.w500, muted(c)),
+        ),
+        const Expanded(child: Divider()),
+      ],
+    ),
+  );
+}
+
+/// Desktop: hovering a bubble shows React, Reply and More beside it, since
+/// a mouse has no long-press. Touch never hovers, so phones are unchanged.
+class _HoverActions extends HookWidget {
+  const new({
+    required this.own,
+    required this.onReact,
+    required this.onReply,
+    required this.onMore,
+    required this.child,
+  });
+  final bool own;
+  final VoidCallback onReact;
+  final VoidCallback onReply;
+  final VoidCallback onMore;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext c) {
+    final hover = useState(false);
+    final cs = Theme.of(c).colorScheme;
+    Widget action(IconData icon, String tip, VoidCallback onTap) => IconButton(
+      tooltip: tip,
+      onPressed: onTap,
+      iconSize: 18,
+      visualDensity: VisualDensity.compact,
+      style: IconButton.styleFrom(foregroundColor: cs.onSurfaceVariant),
+      icon: Icon(icon),
+    );
+    final bar = AnimatedOpacity(
+      opacity: hover.value ? 1 : 0,
+      duration: motion(c),
+      child: IgnorePointer(
+        ignoring: !hover.value,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            action(Symbols.add_reaction_rounded, "React", onReact),
+            action(Symbols.reply_rounded, "Reply", onReply),
+            action(Symbols.more_vert_rounded, "More", onMore),
+          ],
+        ),
+      ),
+    );
+    return MouseRegion(
+      onEnter: (_) => hover.value = true,
+      onExit: (_) => hover.value = false,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (own) bar,
+          Flexible(
+            child: MouseRegion(cursor: SystemMouseCursors.click, child: child),
+          ),
+          if (!own) bar,
+        ],
+      ),
+    );
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(DiagnosticsProperty<bool>("own", own))
+      ..add(ObjectFlagProperty<VoidCallback>.has("onReact", onReact))
+      ..add(ObjectFlagProperty<VoidCallback>.has("onReply", onReply))
+      ..add(ObjectFlagProperty<VoidCallback>.has("onMore", onMore));
+  }
+}

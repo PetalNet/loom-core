@@ -8,6 +8,7 @@ import "package:material_symbols_icons/symbols.dart";
 import "package:material_ui/material_ui.dart";
 
 import "loom.dart";
+import "photo.dart";
 import "providers.dart";
 import "splash.dart";
 
@@ -82,6 +83,13 @@ ThemeData theme({required bool night}) {
     colorScheme: scheme,
     fontFamily: textFamily,
     scaffoldBackgroundColor: scheme.surface,
+    // M3 hover state layer: onSurface at 8% (filled buttons use their own
+    // content colour through their styles). Ink clips to each element's
+    // own shape; hover never splashes.
+    hoverColor: scheme.onSurface.withValues(alpha: .08),
+    listTileTheme: ListTileThemeData(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+    ),
     appBarTheme: AppBarTheme(
       backgroundColor: scheme.surface,
       surfaceTintColor: Colors.transparent,
@@ -157,27 +165,28 @@ class SettingsGroup extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
             child: Text(title, style: type(13, FontWeight.w600, s.primary)),
           ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: s.surfaceContainerHigh,
+          // The card is the Material the rows' ink paints on, so hover and
+          // press layers clip to its 24 dp corners, top and bottom rows
+          // included.
+          Material(
+            color: s.surfaceContainerHigh,
+            shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(24),
             ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(24),
-              child: Column(
-                children: [
-                  for (final (i, r) in rows.indexed) ...[
-                    if (i > 0)
-                      Divider(
-                        height: 1,
-                        indent: 16,
-                        endIndent: 16,
-                        color: s.outlineVariant.withValues(alpha: .5),
-                      ),
-                    r,
-                  ],
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                for (final (i, r) in rows.indexed) ...[
+                  if (i > 0)
+                    Divider(
+                      height: 1,
+                      indent: 16,
+                      endIndent: 16,
+                      color: s.outlineVariant.withValues(alpha: .5),
+                    ),
+                  r,
                 ],
-              ),
+              ],
             ),
           ),
         ],
@@ -566,6 +575,16 @@ class Avatar extends ConsumerWidget {
     // avatar's bounds, so the ring's rounded corner clears a centred
     // initial (review 12-03); desktop9's 16 dp mark only fits by
     // overhanging the circle, which round 3 ruled out.
+    // A live room's own avatar, or its DM partner's.
+    final session = ref.watch(accountProvider).value;
+    final rooms = session == null || photo != null
+        ? null
+        : ref.watch(roomListProvider(session)).value;
+    final ids = {for (final r in p.routes) r.roomId};
+    final source = rooms
+        ?.where((r) => ids.contains(r.id) && r.avatar != null)
+        .firstOrNull
+        ?.avatar;
     final mark = size >= 56 ? 20.0 : 14.0;
     final ring = size >= 56 ? 2.0 : 1.5;
     final step = mark * .75;
@@ -584,52 +603,21 @@ class Avatar extends ConsumerWidget {
               // (review 12-03), so the badge sits on something.
               color: Theme.of(c).colorScheme.surfaceContainerHighest,
               alignment: Alignment.center,
-              child: photo != null
+              child: photo == null && source != null && session != null
+                  ? MatrixPhoto(
+                      session: session,
+                      source: source,
+                      size: size,
+                      fallback: _initial(c, p, size),
+                    )
+                  : photo != null
                   ? Image.asset(
                       "assets/avatars/$photo.jpg",
                       width: size,
                       height: size,
                       fit: BoxFit.cover,
                     )
-                  // Number-only contacts get a person, not "+" (review
-                  // 12-03); small avatars take one letter so it stays
-                  // clear of the badge.
-                  : p.kind == Kind.chats &&
-                        !RegExp(r"^[+\d\s().-]*$").hasMatch(p.name)
-                  ? Text(
-                      p.name
-                          .trim()
-                          .split(RegExp(r"\s+"))
-                          .where((s) => s.isNotEmpty)
-                          .take(size >= 56 ? 2 : 1)
-                          .map((s) => s.characters.first.toUpperCase())
-                          .join(),
-                      textAlign: TextAlign.center,
-                      style:
-                          type(
-                            size * (size >= 56 ? .4 : .36),
-                            FontWeight.w500,
-                          ).copyWith(
-                            height: 1,
-                            leadingDistribution: TextLeadingDistribution.even,
-                          ),
-                    )
-                  : Icon(
-                      p.kind == Kind.chats
-                          ? Symbols.person_rounded
-                          : p.kind == Kind.channels
-                          ? Symbols.radio_rounded
-                          : switch (p.id) {
-                              "weather" => Symbols.wb_sunny_rounded,
-                              "calendar" => Symbols.calendar_month_rounded,
-                              "relay" => Symbols.hub_rounded,
-                              "marquee" => Symbols.movie_rounded,
-                              "courier" => Symbols.local_shipping_rounded,
-                              "dispatch" => Symbols.newspaper_rounded,
-                              _ => Symbols.smart_toy_rounded,
-                            },
-                      size: size * (size >= 56 ? .48 : .44),
-                    ),
+                  : _initial(c, p, size),
             ),
           ),
           if (badges && nets.isNotEmpty)
@@ -723,3 +711,45 @@ class Brand extends StatelessWidget {
     ],
   );
 }
+
+/// The avatar's initial (or an icon) when there is no photo.
+///
+/// Number-only contacts get a person, not "+" (review
+/// 12-03); small avatars take one letter so it stays
+/// clear of the badge.
+Widget _initial(BuildContext c, Contact p, double size) =>
+    p.kind == Kind.chats && !RegExp(r"^[+\d\s().-]*$").hasMatch(p.name)
+    ? Text(
+        p.name
+            .trim()
+            .split(RegExp(r"\s+"))
+            .where((s) => s.isNotEmpty)
+            .take(size >= 56 ? 2 : 1)
+            .map((s) => s.characters.first.toUpperCase())
+            .join(),
+        textAlign: TextAlign.center,
+        style:
+            type(
+              size * (size >= 56 ? .4 : .36),
+              FontWeight.w500,
+            ).copyWith(
+              height: 1,
+              leadingDistribution: TextLeadingDistribution.even,
+            ),
+      )
+    : Icon(
+        p.kind == Kind.chats
+            ? Symbols.person_rounded
+            : p.kind == Kind.channels
+            ? Symbols.radio_rounded
+            : switch (p.id) {
+                "weather" => Symbols.wb_sunny_rounded,
+                "calendar" => Symbols.calendar_month_rounded,
+                "relay" => Symbols.hub_rounded,
+                "marquee" => Symbols.movie_rounded,
+                "courier" => Symbols.local_shipping_rounded,
+                "dispatch" => Symbols.newspaper_rounded,
+                _ => Symbols.smart_toy_rounded,
+              },
+        size: size * (size >= 56 ? .48 : .44),
+      );

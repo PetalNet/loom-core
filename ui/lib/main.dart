@@ -11,6 +11,7 @@ import "push.dart";
 import "shell.dart";
 import "splash.dart";
 import "style.dart";
+import "verify_sheet.dart";
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -73,7 +74,10 @@ class _Started extends ConsumerWidget {
     return AnimatedSwitcher(
       duration: motion(c),
       child: rooms.hasValue || failed
-          ? Shell(session: session)
+          ? IncomingVerification(
+              session: session,
+              child: Shell(session: session),
+            )
           : Splash(
               status: switch (status.value) {
                 null => "Connecting…",

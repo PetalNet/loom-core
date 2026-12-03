@@ -35,6 +35,9 @@ abstract interface class LoomSession {
   Future<void> recover({required String recoveryKey});
   Future<E2eeStatus> e2EeStatus();
 
+  /// This account's avatar, a source for [mediaBytes].
+  Future<String?> ownAvatar();
+
   /// Read receipt on the room's newest event; clears its unread count.
   Future<void> markRead({required String roomId});
 

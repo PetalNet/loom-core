@@ -2,6 +2,7 @@ import "dart:async";
 import "dart:convert";
 
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
+import "package:flutter/foundation.dart" show debugPrint;
 import "package:flutter/services.dart";
 import "package:hooks_riverpod/experimental/mutation.dart";
 import "package:hooks_riverpod/experimental/persist.dart";
@@ -112,7 +113,13 @@ class Account extends _$Account {
   final _leases = <void Function()>{};
   @override
   Future<LoomSession?> build() async {
-    final s = await LiveSession.restore();
+    final LiveSession? s;
+    try {
+      s = await LiveSession.restore();
+    } on Object catch (e) {
+      debugPrint("restore failed: $e");
+      rethrow;
+    }
     if (s != null) unawaited(startPush().catchError((Object _) => false));
     return s;
   }
@@ -239,6 +246,7 @@ Map<String, Object?> _room(RoomSummary r) => {
   "low": r.lowPriority,
   "mute": r.muted,
   "arch": r.archived,
+  "av": r.avatar,
 };
 
 RoomSummary _roomFrom(Map<String, Object?> m) => RoomSummary(
@@ -262,6 +270,7 @@ RoomSummary _roomFrom(Map<String, Object?> m) => RoomSummary(
   lowPriority: m["low"] as bool? ?? false,
   muted: m["mute"] as bool? ?? false,
   archived: m["arch"] as bool? ?? false,
+  avatar: m["av"] as String?,
 );
 
 PeopleBook _book(LoomSession session) => session is MockLoom

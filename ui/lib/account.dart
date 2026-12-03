@@ -6,8 +6,10 @@ import "package:hooks_riverpod/hooks_riverpod.dart";
 
 import "live.dart";
 import "mock.dart" show beeperLogin, beeperRequestCode;
+import "photo.dart";
 import "providers.dart";
 import "style.dart";
+import "verify_sheet.dart";
 
 class SettingsPage extends ConsumerWidget {
   const new({super.key, required this.session});
@@ -29,11 +31,7 @@ class SettingsPage extends ConsumerWidget {
                     ? session.userId().split(":").first
                     : "Avery Lane",
                 detail: session.userId(),
-                leading: CircleAvatar(
-                  radius: 18,
-                  backgroundColor: Theme.of(c).colorScheme.primaryContainer,
-                  child: const Icon(Symbols.person_rounded, size: 20),
-                ),
+                leading: AccountPhoto(session: session, size: 36),
               ),
               SettingsRow(
                 "Device verification",
@@ -182,48 +180,11 @@ class VerificationPage extends StatefulWidget {
 class _VerificationState extends State<VerificationPage> {
   late Future<E2eeStatus> status = widget.session.e2EeStatus();
   final keyField = TextEditingController();
-  final deviceField = TextEditingController();
-  String? flow;
-  String? verificationError;
-  VerificationSnapshot? comparison;
-  Future<void> verify([VerificationAction? action]) async {
-    if (busy) return;
-    setState(() {
-      busy = true;
-      verificationError = null;
-    });
-    final handle = (widget.session as LiveSession).handle;
-    try {
-      flow ??= await handle.requestDeviceVerification(
-        deviceId: deviceField.text.trim(),
-      );
-      if (action != null) {
-        await handle.verificationAction(flowId: flow!, action: action);
-      }
-      final next = await handle.verificationState(flowId: flow!);
-      if (mounted) {
-        setState(() {
-          comparison = next;
-          if (next.state == "done") status = widget.session.e2EeStatus();
-        });
-      }
-    } on Object {
-      if (mounted) {
-        setState(
-          () => verificationError = "Could not update verification. Check the device ID and connection.",
-        );
-      }
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
-  }
-
   String? error;
   bool busy = false;
   @override
   void dispose() {
     keyField.dispose();
-    deviceField.dispose();
     super.dispose();
   }
 
@@ -337,94 +298,36 @@ class _VerificationState extends State<VerificationPage> {
                 SettingsRow("Recovery", detail: data.recovery),
               ]),
               if (live) ...[
-                SettingsGroup("Verify with another device", [
+                SettingsGroup("Verify this device", [
                   body([
-                    if (flow == null) ...[
-                      TextField(
-                        controller: deviceField,
-                        style: figures,
-                        enabled: !busy,
-                        autocorrect: false,
-                        decoration: field(
-                          "Other device ID",
-                          errorText: verificationError,
-                        ),
+                    FilledButton(
+                      style: FilledButton.styleFrom(
+                        shape: const StadiumBorder(),
+                        minimumSize: const Size(0, 48),
                       ),
-                      FilledButton.tonal(
-                        onPressed: busy ? null : verify,
-                        child: const Text("Request verification"),
-                      ),
-                    ] else ...[
-                      Text(
-                        'Verification: ${comparison?.state ?? "requested"}',
-                        style: type(15, FontWeight.w500, cs.onSurface),
-                      ),
-                      if (verificationError != null)
-                        Text(
-                          verificationError!,
-                          style: type(13, FontWeight.w400, cs.error),
-                        ),
-                      if (comparison?.decimals case final numbers?
-                          when numbers.length == 3) ...[
-                        Text(
-                          "Compare all three numbers on the other device.",
-                          style: type(14, FontWeight.w400, cs.onSurfaceVariant),
-                        ),
-                        SelectableText(
-                          numbers.join("   "),
-                          textAlign: TextAlign.center,
-                          style: type(24).merge(figures),
-                        ),
-                        FilledButton(
-                          onPressed: busy
-                              ? null
-                              : () => verify(VerificationAction.confirmMatch),
-                          child: const Text("All three match"),
-                        ),
-                      ],
-                      if (comparison?.state == "ready")
-                        FilledButton.tonal(
-                          onPressed: busy
-                              ? null
-                              : () => verify(VerificationAction.start),
-                          child: const Text("Start comparison"),
-                        ),
-                      if (comparison?.state == "sas" &&
-                          comparison?.decimals == null)
-                        FilledButton.tonal(
-                          onPressed: busy
-                              ? null
-                              : () => verify(VerificationAction.acceptSas),
-                          child: const Text("Accept comparison"),
-                        ),
-                      if (!["cancelled", "done"].contains(comparison?.state))
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            TextButton(
-                              onPressed: busy ? null : verify,
-                              child: const Text("Refresh"),
-                            ),
-                            TextButton(
-                              onPressed: busy
-                                  ? null
-                                  : () => verify(VerificationAction.cancel),
-                              child: const Text("Cancel"),
-                            ),
-                          ],
-                        )
-                      else
-                        FilledButton.tonal(
-                          onPressed: () => setState(() {
-                            flow = null;
-                            comparison = null;
-                          }),
-                          child: const Text("Verify another device"),
-                        ),
-                    ],
+                      onPressed: busy
+                          ? null
+                          : () async {
+                              if (await showVerification(
+                                    c,
+                                    widget.session as LiveSession,
+                                  ) &&
+                                  mounted) {
+                                setState(
+                                  () => status = widget.session.e2EeStatus(),
+                                );
+                              }
+                            },
+                      child: const Text("Verify with another device"),
+                    ),
+                    Text(
+                      "Sends a request to every device where you're signed "
+                      "in. Accept it on any one of them.",
+                      style: type(13, FontWeight.w400, cs.onSurfaceVariant),
+                    ),
                   ]),
                 ]),
-                SettingsGroup("Recover encrypted history", [
+                SettingsGroup("Or use your recovery key", [
                   body([
                     TextField(
                       controller: keyField,
@@ -461,14 +364,6 @@ class _VerificationState extends State<VerificationPage> {
       ..add(DiagnosticsProperty<Future<E2eeStatus>>("status", status))
       ..add(
         DiagnosticsProperty<TextEditingController>("keyField", keyField),
-      )
-      ..add(
-        DiagnosticsProperty<TextEditingController>("deviceField", deviceField),
-      )
-      ..add(StringProperty("flow", flow))
-      ..add(StringProperty("verificationError", verificationError))
-      ..add(
-        DiagnosticsProperty<VerificationSnapshot?>("comparison", comparison),
       )
       ..add(StringProperty("error", error))
       ..add(DiagnosticsProperty<bool>("busy", busy));

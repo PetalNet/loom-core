@@ -717,6 +717,8 @@ class MockLoom implements LoomSession, EventAnnotations {
   Future<void> recover({required String recoveryKey}) async =>
       throw UnsupportedError("Recovery is unavailable in preview.");
   @override
+  Future<String?> ownAvatar() async => null;
+  @override
   Future<E2eeStatus> e2EeStatus() async => const E2eeStatus(
     deviceId: "PREVIEW",
     recovery: "unknown",

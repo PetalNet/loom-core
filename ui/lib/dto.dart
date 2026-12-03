@@ -7,6 +7,7 @@ export "package:loom_spike/src/rust/api/loom.dart"
         ReadReceipt,
         ReplyQuote,
         RoomSummary,
+        Tapback,
         TimelineEntry,
         Typer,
         VerificationAction,

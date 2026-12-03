@@ -12,6 +12,7 @@ import "ago.dart";
 import "chat_menu.dart";
 import "conversation.dart";
 import "mock.dart";
+import "photo.dart";
 import "providers.dart";
 import "shell.dart";
 import "style.dart";
@@ -234,10 +235,7 @@ class Inbox extends HookConsumerWidget {
                       tooltip: "Account and Settings",
                       onPressed: () =>
                           go<void>(c, SettingsPage(session: session)),
-                      icon: const Icon(
-                        Symbols.account_circle_rounded,
-                        size: 22,
-                      ),
+                      icon: AccountPhoto(session: session, size: 24),
                     ),
                   ],
                 ),
@@ -494,6 +492,7 @@ class Inbox extends HookConsumerWidget {
                               rowMenu(row, r, content(hero: false)),
                             );
                             return InkWell(
+                              borderRadius: BorderRadius.circular(16),
                               onTap: () => pick(r),
                               onLongPress: menu,
                               onSecondaryTap: menu,
