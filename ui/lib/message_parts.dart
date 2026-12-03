@@ -3,6 +3,7 @@
 import "dart:async";
 import "dart:math" as math;
 
+import "package:flutter/gestures.dart";
 import "package:flutter/services.dart";
 import "package:flutter_hooks/flutter_hooks.dart";
 
@@ -324,8 +325,7 @@ class SwipeToReply extends HookWidget {
     final from = useRef<double>(0);
     useEffect(() {
       void tick() => dx.value =
-          from.value *
-          (1 - Curves.easeOutBack.transform(back.value).clamp(0.0, 1.0));
+          from.value * (1 - Curves.easeOutBack.transform(back.value));
       back.addListener(tick);
       return () => back.removeListener(tick);
     }, [back]);
@@ -333,20 +333,33 @@ class SwipeToReply extends HookWidget {
     final pulled = (dx.value * sign).clamp(0.0, threshold);
     final armed = pulled >= threshold;
     final s = Theme.of(c).colorScheme;
-    return GestureDetector(
-      onHorizontalDragStart: (_) => back.stop(),
-      onHorizontalDragUpdate: (d) {
-        final was = (dx.value * sign) >= threshold;
-        dx.value =
-            ((dx.value + d.delta.dx) * sign).clamp(0.0, threshold) * sign;
-        if (!was && (dx.value * sign) >= threshold) {
-          unawaited(HapticFeedback.selectionClick());
-        }
-      },
-      onHorizontalDragEnd: (_) {
-        if ((dx.value * sign) >= threshold) onReply();
-        from.value = dx.value;
-        back.forward(from: 0);
+    return RawGestureDetector(
+      gestures: {
+        _ReplyDrag: GestureRecognizerFactoryWithHandlers<_ReplyDrag>(
+          _ReplyDrag.new,
+          (drag) {
+            drag
+              .._sign = sign
+              ..gestureSettings = MediaQuery.gestureSettingsOf(c)
+              ..onlyAcceptDragOnThreshold = true
+              ..onStart = (_) { back.stop(); }
+                ..onUpdate = (d) {
+                  final was = (dx.value * sign) >= threshold;
+                  dx.value =
+                      ((dx.value + d.delta.dx) * sign).clamp(0.0, threshold) *
+                      sign;
+                  if (!was && (dx.value * sign) >= threshold) {
+                    unawaited(HapticFeedback.selectionClick());
+                  }
+                }
+                ..onEnd = (_) {
+                  if ((dx.value * sign) >= threshold) onReply();
+                  if (dx.value == 0) return;
+                  from.value = dx.value;
+                  back.forward(from: 0);
+                };
+          },
+        ),
       },
       child: Stack(
         clipBehavior: Clip.none,
@@ -354,22 +367,28 @@ class SwipeToReply extends HookWidget {
         children: [
           if (pulled > 4)
             Positioned(
-              left: own ? null : pulled - threshold - 4,
-              right: own ? pulled - threshold - 4 : null,
+              left: own ? null : 0,
+              right: own ? 0 : null,
+              width: pulled,
               child: Opacity(
                 opacity: (pulled / threshold).clamp(0.0, 1.0),
-                child: Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: armed ? s.secondaryContainer : null,
-                    border: Border.all(color: s.outlineVariant, width: 1.5),
-                  ),
-                  child: Icon(
-                    Icons.reply_rounded,
-                    size: 24,
-                    color: armed ? s.onSecondaryContainer : s.onSurfaceVariant,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: armed ? s.secondaryContainer : null,
+                      border: Border.all(color: s.outlineVariant, width: 1.5),
+                    ),
+                    child: Icon(
+                      Icons.reply_rounded,
+                      size: 24,
+                      color: armed
+                          ? s.onSecondaryContainer
+                          : s.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ),
@@ -521,6 +540,21 @@ class _ThreadPainter extends CustomPainter {
       o.bubbleCenter != bubbleCenter ||
       o.color != color ||
       o.rtl != rtl;
+}
+
+class _ReplyDrag extends HorizontalDragGestureRecognizer {
+  late double _sign;
+
+  @override
+  bool hasSufficientGlobalDistanceToAccept(
+    PointerDeviceKind kind,
+    double? slop,
+  ) {
+    if (!super.hasSufficientGlobalDistanceToAccept(kind, slop)) return false;
+    if (globalDistanceMoved * _sign > 0) return true;
+    resolve(GestureDisposition.rejected);
+    return false;
+  }
 }
 
 /// The line under your message, per msgstates2: "Sending…" with a clock while
