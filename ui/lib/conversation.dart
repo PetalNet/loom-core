@@ -698,230 +698,268 @@ class _ConversationState extends ConsumerState<Conversation> {
                                 )
                               : const KnotLoader();
                         }
-                        return ListView.builder(
-                          controller: scroll,
-                          reverse: true,
-                          physics: const BouncingScrollPhysics(),
-                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                          itemCount: list.length,
-                          itemBuilder: (c, j) {
-                            final i = list.length - j - 1;
-                            final e = list[i];
-                            final prev = i > 0 ? list[i - 1] : null;
-                            if (e.delivery == Delivery.system) {
-                              return Center(
-                                child: Padding(
-                                  padding: const EdgeInsets.all(8),
-                                  child: Text(
-                                    e.body,
-                                    style: type(13, FontWeight.w400, muted(c)),
+                        // The newest message clears J2's band above the
+                        // composer (jumpdown2, P2). While scrolled up the
+                        // band fades out, so J2 floats in clear space.
+                        return ShaderMask(
+                          blendMode: BlendMode.dstIn,
+                          shaderCallback: (r) => LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: const [
+                              Colors.black,
+                              Colors.black,
+                              Colors.transparent,
+                            ],
+                            // Fade from band+8 above the bottom to clear
+                            // at band-16; no fade at the newest message.
+                            stops: scrolledUp
+                                ? [
+                                    0,
+                                    1 - (_band + 8) / r.height,
+                                    1 - (_band - 16) / r.height,
+                                  ]
+                                : const [0, 1, 1],
+                          ).createShader(r),
+                          child: ListView.builder(
+                            controller: scroll,
+                            reverse: true,
+                            physics: const BouncingScrollPhysics(),
+                            padding: const EdgeInsets.fromLTRB(
+                              16,
+                              8,
+                              16,
+                              _band,
+                            ),
+                            itemCount: list.length,
+                            itemBuilder: (c, j) {
+                              final i = list.length - j - 1;
+                              final e = list[i];
+                              final prev = i > 0 ? list[i - 1] : null;
+                              if (e.delivery == Delivery.system) {
+                                return Center(
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(8),
+                                    child: Text(
+                                      e.body,
+                                      style: type(
+                                        13,
+                                        FontWeight.w400,
+                                        muted(c),
+                                      ),
+                                    ),
                                   ),
+                                );
+                              }
+                              final own = e.delivery != Delivery.received;
+                              final key = (e.roomId, e.id);
+                              final reaction = e.reactions.keys.firstOrNull;
+                              final read =
+                                  annotations?.readTime(e.roomId, e.id) ??
+                                  e.readAt;
+                              final tapped = expanded == key;
+                              final status = read != null
+                                  ? "Read"
+                                  : switch (e.delivery) {
+                                      Delivery.received => "Received",
+                                      Delivery.queued => "Sending…",
+                                      Delivery.failed => "Not sent",
+                                      Delivery.delivered => "Delivered",
+                                      Delivery.read => "Read",
+                                      _ => "Sent",
+                                    };
+                              return Padding(
+                                key:
+                                    unreadAtOpen > 0 &&
+                                        i == list.length - unreadAtOpen
+                                    ? firstUnread
+                                    : ValueKey(key),
+                                // Mock spacing: 4 dp between bubbles.
+                                padding: EdgeInsets.only(
+                                  top: prev == null ? 0 : 4,
                                 ),
-                              );
-                            }
-                            final own = e.delivery != Delivery.received;
-                            final key = (e.roomId, e.id);
-                            final reaction = e.reactions.keys.firstOrNull;
-                            final read =
-                                annotations?.readTime(e.roomId, e.id) ??
-                                e.readAt;
-                            final tapped = expanded == key;
-                            final status = read != null
-                                ? "Read"
-                                : switch (e.delivery) {
-                                    Delivery.received => "Received",
-                                    Delivery.queued => "Sending…",
-                                    Delivery.failed => "Not sent",
-                                    Delivery.delivered => "Delivered",
-                                    Delivery.read => "Read",
-                                    _ => "Sent",
-                                  };
-                            return Padding(
-                              key:
-                                  unreadAtOpen > 0 &&
-                                      i == list.length - unreadAtOpen
-                                  ? firstUnread
-                                  : ValueKey(key),
-                              // Mock spacing: 4 dp between bubbles.
-                              padding: EdgeInsets.only(
-                                top: prev == null ? 0 : 4,
-                              ),
-                              child: Column(
-                                crossAxisAlignment: own
-                                    ? CrossAxisAlignment.end
-                                    : CrossAxisAlignment.start,
-                                children: [
-                                  if (p.routes.length > 1 &&
-                                      (prev == null || prev.roomId != e.roomId))
-                                    _Bookend(network: networkOf(e.roomId)),
-                                  // Quiet day dividers (stock2, 3), only where
-                                  // the calendar day changes.
-                                  if (prev == null ||
-                                      !DateUtils.isSameDay(prev.time, e.time))
-                                    _DayDivider(
-                                      dayLabel(e.time, DateTime.now()),
-                                    ),
-                                  Padding(
-                                    padding: EdgeInsets.only(
-                                      top: reaction != null ? 12 : 0,
-                                    ),
-                                    child: Builder(
-                                      builder: (bubble) => GestureDetector(
-                                        onTap:
-                                            e.delivery == Delivery.failed &&
-                                                e.rejected == null
-                                            ? () => unawaited(retry(e))
-                                            : () => setState(
-                                                () => expanded = tapped
-                                                    ? null
-                                                    : key,
-                                              ),
-                                        onLongPress: () => react(e, bubble),
-                                        child: Stack(
-                                          clipBehavior: Clip.none,
-                                          children: [
-                                            ClipRRect(
-                                              borderRadius:
-                                                  BorderRadius.circular(20),
-                                              child: Container(
-                                                constraints: BoxConstraints(
-                                                  maxWidth: math.min(
-                                                    480,
-                                                    MediaQuery.sizeOf(c).width *
-                                                        .78,
-                                                  ),
-                                                ),
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                      horizontal: 13,
-                                                      vertical: 9,
-                                                    ),
-                                                decoration: BoxDecoration(
-                                                  color:
-                                                      e.delivery ==
-                                                          Delivery.failed
+                                child: Column(
+                                  crossAxisAlignment: own
+                                      ? CrossAxisAlignment.end
+                                      : CrossAxisAlignment.start,
+                                  children: [
+                                    if (p.routes.length > 1 &&
+                                        (prev == null ||
+                                            prev.roomId != e.roomId))
+                                      _Bookend(network: networkOf(e.roomId)),
+                                    // Quiet day dividers (stock2, 3), only where
+                                    // the calendar day changes.
+                                    if (prev == null ||
+                                        !DateUtils.isSameDay(prev.time, e.time))
+                                      _DayDivider(
+                                        dayLabel(e.time, DateTime.now()),
+                                      ),
+                                    Padding(
+                                      padding: EdgeInsets.only(
+                                        top: reaction != null ? 12 : 0,
+                                      ),
+                                      child: Builder(
+                                        builder: (bubble) => GestureDetector(
+                                          onTap:
+                                              e.delivery == Delivery.failed &&
+                                                  e.rejected == null
+                                              ? () => unawaited(retry(e))
+                                              : () => setState(
+                                                  () => expanded = tapped
                                                       ? null
-                                                      : own
-                                                      ? _sent(c)
-                                                      : _received(c),
-                                                  border:
-                                                      e.delivery ==
-                                                          Delivery.failed
-                                                      ? Border.all(
-                                                          color: Theme.of(
-                                                            c,
-                                                          ).colorScheme.error,
-                                                          width: 1.5,
-                                                        )
-                                                      : null,
-                                                  borderRadius:
-                                                      BorderRadius.circular(20),
+                                                      : key,
                                                 ),
-                                                child: _content(c, e, own),
-                                              ),
-                                            ),
-                                            if (reaction != null)
-                                              Positioned(
-                                                top: -14,
-                                                left: own ? -20 : null,
-                                                right: own ? null : -20,
-                                                child: Semantics(
-                                                  label:
-                                                      'Reactions: ${e.reactions.entries.map((r) => "${r.key} ${r.value}").join(", ")}',
-                                                  child: Stack(
-                                                    children: [
-                                                      ClipPath(
-                                                        clipper:
-                                                            ReactionBorderClipper(
-                                                              isFromMe: own,
-                                                            ),
-                                                        child: ColoredBox(
-                                                          color: dark(c)
-                                                              ? Theme.of(
-                                                                  c,
-                                                                ).scaffoldBackgroundColor
-                                                              : Colors.white,
-                                                          child:
-                                                              const SizedBox.square(
-                                                                dimension: 37,
-                                                              ),
-                                                        ),
+                                          onLongPress: () => react(e, bubble),
+                                          child: Stack(
+                                            clipBehavior: Clip.none,
+                                            children: [
+                                              ClipRRect(
+                                                borderRadius:
+                                                    BorderRadius.circular(20),
+                                                child: Container(
+                                                  constraints: BoxConstraints(
+                                                    maxWidth: math.min(
+                                                      480,
+                                                      MediaQuery.sizeOf(c)
+                                                              .width *
+                                                          .78,
+                                                    ),
+                                                  ),
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 13,
+                                                        vertical: 9,
                                                       ),
-                                                      ClipPath(
-                                                        clipper:
-                                                            ReactionClipper(
-                                                              isFromMe: own,
-                                                            ),
-                                                        child: Container(
-                                                          width: 35,
-                                                          height: 35,
-                                                          color: _sent(c),
-                                                          alignment: own
-                                                              ? Alignment
-                                                                    .topRight
-                                                              : Alignment
-                                                                    .topLeft,
-                                                          child: SizedBox.square(
-                                                            dimension: 28,
-                                                            child: Center(
-                                                              child: Text(
-                                                                _reactions[reaction] ??
-                                                                    reaction,
-                                                                style:
-                                                                    const TextStyle(
-                                                                      fontSize:
-                                                                          16,
-                                                                    ),
+                                                  decoration: BoxDecoration(
+                                                    color:
+                                                        e.delivery ==
+                                                            Delivery.failed
+                                                        ? null
+                                                        : own
+                                                        ? _sent(c)
+                                                        : _received(c),
+                                                    border:
+                                                        e.delivery ==
+                                                            Delivery.failed
+                                                        ? Border.all(
+                                                            color: Theme.of(
+                                                              c,
+                                                            ).colorScheme.error,
+                                                            width: 1.5,
+                                                          )
+                                                        : null,
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          20,
+                                                        ),
+                                                  ),
+                                                  child: _content(c, e, own),
+                                                ),
+                                              ),
+                                              if (reaction != null)
+                                                Positioned(
+                                                  top: -14,
+                                                  left: own ? -20 : null,
+                                                  right: own ? null : -20,
+                                                  child: Semantics(
+                                                    label:
+                                                        'Reactions: ${e.reactions.entries.map((r) => "${r.key} ${r.value}").join(", ")}',
+                                                    child: Stack(
+                                                      children: [
+                                                        ClipPath(
+                                                          clipper:
+                                                              ReactionBorderClipper(
+                                                                isFromMe: own,
+                                                              ),
+                                                          child: ColoredBox(
+                                                            color: dark(c)
+                                                                ? Theme.of(
+                                                                    c,
+                                                                  ).scaffoldBackgroundColor
+                                                                : Colors.white,
+                                                            child:
+                                                                const SizedBox.square(
+                                                                  dimension: 37,
+                                                                ),
+                                                          ),
+                                                        ),
+                                                        ClipPath(
+                                                          clipper:
+                                                              ReactionClipper(
+                                                                isFromMe: own,
+                                                              ),
+                                                          child: Container(
+                                                            width: 35,
+                                                            height: 35,
+                                                            color: _sent(c),
+                                                            alignment: own
+                                                                ? Alignment
+                                                                      .topRight
+                                                                : Alignment
+                                                                      .topLeft,
+                                                            child: SizedBox.square(
+                                                              dimension: 28,
+                                                              child: Center(
+                                                                child: Text(
+                                                                  _reactions[reaction] ??
+                                                                      reaction,
+                                                                  style:
+                                                                      const TextStyle(
+                                                                        fontSize:
+                                                                            16,
+                                                                      ),
+                                                                ),
                                                               ),
                                                             ),
                                                           ),
                                                         ),
-                                                      ),
-                                                    ],
+                                                      ],
+                                                    ),
                                                   ),
                                                 ),
-                                              ),
-                                          ],
+                                            ],
+                                          ),
                                         ),
                                       ),
                                     ),
-                                  ),
-                                  if (own && !tapped)
-                                    DeliveryLine(
-                                      event: e,
-                                      readers: facesAt[key] ?? const [],
-                                      group: group,
-                                      showRead: e == lastRead,
-                                      names: (id) => _name(list, id),
-                                    ),
-                                  if (tapped)
-                                    Padding(
-                                      padding: const EdgeInsets.fromLTRB(
-                                        15,
-                                        3,
-                                        15,
-                                        0,
+                                    if (own && !tapped)
+                                      DeliveryLine(
+                                        event: e,
+                                        readers: facesAt[key] ?? const [],
+                                        group: group,
+                                        showRead: e == lastRead,
+                                        names: (id) => _name(list, id),
                                       ),
-                                      child: _stamp(
-                                        status,
-                                        e.delivery == Delivery.read &&
-                                                read == null
-                                            ? ""
-                                            : clock(read ?? e.time),
-                                        tapped
-                                            ? p.routes
-                                                  .firstWhere(
-                                                    (r) => r.roomId == e.roomId,
-                                                  )
-                                                  .network
-                                                  .label
-                                            : null,
+                                    if (tapped)
+                                      Padding(
+                                        padding: const EdgeInsets.fromLTRB(
+                                          15,
+                                          3,
+                                          15,
+                                          0,
+                                        ),
+                                        child: _stamp(
+                                          status,
+                                          e.delivery == Delivery.read &&
+                                                  read == null
+                                              ? ""
+                                              : clock(read ?? e.time),
+                                          tapped
+                                              ? p.routes
+                                                    .firstWhere(
+                                                      (r) =>
+                                                          r.roomId == e.roomId,
+                                                    )
+                                                    .network
+                                                    .label
+                                              : null,
+                                        ),
                                       ),
-                                    ),
-                                ],
-                              ),
-                            );
-                          },
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
                         );
                       },
                     ),
@@ -946,7 +984,10 @@ class _ConversationState extends ConsumerState<Conversation> {
                     Positioned(
                       right: 16,
                       bottom: 12,
-                      child: _JumpDown(fresh: freshBelow, onTap: jumpDown),
+                      child: _JumpDown(
+                        fresh: freshBelow || _forceDot,
+                        onTap: jumpDown,
+                      ),
                     ),
                 ],
               ),
@@ -1426,6 +1467,13 @@ class _JumpPill extends StatelessWidget {
       ..add(ObjectFlagProperty<VoidCallback>.has("onTap", onTap));
   }
 }
+
+/// Review switch: `?debug=j2dot` shows J2's new-message dot whenever J2
+/// shows, so it can be captured without sending a message.
+final bool _forceDot = Uri.base.queryParameters["debug"] == "j2dot";
+
+/// Bottom band of the timeline that J2 floats in: 40 dp circle + 12 + 8.
+const double _band = 60;
 
 class _JumpDown extends StatelessWidget {
   const new({required this.fresh, required this.onTap});

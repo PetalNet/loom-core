@@ -552,8 +552,9 @@ class Avatar extends ConsumerWidget {
     final shown = (extra > 0 ? nets.take(2) : nets).toList().reversed.toList();
     final slots = shown.length + (extra > 0 ? 1 : 0);
     // Mock geometry: a 16 dp badge on 40 dp avatars, 20 dp on 64 dp pins,
-    // 3 dp past the corner, cut out of the avatar by a 2 dp surface ring;
-    // more networks fan out to the left.
+    // cut out of the avatar by a 2 dp surface ring. The ring sits inside
+    // the avatar's square bounds so nothing pokes past its lower-right
+    // edge (review 12-03); more networks fan out to the left.
     final mark = size >= 56 ? 20.0 : 16.0;
     const ring = 2.0;
     final step = mark * .75;
@@ -606,8 +607,8 @@ class Avatar extends ConsumerWidget {
           ),
           if (badges && nets.isNotEmpty)
             Positioned(
-              bottom: -3 - ring,
-              right: -3 - ring,
+              bottom: 0,
+              right: 0,
               child: SizedBox(
                 width: mark + 2 * ring + (slots - 1) * step,
                 height: mark + 2 * ring,

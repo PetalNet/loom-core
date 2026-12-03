@@ -35,6 +35,11 @@ const List<(Category?, IconData, String)> _tabs = [
   (Category.SYMBOLS, Symbols.favorite_rounded, "Symbols"),
 ];
 
+const double _row = 38;
+
+/// 10 top + 44 search + 10 + 44 categories + 6 + four rows + 12 bottom.
+const double _height = 10 + 44 + 10 + 44 + 6 + 4 * _row + 12;
+
 /// Recently picked, newest first; shared by every panel in this session.
 final _recent = <String>["❤️", "😂", "👍", "😮", "😢", "🙏"];
 
@@ -81,14 +86,15 @@ class _EmojiPanelState extends State<EmojiPanel> {
     return ColoredBox(
       color: s.surfaceContainerLow,
       child: SizedBox(
-        height: 320,
-        // At desktop width the panel keeps the mock's phone width (seven
-        // columns) instead of stretching across the conversation pane.
+        // Fixed like a keyboard: search, categories, then exactly four rows
+        // of seven (stock1, 3); the grid scrolls inside. At desktop width
+        // the panel keeps the mock's phone width.
+        height: _height,
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 384),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
               child: Column(
                 children: [
                   Container(
@@ -176,11 +182,11 @@ class _EmojiPanelState extends State<EmojiPanel> {
                   const SizedBox(height: 6),
                   Expanded(
                     child: GridView.builder(
-                      padding: const EdgeInsets.only(bottom: 8),
+                      padding: EdgeInsets.zero,
                       gridDelegate:
-                          const SliverGridDelegateWithMaxCrossAxisExtent(
-                            maxCrossAxisExtent: 52,
-                            mainAxisExtent: 38,
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 7,
+                            mainAxisExtent: _row,
                           ),
                       itemCount: list.length,
                       itemBuilder: (c, i) => InkWell(

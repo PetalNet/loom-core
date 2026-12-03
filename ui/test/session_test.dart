@@ -8,11 +8,10 @@ import "package:hooks_riverpod/experimental/mutation.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:loom_ui_shell/ago.dart";
 import "package:loom_ui_shell/conversation.dart";
-import "package:loom_ui_shell/loom.dart";
 import "package:loom_ui_shell/main.dart" show LoomApp;
 import "package:loom_ui_shell/mock.dart";
 import "package:loom_ui_shell/providers.dart";
-import "package:material_ui/material_ui.dart";
+import "package:loom_ui_shell/style.dart";
 import "package:shared_preferences/shared_preferences.dart";
 
 ProviderContainer containerFor(MockLoom session) => ProviderContainer.test(
@@ -448,5 +447,74 @@ void ageTests() {
     check(dayLabel(DateTime(2026, 11, 26, 23), now, "en_US")).equals("Nov 26");
     check(dayLabel(DateTime(2025, 12, 31), now, "en_US"))
         .equals("Dec 31, 2025");
+  });
+
+  testWidgets("four networks show two marks and +2, inside the avatar", (
+    tester,
+  ) async {
+    final p = (
+      id: "fan",
+      name: "Fan Out",
+      kind: Kind.chats,
+      routes: [
+        for (final (i, n) in [
+          Network.matrix,
+          Network.chat,
+          Network.discord,
+          Network.instagram,
+        ].indexed)
+          (roomId: "!$i:x", network: n, handle: "h$i"),
+      ],
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          theme: ThemeData.dark(),
+          home: Center(
+            child: RepaintBoundary(
+              key: const Key("badges"),
+              child: Padding(
+                padding: const EdgeInsets.all(8),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 16,
+                  children: [
+                    Avatar(p, size: 40),
+                    Avatar(p, size: 64),
+                    Avatar((
+                      id: "one",
+                      name: "One Net",
+                      kind: Kind.chats,
+                      routes: [p.routes.first],
+                    ), size: 40),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final fan = find.byType(Avatar).first;
+    check(find.descendant(of: fan, matching: find.byType(Mark)))
+        .findsExactly(2);
+    check(find.descendant(of: fan, matching: find.text("+2"))).findsOne();
+    for (final a in find.byType(Avatar).evaluate()) {
+      final box = tester.getRect(find.byWidget(a.widget));
+      final marks = find.descendant(
+        of: find.byWidget(a.widget),
+        matching: find.byType(Mark),
+      );
+      for (final m in marks.evaluate()) {
+        final r = tester.getRect(find.byWidget(m.widget));
+        check(r.right).isLessOrEqual(box.right);
+        check(r.bottom).isLessOrEqual(box.bottom);
+      }
+    }
+    await expectLater(
+      find.byKey(const Key("badges")),
+      matchesGoldenFile("goldens/avatar_badges.png"),
+    );
   });
 }
