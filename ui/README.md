@@ -2,7 +2,7 @@
 
 A Flutter client of the sibling Rust SDK binding. Launch restores the stored device session or shows sign-in: a Matrix password on any homeserver (default `https://mx.petalcat.dev`), or on Android Beeper's emailed code. **Explore offline preview** opens fictional people and bridge routes without an account. In preview, **Settings → Preview sign-in**, an example address and `123456` exercise the code screen without sending email. Live requests do send email. Device verification reads device trust and backup state; recovery submits a key to the SDK, not a simulated verification ceremony.
 
-Use JDK 21 (required by the Android lint tooling), the NDK and Rust Android targets from `app/`. From `ui/`, run `flutter pub get`, `flutter analyze`, `flutter test`, then `flutter build apk --release --target-platform android-arm64,android-x64`. The APK uses the debug signing key for sideloading only.
+Use JDK 21 (required by the Android lint tooling), the NDK and Rust Android targets from `app/`. From `ui/`, run `flutter pub get`, `flutter analyze`, `flutter test`, then `LOOM_JDK21=/path/to/jdk-21 tool/build_apk.sh android-arm64,android-x64`. The script refuses any other JDK: on JDK 17 (the lab FHS env's default) AGP 9.3's release lint crashes in whichever plugin it analyses first with `NoSuchMethodError: List.removeLast()`. It also defaults `CARGO_BUILD_JOBS` to 2; on a shared runner, also cap Gradle (`org.gradle.workers.max=2`, `-Xmx2g`) and don't run it alongside another Rust build. The APK uses the debug signing key for sideloading only.
 
 ## Web
 
