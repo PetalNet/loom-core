@@ -384,6 +384,9 @@ class RoomSummary {
   /// A space, not a chat; the inbox hides these.
   final bool isSpace;
 
+  /// A bridged community channel (Discord guild channel): Channels tab.
+  final bool isChannel;
+
   /// Tagged `m.favourite` (pinned).
   final bool favourite;
 
@@ -411,6 +414,7 @@ class RoomSummary {
     required this.markedUnread,
     required this.invite,
     required this.isSpace,
+    required this.isChannel,
     required this.favourite,
     required this.lowPriority,
     required this.muted,
@@ -433,6 +437,7 @@ class RoomSummary {
       markedUnread.hashCode ^
       invite.hashCode ^
       isSpace.hashCode ^
+      isChannel.hashCode ^
       favourite.hashCode ^
       lowPriority.hashCode ^
       muted.hashCode ^
@@ -457,6 +462,7 @@ class RoomSummary {
           markedUnread == other.markedUnread &&
           invite == other.invite &&
           isSpace == other.isSpace &&
+          isChannel == other.isChannel &&
           favourite == other.favourite &&
           lowPriority == other.lowPriority &&
           muted == other.muted &&

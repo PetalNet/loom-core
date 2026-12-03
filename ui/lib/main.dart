@@ -7,6 +7,7 @@ import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:shared_preferences/shared_preferences.dart";
 
 import "account.dart";
+import "onboarding.dart";
 import "providers.dart";
 import "push.dart";
 import "shell.dart";
@@ -85,7 +86,10 @@ class _Started extends HookConsumerWidget {
       child: shown.value
           ? IncomingVerification(
               session: session,
-              child: Shell(session: session),
+              child: VerifyGate(
+                session: session,
+                child: Shell(session: session),
+              ),
             )
           : Splash(
               status: switch (status.value) {

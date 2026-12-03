@@ -677,6 +677,7 @@ class MockLoom implements LoomSession, EventAnnotations {
             markedUnread: false,
             invite: false,
             isSpace: false,
+            isChannel: p.kind == Kind.channels,
             favourite: false,
             // The summary carries the folder, as live ones do, so the room
             // list changes and every inbox view recomputes.

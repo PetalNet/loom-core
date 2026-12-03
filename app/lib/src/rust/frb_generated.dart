@@ -2142,8 +2142,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   RoomSummary dco_decode_room_summary(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 18)
-      throw Exception('unexpected arr length: expect 18 but see ${arr.length}');
+    if (arr.length != 19)
+      throw Exception('unexpected arr length: expect 19 but see ${arr.length}');
     return RoomSummary(
       id: dco_decode_String(arr[0]),
       name: dco_decode_String(arr[1]),
@@ -2158,11 +2158,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       markedUnread: dco_decode_bool(arr[10]),
       invite: dco_decode_bool(arr[11]),
       isSpace: dco_decode_bool(arr[12]),
-      favourite: dco_decode_bool(arr[13]),
-      lowPriority: dco_decode_bool(arr[14]),
-      muted: dco_decode_bool(arr[15]),
-      archived: dco_decode_bool(arr[16]),
-      avatar: dco_decode_opt_String(arr[17]),
+      isChannel: dco_decode_bool(arr[13]),
+      favourite: dco_decode_bool(arr[14]),
+      lowPriority: dco_decode_bool(arr[15]),
+      muted: dco_decode_bool(arr[16]),
+      archived: dco_decode_bool(arr[17]),
+      avatar: dco_decode_opt_String(arr[18]),
     );
   }
 
@@ -2914,6 +2915,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_markedUnread = sse_decode_bool(deserializer);
     var var_invite = sse_decode_bool(deserializer);
     var var_isSpace = sse_decode_bool(deserializer);
+    var var_isChannel = sse_decode_bool(deserializer);
     var var_favourite = sse_decode_bool(deserializer);
     var var_lowPriority = sse_decode_bool(deserializer);
     var var_muted = sse_decode_bool(deserializer);
@@ -2933,6 +2935,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       markedUnread: var_markedUnread,
       invite: var_invite,
       isSpace: var_isSpace,
+      isChannel: var_isChannel,
       favourite: var_favourite,
       lowPriority: var_lowPriority,
       muted: var_muted,
@@ -3746,6 +3749,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self.markedUnread, serializer);
     sse_encode_bool(self.invite, serializer);
     sse_encode_bool(self.isSpace, serializer);
+    sse_encode_bool(self.isChannel, serializer);
     sse_encode_bool(self.favourite, serializer);
     sse_encode_bool(self.lowPriority, serializer);
     sse_encode_bool(self.muted, serializer);

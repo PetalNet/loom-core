@@ -132,6 +132,9 @@ pub struct RoomSummary {
     /// A space (`m.room.create` type `m.space`), such as Beeper's
     /// per-account bridge spaces; not a chat.
     pub is_space: bool,
+    /// A bridged community channel (a Discord guild channel): Channels, not
+    /// Chats.
+    pub is_channel: bool,
     /// Tagged `m.favourite`: Loom shows these as pinned.
     pub favourite: bool,
     /// Tagged `m.lowpriority`: Loom's Low folder.
@@ -684,8 +687,7 @@ impl LoomClient {
     /// the room list gets a preview and time without the room being opened.
     pub async fn fill_preview(&self, room_id: &str) -> Result<()> {
         let room = self.room(room_id)?;
-        if room.latest_event_timestamp().is_some()
-            || self.filled.lock().unwrap().contains_key(room.room_id())
+        if has_preview(&room).await || self.filled.lock().unwrap().contains_key(room.room_id())
         {
             return Ok(());
         }
@@ -694,10 +696,18 @@ impl LoomClient {
             self.client.event_cache().context("event cache")?.room(room.room_id()).await.sdk()?;
         // A batch of 10 gets past trailing state, reactions and receipts to a
         // message in most rooms; LatestEvents picks it up from the cache.
-        let out = cache.pagination().run_backwards_once(10).await.sdk()?;
-        self.filled.lock().unwrap().insert(room.room_id().to_owned(), fallback(&out.events));
+        // Rooms that end in a run of joins (bridged groups) need a few more.
+        let mut seen = Vec::new();
+        for _ in 0..3 {
+            let out = cache.pagination().run_backwards_once(20).await.sdk()?;
+            seen.extend(out.events);
+            if fallback(&seen).text.is_some() || out.reached_start {
+                break;
+            }
+        }
+        self.filled.lock().unwrap().insert(room.room_id().to_owned(), fallback(&seen));
         self.changes.send_modify(|n| *n += 1);
-        rescue_utds(&self.client, &self.rescued, room.room_id(), &out.events).await;
+        rescue_utds(&self.client, &self.rescued, room.room_id(), &seen).await;
         Ok(())
     }
 
@@ -1309,16 +1319,23 @@ pub(crate) async fn bridge_bots(room: &matrix_sdk::Room) -> std::collections::Ha
 struct Bridge {
     network: String,
     dm: bool,
+    /// A guild channel, not a DM or group DM (mautrix-discord sets the
+    /// guild as `network` and marks DMs and group DMs as room_type dm).
+    channel: bool,
     identifiers: Vec<String>,
 }
 
 async fn bridge_info(room: &matrix_sdk::Room, me: Option<&matrix_sdk::ruma::UserId>) -> Bridge {
     let mut network = None;
     let mut dm = false;
+    let mut channel = false;
     for kind in ["m.bridge", "uk.half-shot.bridge"] {
         for e in raw_state(room, kind).await {
             let c = &e["content"];
             dm |= c["com.beeper.room_type"] == "dm";
+            channel |= c["protocol"]["id"].as_str().is_some_and(|p| p.contains("discord"))
+                && c["network"]["id"].as_str().is_some_and(|g| !g.is_empty())
+                && c["com.beeper.room_type"] != "dm";
             // Beeper's per-account rooms carry a bridge UUID, not a protocol.
             let id = c["protocol"]["id"].as_str().filter(|id| !id.is_empty() && !(id.len() == 36 && id.matches('-').count() == 4));
             if network.is_none() {
@@ -1346,7 +1363,7 @@ async fn bridge_info(room: &matrix_sdk::Room, me: Option<&matrix_sdk::ruma::User
             }
         }
     }
-    Bridge { network: network.unwrap_or_else(|| "matrix".to_owned()), dm, identifiers }
+    Bridge { network: network.unwrap_or_else(|| "matrix".to_owned()), dm, channel: channel && !dm, identifiers }
 }
 
 /// A room list row's preview when no latest event can be shown.
@@ -1380,23 +1397,13 @@ fn fallback(events: &[matrix_sdk::deserialized_responses::TimelineEvent]) -> Fal
             t if t.starts_with("m.call.") || t.ends_with("call.notify") || t == "m.rtc.notification" => {
                 "Call".into()
             }
-            "m.room.member" => {
-                let who = c["displayname"].as_str().or(v["state_key"].as_str()).unwrap_or("Someone");
-                let what = match c["membership"].as_str().unwrap_or_default() {
-                    "join" => "joined",
-                    "leave" => "left",
-                    "invite" => "was invited",
-                    "ban" => "was banned",
-                    _ => continue,
-                };
-                format!("{who} {what}")
-            }
+            // State and membership never name a row (Beeper skips them).
             _ => continue,
         };
         let ts = v["origin_server_ts"].as_u64();
         return Fallback { ts, text: Some(text) };
     }
-    Fallback { ts: events.first().and_then(|e| e.timestamp()).map(|t| t.0.into()), text: None }
+    Fallback::default()
 }
 
 /// The SDK fetches a backup key only when an event first fails to decrypt.
@@ -1437,6 +1444,24 @@ async fn rescue_utds(
     }
 }
 
+fn is_state(c: &TimelineItemContent) -> bool {
+    matches!(
+        c,
+        TimelineItemContent::MembershipChange(_)
+            | TimelineItemContent::ProfileChange(_)
+            | TimelineItemContent::OtherState(_)
+    )
+}
+
+/// Whether the room list already has a real (non-state) latest event.
+async fn has_preview(room: &matrix_sdk::Room) -> bool {
+    match RoomExt::latest_event(room).await {
+        LatestEventValue::Remote { content, .. } | LatestEventValue::Local { content, .. } => !is_state(&content),
+        LatestEventValue::RemoteInvite { .. } => true,
+        LatestEventValue::None => false,
+    }
+}
+
 async fn summarize(room: &matrix_sdk::Room) -> RoomSummary {
     let name = match room.cached_display_name() {
         Some(n) => n.to_string(),
@@ -1446,6 +1471,13 @@ async fn summarize(room: &matrix_sdk::Room) -> RoomSummary {
         }),
     };
     let (last_sender, last_message, last_ts) = match RoomExt::latest_event(room).await {
+        // Membership and other state neither preview nor bump the room, as in
+        // Beeper; `fill_preview` finds the newest real event instead.
+        LatestEventValue::Remote { content, .. } | LatestEventValue::Local { content, .. }
+            if is_state(&content) =>
+        {
+            (None, None, None)
+        }
         LatestEventValue::Remote { timestamp, sender, profile, content, .. }
         | LatestEventValue::Local { timestamp, sender, profile, content, .. } => (
             Some(profile_name(&profile).unwrap_or_else(|| sender.to_string())),
@@ -1455,9 +1487,10 @@ async fn summarize(room: &matrix_sdk::Room) -> RoomSummary {
         LatestEventValue::RemoteInvite { timestamp, .. } => {
             (None, Some("Invite".into()), Some(timestamp.0.into()))
         }
-        LatestEventValue::None => (None, None, room.latest_event_timestamp().map(|t| t.0.into())),
+        LatestEventValue::None => (None, None, None),
     };
     let bridge = bridge_info(room, room.own_user_id().into()).await;
+    let is_channel = bridge.channel;
     let is_direct = bridge.dm || room.is_direct().await.unwrap_or(false);
     let (network, dm_identifiers) =
         (bridge.network, if is_direct { bridge.identifiers } else { Vec::new() });
@@ -1480,6 +1513,7 @@ async fn summarize(room: &matrix_sdk::Room) -> RoomSummary {
         marked_unread: room.is_marked_unread(),
         invite: room.state() == matrix_sdk::RoomState::Invited,
         is_space: room.is_space(),
+        is_channel,
         favourite: room.is_favourite(),
         low_priority: room.is_low_priority(),
         muted: room.user_defined_notification_mode().await
@@ -1566,10 +1600,8 @@ mod tests {
         // Newest first, as back-pagination returns them; room state is skipped.
         let f = super::fallback(&[features.clone(), utd, join.clone()]);
         assert_eq!((f.ts, f.text.as_deref()), (Some(20), Some("Encrypted message")));
-        let f = super::fallback(&[features.clone(), join]);
-        assert_eq!((f.ts, f.text.as_deref()), (Some(10), Some("Gus joined")));
-        // Nothing nameable: the time alone.
-        let f = super::fallback(&[features]);
-        assert_eq!((f.ts, f.text), (Some(30), None));
+        // Only state and joins: nothing names the row or bumps it.
+        let f = super::fallback(&[features, join]);
+        assert_eq!((f.ts, f.text), (None, None));
     }
 }

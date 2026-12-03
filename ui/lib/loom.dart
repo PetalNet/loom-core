@@ -263,7 +263,9 @@ class PeopleBook {
                 ? newest.id
                 : "person:${(g.map((r) => r.id).toList()..sort()).first}",
             name: newest.name.isEmpty ? newest.id : newest.name,
-            kind: Kind.chats,
+            // Discord guild channels belong in Channels; DMs and group
+            // DMs stay in Chats.
+            kind: g.any((r) => r.isChannel) ? Kind.channels : Kind.chats,
             routes: [
               for (final r in g)
                 (

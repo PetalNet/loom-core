@@ -12,6 +12,7 @@ import "package:geolocator/geolocator.dart" show Geolocator;
 import "package:hooks_riverpod/experimental/mutation.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:image_picker/image_picker.dart";
+import "package:intl/intl.dart" show DateFormat;
 import "package:path_provider/path_provider.dart";
 import "package:record/record.dart";
 
@@ -1058,15 +1059,18 @@ class _ConversationState extends ConsumerState<Conversation> {
                                                                   .78,
                                                             ),
                                                           ),
-                                                      padding:
-                                                          const EdgeInsets.symmetric(
-                                                            horizontal: 13,
-                                                            vertical: 9,
-                                                          ),
+                                                      padding: _isTile(e)
+                                                          ? EdgeInsets.zero
+                                                          : const EdgeInsets.symmetric(
+                                                              horizontal: 13,
+                                                              vertical: 9,
+                                                            ),
                                                       decoration: BoxDecoration(
                                                         color:
                                                             e.delivery ==
-                                                                Delivery.failed
+                                                                    Delivery
+                                                                        .failed ||
+                                                                _isTile(e)
                                                             ? null
                                                             : own
                                                             ? _sent(c)
@@ -1124,7 +1128,9 @@ class _ConversationState extends ConsumerState<Conversation> {
                                       onRetry: (k) =>
                                           unawaited(retryTapback(e, k)),
                                     ),
-                                    if (own && !tapped)
+                                    // Image tiles carry time and receipt
+                                    // on their corner instead.
+                                    if (own && !tapped && !_isTile(e))
                                       DeliveryLine(
                                         event: e,
                                         readers: facesAt[key] ?? const [],
@@ -1569,6 +1575,13 @@ class _ConversationState extends ConsumerState<Conversation> {
 
   /// Bubble body: the quoted reply, then media or text. A failed message is
   /// an outline, so its text takes the error colour.
+  /// A photo or video without a quote: a bare rounded tile, no bubble.
+  bool _isTile(Event e) =>
+      e.reply == null &&
+      e.delivery != Delivery.failed &&
+      e.media != null &&
+      MediaView.isTile(e.media!);
+
   Widget _content(BuildContext c, Event e, bool own) {
     final scheme = Theme.of(c).colorScheme;
     final ink = e.delivery == Delivery.failed
@@ -1586,7 +1599,41 @@ class _ConversationState extends ConsumerState<Conversation> {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (e.reply case final q?) ReplyQuoteView(quote: q, color: ink),
-        if (media != null) ...[
+        if (media != null && _isTile(e)) ...[
+          MediaView(
+            session: widget.session,
+            media: media,
+            onOpen: _viewable(media) ? () => unawaited(openLightbox(e)) : null,
+            corner: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 3,
+              children: [
+                Text(DateFormat.jm().format(e.time)),
+                if (own)
+                  Icon(
+                    e.delivery == Delivery.read
+                        ? Symbols.done_all_rounded
+                        : Symbols.check_rounded,
+                  ),
+              ],
+            ),
+          ),
+          // The caption is its own ordinary bubble under the tile.
+          if (media.caption case final cap? when cap.trim().isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Container(
+              constraints: BoxConstraints(
+                maxWidth: MediaView.tileSize(c, media).width,
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+              decoration: BoxDecoration(
+                color: own ? _sent(c) : _received(c),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Text(cap, style: text.style),
+            ),
+          ],
+        ] else if (media != null) ...[
           ClipRRect(
             borderRadius: BorderRadius.circular(12),
             child: MediaView(

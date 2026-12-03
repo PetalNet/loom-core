@@ -18,6 +18,14 @@ import "providers.dart";
 import "shell.dart";
 import "style.dart";
 
+/// A pin's short label: a person's first name, but a whole group name
+/// ("diddyblud, 26096" must not become "diddyblud,").
+String _pinLabel(Contact p) {
+  final n = p.name.trim();
+  final first = n.split(RegExp(r"\s+")).first;
+  return n.contains(",") || first.length < 2 ? n : first;
+}
+
 /// Rooms whose preview this process already asked the core to fetch.
 final _filling = <String>{};
 
@@ -108,26 +116,10 @@ class Inbox extends HookConsumerWidget {
           (r.contact.name.toLowerCase().contains(q) ? 0 : 1 << 20) + order[r]!;
       visible.sort((a, b) => rank(a) - rank(b));
     }
-    // The top grid (desktop9): pinned people, else the people you talked to
-    // most recently. Loom has no message-frequency data yet, so recency of
-    // one-to-one chats stands in for "frequent".
-    final direct = {
-      for (final r
-          in ref.watch(roomListProvider(session)).value?.unlock ??
-              const <RoomSummary>[])
-        if (r.isDirect) r.id,
-    };
+    // The top grid (desktop9): the user's pinned (m.favourite) chats.
     final pinned = visible.where((r) => r.pinned).take(6).toList();
-    final pins = search || filter.value != "Chats"
-        ? <ThreadRow>[]
-        : pinned.isNotEmpty || session is MockLoom
-        ? pinned
-        : visible
-              .where(
-                (r) => r.contact.routes.every((e) => direct.contains(e.roomId)),
-              )
-              .take(6)
-              .toList();
+    // Only m.favourite rooms pin; with none the grid is hidden.
+    final pins = search || filter.value != "Chats" ? <ThreadRow>[] : pinned;
     visible.removeWhere(pins.contains);
     void pick(ThreadRow r) {
       open(r.contact, room: r.latest.roomId);
@@ -348,7 +340,7 @@ class Inbox extends HookConsumerWidget {
                                     ),
                                     const SizedBox(height: 8),
                                     Text(
-                                      r.contact.name.split(" ").first,
+                                      _pinLabel(r.contact),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: type(
