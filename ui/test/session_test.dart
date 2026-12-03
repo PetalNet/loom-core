@@ -221,6 +221,7 @@ void main() {
       isDirect: direct,
       markedUnread: false,
       invite: false,
+      isSpace: false,
     );
     final book = PeopleBook([], {}, {}, fromRooms: true);
     final rows = book.inbox("@me:x", [

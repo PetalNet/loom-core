@@ -162,8 +162,10 @@ class PeopleBook {
   final Set<String> pins;
   final Map<String, Folder> folders;
   final bool fromRooms;
-  List<Contact> directory(List<RoomSummary> rooms) {
+  List<Contact> directory(List<RoomSummary> all) {
     if (!fromRooms) return contacts;
+    // Spaces are containers, not chats.
+    final rooms = [...all.where((r) => !r.isSpace)];
     // One person per set of DMs that share an exact phone number or email
     // (decision 8). Usernames and names never merge; groups stay their own.
     final parent = [for (var i = 0; i < rooms.length; i++) i];
