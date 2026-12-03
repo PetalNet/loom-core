@@ -122,7 +122,7 @@ async fn run() -> Result<()> {
                     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
                     c.subscribe_timeline(&room, move |items| { let _ = tx.send(items); }).await?;
                     let items = rx.recv().await.unwrap_or_default();
-                    let item = items.iter().rev().find(|i| i.is_own && i.body.contains(&target)).ok_or_else(|| anyhow::anyhow!("no own message with {target}"))?;
+                    let item = items.iter().rev().find(|i| i.is_own && (i.body.contains(&target) || i.event_id.as_deref() == Some(target.as_str()))).ok_or_else(|| anyhow::anyhow!("no own message with {target}"))?;
                     println!("[target] {} {:?}", item.id, item.event_id);
                     let id = item.id.clone();
                     for (name, action) in [
@@ -136,7 +136,10 @@ async fn run() -> Result<()> {
                     }
                     if let Some(key) = flag("--retry-reaction") {
                         println!("[retry-reaction] {:?}", c.item_action(&room, &id, A::RetryReaction(key.clone())).await);
-                        println!("[retry-reaction again] {:?}", c.item_action(&room, &id, A::RetryReaction(key)).await.map_err(|e| e.to_string()));
+                        tokio::time::sleep(Duration::from_secs(6)).await;
+                    }
+                    if args.iter().any(|a| a == "--retry-redaction") {
+                        println!("[retry-redaction] {:?}", c.item_action(&room, &id, A::RetryRedaction).await.map_err(|e| e.to_string()));
                         tokio::time::sleep(Duration::from_secs(6)).await;
                     }
                     if let Some(key) = flag("--unreact") {
