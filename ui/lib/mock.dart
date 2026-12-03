@@ -1,18 +1,18 @@
-import 'dart:async';
+import "dart:async";
 
-import 'loom.dart';
+import "loom.dart";
 
 String? _request;
 LoomSession? _session;
 Future<String> beeperRequestCode({required String email}) async =>
-    _request = 'preview-${DateTime.now().microsecondsSinceEpoch}';
+    _request = "preview-${DateTime.now().microsecondsSinceEpoch}";
 Future<LoomSession> beeperLogin({
   required String dataDir,
   required String request,
   required String code,
 }) async {
-  if (request != _request || code != '123456') {
-    throw const FormatException('Use preview code 123456.');
+  if (request != _request || code != "123456") {
+    throw const FormatException("Use preview code 123456.");
   }
   _request = null;
   return _session = MockLoom();
@@ -22,26 +22,318 @@ Future<LoomSession?> restoreSession({required String dataDir}) async =>
     _session;
 
 class MockLoom implements LoomSession, EventAnnotations {
-  static const servers = {'!studio-discord:example.org': 'Field Notes'};
+  new({DateTime? now}) {
+    final base = now ?? DateTime.now();
+    day = DateTime(base.year, base.month, base.day);
+    void add(
+      String id,
+      String name,
+      List<Network> nets,
+      String last,
+      int mins,
+      int unread, [
+      Kind kind = Kind.chats,
+    ]) {
+      final routes = nets
+          .map(
+            (n) => (
+              roomId: "!$id-${n.name}:example.org",
+              network: n,
+              handle: switch (n) {
+                Network.matrix => "@$id:example.org",
+                Network.chat => "$id@example.org",
+                Network.discord => "@$id.studio",
+              },
+            ),
+          )
+          .toList();
+      _people.add((id: id, name: name, routes: routes, kind: kind));
+      _unread[id] = unread;
+      _events[id] = [
+        (
+          id: "$id-0",
+          roomId: routes.first.roomId,
+          body: last,
+          time: day.add(Duration(minutes: mins)),
+          delivery: Delivery.received,
+          readAt: null,
+          reactions: const <String, int>{},
+        ),
+      ];
+    }
+
+    add(
+      "ines",
+      "Inés Park",
+      [Network.chat, Network.discord],
+      "See you by the west doors.",
+      582,
+      3,
+    );
+    add("milo", "Milo Reyes", [Network.discord], "Found it!", 573, 1);
+    add("theo", "Theo Ellis", [Network.matrix], "Recorder’s ready.", 555, 0);
+    add(
+      "iris",
+      "Iris Hall",
+      [Network.discord],
+      "The new sleeve looks beautiful.",
+      548,
+      1,
+    );
+    add(
+      "studio",
+      "Studio radio",
+      [Network.discord],
+      "June: Putting this one on repeat. The live version sounds so different.",
+      548,
+      6,
+      Kind.channels,
+    );
+    add(
+      "june",
+      "June Ito",
+      [Network.chat],
+      "Can you send the contact sheet? I’d love to see how the last roll turned out.",
+      550,
+      2,
+    );
+    add(
+      "sage",
+      "Sage Walker",
+      [Network.matrix, Network.chat],
+      "There’s a print fair on Sunday.",
+      510,
+      0,
+    );
+    add(
+      "dispatch",
+      "Dispatch",
+      [Network.matrix],
+      "Your morning digest is ready.",
+      461,
+      0,
+      Kind.agents,
+    );
+    add(
+      "darkroom",
+      "Darkroom",
+      [Network.discord],
+      "Remy: The new test strips are on the drying rack.",
+      515,
+      2,
+      Kind.channels,
+    );
+    add(
+      "weekenders",
+      "Weekend walks",
+      [Network.matrix],
+      "Theo: Meet at the west gate at ten?",
+      478,
+      0,
+      Kind.channels,
+    );
+    add(
+      "printroom",
+      "Print room",
+      [Network.chat],
+      "Nora: I booked the risograph for Friday.",
+      -392,
+      0,
+      Kind.channels,
+    );
+    add(
+      "marquee",
+      "Marquee",
+      [Network.discord],
+      "Two seats opened up for the late screening.",
+      449,
+      1,
+      Kind.agents,
+    );
+    add(
+      "courier",
+      "Parcel tracker",
+      [Network.matrix],
+      "Your film mailer arrived at the lab.",
+      -482,
+      0,
+      Kind.agents,
+    );
+    for (final (id, name, net, body, minute) in const [
+      (
+        "gear",
+        "Gear swap",
+        Network.discord,
+        "Ash: Does anyone need a spare light meter?",
+        485,
+      ),
+      (
+        "screenings",
+        "Screenings",
+        Network.chat,
+        "Lev: The archive print is here.",
+        461,
+      ),
+      (
+        "listening",
+        "Listening room",
+        Network.matrix,
+        "Milo: Side B starts in five minutes.",
+        454,
+      ),
+      (
+        "edits",
+        "Edit suite",
+        Network.discord,
+        "June: Version three is up for review.",
+        420,
+      ),
+      (
+        "crew",
+        "Studio crew",
+        Network.chat,
+        "Nora: Sunday’s rota is on the board.",
+        -360,
+      ),
+    ]) {
+      add(id, name, [net], body, minute, 0, Kind.channels);
+    }
+    for (final (id, name, net, body, minute) in const [
+      (
+        "weather",
+        "Weather",
+        Network.matrix,
+        "Clear skies for the walk to the studio.",
+        512,
+      ),
+      (
+        "calendar",
+        "Daybook",
+        Network.chat,
+        "Listening session at ten today.",
+        503,
+      ),
+      (
+        "relay",
+        "Relay",
+        Network.discord,
+        "All three bridges are connected.",
+        421,
+      ),
+      (
+        "library",
+        "Library",
+        Network.matrix,
+        "Your reserved catalogue is ready.",
+        410,
+      ),
+      (
+        "metronome",
+        "Metronome",
+        Network.discord,
+        "Last rehearsal: 92 BPM.",
+        399,
+      ),
+      (
+        "proofs",
+        "Proof reader",
+        Network.chat,
+        "The contact sheets finished exporting.",
+        -240,
+      ),
+    ]) {
+      add(id, name, [net], body, minute, 0, Kind.agents);
+    }
+    add(
+      "rowan",
+      "Rowan Chen",
+      [Network.chat],
+      "Thank you for the scans.",
+      -650,
+      0,
+    );
+    add(
+      "alex",
+      "Alex Bell",
+      [Network.discord],
+      "Let’s pick this up next week.",
+      -1040,
+      0,
+    );
+    final routes = _people.first.routes;
+    add(
+      "lev",
+      "Lev Novak",
+      [Network.discord],
+      "Here’s the track I meant.",
+      449,
+      1,
+    );
+    add("remy", "Remy Diaz", [Network.chat], "We saved you a seat.", 430, 0);
+    add(
+      "nora",
+      "Nora James",
+      [Network.chat],
+      "I can drop the prints off tomorrow.",
+      -552,
+      0,
+    );
+    add("ash", "Ash Chen", [Network.discord], "Tuesday works for me.", -648, 0);
+    add(
+      "ruth",
+      "Ruth Finn",
+      [Network.chat],
+      "Just sent the invitation.",
+      -702,
+      0,
+    );
+    final prior = [
+      (0, 535, false, "Did you see the listening room is open again?"),
+      (0, 536, false, "They kept the old speakers."),
+      (0, 538, true, "The ones from the archive? I thought those were gone."),
+      (0, 540, false, "They had them in storage while they fixed the roof."),
+      (0, 541, false, "First record on the list is Blue Train."),
+      (0, 544, true, "That settles it. What time do the doors open?"),
+      (1, 567, false, "Ten. I saved us a spot for the first session."),
+      (1, 570, true, "Perfect. I’ll get there a little early."),
+      (1, 571, true, "I can grab coffee on the way."),
+    ];
+    _events["ines"]!.insertAll(
+      0,
+      prior.indexed.map(
+        (v) => (
+          id: "ines-p${v.$1}",
+          roomId: routes[v.$2.$1].roomId,
+          time: day.add(Duration(minutes: v.$2.$2)),
+          body: v.$2.$4,
+          delivery: v.$2.$3 ? Delivery.read : Delivery.received,
+          readAt: v.$2.$3 ? day.add(Duration(minutes: v.$2.$2 + 1)) : null,
+          reactions: const <String, int>{},
+        ),
+      ),
+    );
+  }
+
+  static const servers = {"!studio-discord:example.org": "Field Notes"};
   // Shared media fixtures are distinct from device photos and unsent drafts.
   static const photos = {
-    'coffee': 'Coffee at the counter',
-    'camera': 'Contact sheet',
-    'rocket': 'Evening launch',
-    'chelsea': 'Studio visitor',
-    'hubble_deep_field': 'Deep field',
-    'brick': 'Brickwork study',
-    'astronaut': 'From the space archive',
-    'grass': 'Garden texture',
+    "coffee": "Coffee at the counter",
+    "camera": "Contact sheet",
+    "rocket": "Evening launch",
+    "chelsea": "Studio visitor",
+    "hubble_deep_field": "Deep field",
+    "brick": "Brickwork study",
+    "astronaut": "From the space archive",
+    "grass": "Garden texture",
   };
   List<String> sharedPhotos(String personId) => switch (personId) {
-    'ines' => photos.keys.toList(),
-    'june' => ['camera', 'brick'],
-    'studio' => ['rocket', 'hubble_deep_field'],
+    "ines" => photos.keys.toList(),
+    "june" => ["camera", "brick"],
+    "studio" => ["rocket", "hubble_deep_field"],
     _ => [],
   };
   final _reactions = <(String, String), String>{
-    ('!ines-chat:example.org', 'ines-p4'): '❤️',
+    ("!ines-chat:example.org", "ines-p4"): "❤️",
   };
   @override
   Future<void> react({
@@ -70,332 +362,41 @@ class MockLoom implements LoomSession, EventAnnotations {
   final _unread = <String, int>{};
   int _sequence = 0;
   final _pins = {
-    'ines',
-    'milo',
-    'theo',
-    'june',
-    'iris',
-    'sage',
-    'studio',
-    'darkroom',
-    'weekenders',
-    'printroom',
-    'gear',
-    'screenings',
-    'dispatch',
-    'marquee',
-    'courier',
-    'weather',
-    'calendar',
-    'relay',
+    "ines",
+    "milo",
+    "theo",
+    "june",
+    "iris",
+    "sage",
+    "studio",
+    "darkroom",
+    "weekenders",
+    "printroom",
+    "gear",
+    "screenings",
+    "dispatch",
+    "marquee",
+    "courier",
+    "weather",
+    "calendar",
+    "relay",
   };
   late final DateTime day;
-
-  MockLoom({DateTime? now}) {
-    final base = now ?? DateTime.now();
-    day = DateTime(base.year, base.month, base.day);
-    void add(
-      String id,
-      String name,
-      List<Network> nets,
-      String last,
-      int mins,
-      int unread, [
-      Kind kind = Kind.chats,
-    ]) {
-      final routes = nets
-          .map(
-            (n) => (
-              roomId: '!$id-${n.name}:example.org',
-              network: n,
-              handle: switch (n) {
-                Network.matrix => '@$id:example.org',
-                Network.chat => '$id@example.org',
-                Network.discord => '@$id.studio',
-              },
-            ),
-          )
-          .toList();
-      _people.add((id: id, name: name, routes: routes, kind: kind));
-      _unread[id] = unread;
-      _events[id] = [
-        (
-          id: '$id-0',
-          roomId: routes.first.roomId,
-          body: last,
-          time: day.add(Duration(minutes: mins)),
-          delivery: Delivery.received,
-          readAt: null,
-          reactions: const <String, int>{},
-        ),
-      ];
-    }
-
-    add(
-      'ines',
-      'Inés Park',
-      [Network.chat, Network.discord],
-      'See you by the west doors.',
-      582,
-      3,
-    );
-    add('milo', 'Milo Reyes', [Network.discord], 'Found it!', 573, 1);
-    add('theo', 'Theo Ellis', [Network.matrix], 'Recorder’s ready.', 555, 0);
-    add(
-      'iris',
-      'Iris Hall',
-      [Network.discord],
-      'The new sleeve looks beautiful.',
-      548,
-      1,
-    );
-    add(
-      'studio',
-      'Studio radio',
-      [Network.discord],
-      'June: Putting this one on repeat. The live version sounds so different.',
-      548,
-      6,
-      Kind.channels,
-    );
-    add(
-      'june',
-      'June Ito',
-      [Network.chat],
-      'Can you send the contact sheet? I’d love to see how the last roll turned out.',
-      550,
-      2,
-    );
-    add(
-      'sage',
-      'Sage Walker',
-      [Network.matrix, Network.chat],
-      'There’s a print fair on Sunday.',
-      510,
-      0,
-    );
-    add(
-      'dispatch',
-      'Dispatch',
-      [Network.matrix],
-      'Your morning digest is ready.',
-      461,
-      0,
-      Kind.agents,
-    );
-    add(
-      'darkroom',
-      'Darkroom',
-      [Network.discord],
-      'Remy: The new test strips are on the drying rack.',
-      515,
-      2,
-      Kind.channels,
-    );
-    add(
-      'weekenders',
-      'Weekend walks',
-      [Network.matrix],
-      'Theo: Meet at the west gate at ten?',
-      478,
-      0,
-      Kind.channels,
-    );
-    add(
-      'printroom',
-      'Print room',
-      [Network.chat],
-      'Nora: I booked the risograph for Friday.',
-      -392,
-      0,
-      Kind.channels,
-    );
-    add(
-      'marquee',
-      'Marquee',
-      [Network.discord],
-      'Two seats opened up for the late screening.',
-      449,
-      1,
-      Kind.agents,
-    );
-    add(
-      'courier',
-      'Parcel tracker',
-      [Network.matrix],
-      'Your film mailer arrived at the lab.',
-      -482,
-      0,
-      Kind.agents,
-    );
-    for (final (id, name, net, body, minute) in const [
-      (
-        'gear',
-        'Gear swap',
-        Network.discord,
-        'Ash: Does anyone need a spare light meter?',
-        485,
-      ),
-      (
-        'screenings',
-        'Screenings',
-        Network.chat,
-        'Lev: The archive print is here.',
-        461,
-      ),
-      (
-        'listening',
-        'Listening room',
-        Network.matrix,
-        'Milo: Side B starts in five minutes.',
-        454,
-      ),
-      (
-        'edits',
-        'Edit suite',
-        Network.discord,
-        'June: Version three is up for review.',
-        420,
-      ),
-      (
-        'crew',
-        'Studio crew',
-        Network.chat,
-        'Nora: Sunday’s rota is on the board.',
-        -360,
-      ),
-    ]) {
-      add(id, name, [net], body, minute, 0, Kind.channels);
-    }
-    for (final (id, name, net, body, minute) in const [
-      (
-        'weather',
-        'Weather',
-        Network.matrix,
-        'Clear skies for the walk to the studio.',
-        512,
-      ),
-      (
-        'calendar',
-        'Daybook',
-        Network.chat,
-        'Listening session at ten today.',
-        503,
-      ),
-      (
-        'relay',
-        'Relay',
-        Network.discord,
-        'All three bridges are connected.',
-        421,
-      ),
-      (
-        'library',
-        'Library',
-        Network.matrix,
-        'Your reserved catalogue is ready.',
-        410,
-      ),
-      (
-        'metronome',
-        'Metronome',
-        Network.discord,
-        'Last rehearsal: 92 BPM.',
-        399,
-      ),
-      (
-        'proofs',
-        'Proof reader',
-        Network.chat,
-        'The contact sheets finished exporting.',
-        -240,
-      ),
-    ]) {
-      add(id, name, [net], body, minute, 0, Kind.agents);
-    }
-    add(
-      'rowan',
-      'Rowan Chen',
-      [Network.chat],
-      'Thank you for the scans.',
-      -650,
-      0,
-    );
-    add(
-      'alex',
-      'Alex Bell',
-      [Network.discord],
-      'Let’s pick this up next week.',
-      -1040,
-      0,
-    );
-    final routes = _people.first.routes;
-    add(
-      'lev',
-      'Lev Novak',
-      [Network.discord],
-      'Here’s the track I meant.',
-      449,
-      1,
-    );
-    add('remy', 'Remy Diaz', [Network.chat], 'We saved you a seat.', 430, 0);
-    add(
-      'nora',
-      'Nora James',
-      [Network.chat],
-      'I can drop the prints off tomorrow.',
-      -552,
-      0,
-    );
-    add('ash', 'Ash Chen', [Network.discord], 'Tuesday works for me.', -648, 0);
-    add(
-      'ruth',
-      'Ruth Finn',
-      [Network.chat],
-      'Just sent the invitation.',
-      -702,
-      0,
-    );
-    final prior = [
-      (0, 535, false, 'Did you see the listening room is open again?'),
-      (0, 536, false, 'They kept the old speakers.'),
-      (0, 538, true, 'The ones from the archive? I thought those were gone.'),
-      (0, 540, false, 'They had them in storage while they fixed the roof.'),
-      (0, 541, false, 'First record on the list is Blue Train.'),
-      (0, 544, true, 'That settles it. What time do the doors open?'),
-      (1, 567, false, 'Ten. I saved us a spot for the first session.'),
-      (1, 570, true, 'Perfect. I’ll get there a little early.'),
-      (1, 571, true, 'I can grab coffee on the way.'),
-    ];
-    _events['ines']!.insertAll(
-      0,
-      prior.indexed.map(
-        (v) => (
-          id: 'ines-p${v.$1}',
-          roomId: routes[v.$2.$1].roomId,
-          time: day.add(Duration(minutes: v.$2.$2)),
-          body: v.$2.$4,
-          delivery: v.$2.$3 ? Delivery.read : Delivery.received,
-          readAt: v.$2.$3 ? day.add(Duration(minutes: v.$2.$2 + 1)) : null,
-          reactions: const <String, int>{},
-        ),
-      ),
-    );
-  }
   Stream<T> _watch<T>(T Function() snapshot) => Stream.multi((sink) {
     final sub = _updates.stream.listen((_) {
       sink.add(snapshot());
     });
-    sink.onCancel = sub.cancel;
-    sink.add(snapshot());
+    sink
+      ..onCancel = sub.cancel
+      ..add(snapshot());
   });
   PeopleBook get book =>
-      PeopleBook(_people, _pins, {'alex': Folder.archive, 'rowan': Folder.low});
+      PeopleBook(_people, _pins, {"alex": Folder.archive, "rowan": Folder.low});
   @override
-  String userId() => '@avery:example.org';
+  String userId() => "@avery:example.org";
   @override
   Stream<String> startSync() async* {
-    yield 'running';
+    yield "running";
   }
 
   @override
@@ -435,7 +436,7 @@ class MockLoom implements LoomSession, EventAnnotations {
         .map(
           (e) => TimelineEntry(
             edited: false,
-            readBy: e.readAt == null ? [] : ['@reader:example.org'],
+            readBy: e.readAt == null ? [] : ["@reader:example.org"],
             reactions: {?_reactions[(roomId, e.id)]: 1},
             id: e.id,
             sender: e.delivery == Delivery.received
@@ -444,8 +445,8 @@ class MockLoom implements LoomSession, EventAnnotations {
             body: e.body,
             ts: BigInt.from(e.time.millisecondsSinceEpoch),
             isOwn: e.delivery != Delivery.received,
-            kind: 'text',
-            sendState: e.delivery != Delivery.received ? 'sent' : null,
+            kind: "text",
+            sendState: e.delivery != Delivery.received ? "sent" : null,
           ),
         )
         .toList(),
@@ -457,22 +458,45 @@ class MockLoom implements LoomSession, EventAnnotations {
   }) async => true;
   @override
   Future<void> recover({required String recoveryKey}) async =>
-      throw UnsupportedError('Recovery is unavailable in preview.');
+      throw UnsupportedError("Recovery is unavailable in preview.");
   @override
   Future<E2eeStatus> e2EeStatus() async => const E2eeStatus(
-    deviceId: 'PREVIEW',
-    recovery: 'unknown',
-    backup: 'unknown',
+    deviceId: "PREVIEW",
+    recovery: "unknown",
+    backup: "unknown",
     crossSigningComplete: false,
     deviceVerified: false,
   );
+  @override
+  Future<void> edit({
+    required String roomId,
+    required String itemId,
+    required String body,
+  }) async {
+    for (final events in _events.values) {
+      final i = events.indexWhere((e) => e.roomId == roomId && e.id == itemId);
+      if (i < 0) continue;
+      final e = events[i];
+      events[i] = (
+        id: e.id,
+        roomId: e.roomId,
+        time: e.time,
+        body: body.trim(),
+        delivery: e.delivery,
+        readAt: e.readAt,
+        reactions: e.reactions,
+      );
+    }
+    _updates.add(null);
+  }
+
   @override
   Future<void> sendText({required String roomId, required String body}) async {
     final p = _people.singleWhere(
       (p) => p.routes.any((e) => e.roomId == roomId),
     );
     if (body.trim().isEmpty) return;
-    final transactionId = 'preview-${_sequence++}';
+    final transactionId = "preview-${_sequence++}";
     // Fixtures run on a 09:42 demo clock, so new messages always follow the seed.
     final last = _events.values
         .map((v) => v.last.time)

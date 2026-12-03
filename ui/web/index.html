@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Loom">
+  <meta name="theme-color" content="#0a0a0a">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="Loom">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <link rel="icon" type="image/svg+xml" href="loom-logo.svg"/>
+  <title>Loom</title>
+  <link rel="manifest" href="manifest.json">
+  <!-- Splash D, "Ring Spinner", from Parker's July mockups
+       (PetalNet/loom-ui _reference/loom-mocks/curated/mockups/loading-screens.html),
+       with the Loom knot instead of the placeholder tile. lib/splash.dart draws
+       the same screen while the Matrix client starts, so the hand-off is seamless. -->
+  <style>
+    html, body { margin: 0; height: 100%; background: #0a0a0a; }
+    #splash { position: fixed; inset: 0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; overflow: hidden;
+      font-family: "Schibsted Grotesk", system-ui, sans-serif; transition: opacity .2s; }
+    #splash .glow { position: absolute; width: 300px; height: 300px; border-radius: 50%;
+      background: radial-gradient(circle, rgba(45,108,246,.08) 0%, transparent 70%); }
+    #splash .ring { position: relative; width: 96px; height: 96px; margin-bottom: 24px; }
+    #splash .track { position: absolute; inset: 0; border-radius: 50%; border: 2px solid #1a1a1a; box-sizing: border-box; }
+    #splash .arc { position: absolute; inset: -1px; border-radius: 50%; border: 2px solid transparent;
+      border-top-color: #2d6cf6; animation: spin 1.2s linear infinite; }
+    #splash img { position: absolute; left: 12px; top: 12px; width: 72px; height: 72px; }
+    #splash .name { position: relative; color: #fff; font-size: 24px; font-weight: 700; letter-spacing: -.5px; margin-bottom: 8px; }
+    #splash .status { position: relative; color: #6b6b6b; font-size: 13px; animation: pulse 2s ease-in-out infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @keyframes pulse { 0%, 100% { opacity: .4; } 50% { opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) { #splash .arc, #splash .status { animation: none; } }
+  </style>
+</head>
+<body>
+  <div id="splash" aria-label="Loading Loom">
+    <div class="glow"></div>
+    <div class="ring"><div class="track"></div><div class="arc"></div><img src="loom-logo.svg" alt=""></div>
+    <div class="name">Loom</div>
+    <div class="status">Starting…</div>
+  </div>
+  <script>
+    // The FRB wasm-bindgen glue must load before Flutter calls RustLib.init().
+    window.addEventListener("flutter-first-frame", () => {
+      const s = document.getElementById("splash");
+      s.style.opacity = 0;
+      setTimeout(() => s.remove(), 220);
+    });
+  </script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>

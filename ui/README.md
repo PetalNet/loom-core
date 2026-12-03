@@ -1,8 +1,36 @@
-# Loom Android UI preview
+# Loom UI (Android and web)
 
-A Flutter client of the sibling Rust SDK binding. Launch restores the stored device session or shows Beeper email sign-in. **Explore offline preview** opens fictional people and bridge routes without an account. In preview, **Settings → Preview sign-in**, an example address and `123456` exercise the code screen without sending email. Live requests do send email. Device verification reads device trust and backup state; recovery submits a key to the SDK, not a simulated verification ceremony.
+A Flutter client of the sibling Rust SDK binding. Launch restores the stored device session or shows sign-in: a Matrix password on any homeserver (default `https://mx.petalcat.dev`), or on Android Beeper's emailed code. **Explore offline preview** opens fictional people and bridge routes without an account. In preview, **Settings → Preview sign-in**, an example address and `123456` exercise the code screen without sending email. Live requests do send email. Device verification reads device trust and backup state; recovery submits a key to the SDK, not a simulated verification ceremony.
 
 Use JDK 21 (required by the Android lint tooling), the NDK and Rust Android targets from `app/`. From `ui/`, run `flutter pub get`, `flutter analyze`, `flutter test`, then `flutter build apk --release --target-platform android-arm64,android-x64`. The APK uses the debug signing key for sideloading only.
+
+## Web
+
+The web build runs the same Rust core (matrix-rust-sdk through flutter_rust_bridge) compiled to `wasm32-unknown-unknown`; there is no separate Dart Matrix client.
+
+- **Core on wasm** (`core/Cargo.toml`): matrix-sdk with `indexeddb` and `js` instead of `bundled-sqlite`, the browser's fetch and TLS instead of rustls roots, no tokio runtime (tasks run on the page's event loop through `matrix_sdk_common::executor`). The session record lives in localStorage; each login gets its own IndexedDB store name. matrix-sdk's errors are not `Send` on wasm, so `SdkResult::sdk()` keeps their message. Beeper email login is native-only (api.beeper.com does not allow browser CORS).
+- **Single-threaded wasm.** Build the core with `flutter_rust_bridge_codegen build-web --release -o ../ui/web/pkg --wasm-pack-rustflags "-C target-feature=+bulk-memory,+mutable-globals"` from `app/`, then move `pkg/pkg/*` to `ui/web/pkg/`. FRB's default threaded flags (`+atomics`, shared memory) switch wasm-bindgen-futures to an executor that wakes tasks outside the microtask queue, so IndexedDB auto-commits mid-transaction and matrix-sdk fails with `TransactionInactiveError`. No `#[frb]` function in this API needs FRB's worker pool.
+- Then `flutter build web --wasm --release`. `web/index.html` draws splash D (Ring Spinner) from Parker's July mockups (loom-ui `_reference/loom-mocks/curated/mockups/loading-screens.html`) with the Loom knot until Flutter's first frame; `lib/splash.dart` draws the same screen while the Matrix client starts.
+- **Layout.** At 840 dp and wider the app is list-detail (layout D): a 384 dp tonal sidebar, square and flush, holding the phone inbox, draggable between 320 and 560 dp, with the conversation flat beside it and bubbles capped at 480 px. Narrower windows get the phone UI, so resizing a desktop browser tests the mobile layout.
+
+## State, caching and tests
+
+- Widgets use flutter_hooks with hooks_riverpod; providers use riverpod_generator. Collections in provider state are fast_immutable_collections (`IList`, `ISet`).
+- **Offline cache:** `RoomList` and `Timeline` use Riverpod's `persist` with `PrefsStorage` (SharedPreferences, localStorage on the web) for 14 days, so the inbox and the last 60 events of each opened room paint before sync. The preview session is never persisted.
+- **Mutations:** sends (`sendMessage`, keyed by session and room) and edits (`editMessage`, keyed by item) are Riverpod `Mutation`s. A route with a send in flight refuses a second submit; a failed send is never replayed.
+- **Times:** `Ago` labels watch `nowProvider(Tick)`, a wall-clock-aligned tick per bucket: every second under 30 s, every 5 s to a minute, every minute to an hour, then local midnight (clock time, Yesterday, weekday). From a week on the label is a locale date (year only outside the current year) and never ticks. Off-screen labels dispose their tick.
+- Tests use package:checks and flutter_checks (`check(finder).findsOne()`); flutter_checks builds on legacy_checks to wrap flutter_test's matchers.
+
+## Lints
+
+`analysis_options.yaml` starts from Eli's PSDTools/app config (8f6f157) on very_good_analysis 11.1. riverpod_lint 3 runs as an analysis_server_plugin inside `flutter analyze` (no custom_lint). Changes from his file:
+
+- Removed `one_member_abstracts: false` and `unnecessary_await_in_return: false`: both rules are deprecated in Dart 3.14, and configuring them is itself a warning.
+- Removed `omit_obvious_property_types`: it is now incompatible with VGA's `type_annotate_public_apis`, and the analyzer reports the conflict.
+- Replaced `plugins: [custom_lint]` with `plugins: riverpod_lint: ^3.2.0`.
+- Added `strict-casts`, `strict-inference` and `strict-raw-types`.
+- Turned off `public_member_api_docs`: this is an app, not a package.
+- Kept his double quotes, relative imports, trailing commas and the other extra rules.
 
 ## Interface for the core
 

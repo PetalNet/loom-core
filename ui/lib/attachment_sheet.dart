@@ -1,20 +1,23 @@
-import 'dart:math' as math;
+import "dart:async";
+import "dart:math" as math;
 
-import 'package:photo_manager/photo_manager.dart';
-import 'package:photo_manager_image_provider/photo_manager_image_provider.dart';
+import "package:photo_manager/photo_manager.dart";
+import "package:photo_manager_image_provider/photo_manager_image_provider.dart";
 
-import 'style.dart';
+import "style.dart";
 
 typedef AttachmentChoice = ({String action, String? path});
 
 class AttachmentSheet extends StatefulWidget {
-  const AttachmentSheet({super.key});
+  const new({super.key});
   @override
   State<AttachmentSheet> createState() => _AttachmentSheetState();
 }
 
 class _AttachmentSheetState extends State<AttachmentSheet> {
-  bool more = false, loading = true, access = false;
+  bool more = false;
+  bool loading = true;
+  bool access = false;
   List<AssetEntity> photos = [];
   String? error;
   static const permissions = PermissionRequestOption(
@@ -26,7 +29,7 @@ class _AttachmentSheetState extends State<AttachmentSheet> {
   @override
   void initState() {
     super.initState();
-    load(false);
+    unawaited(load(false));
   }
 
   Future<void> load(bool request) async {
@@ -52,12 +55,12 @@ class _AttachmentSheetState extends State<AttachmentSheet> {
           photos = result;
           access = perm.hasAccess;
           if (request && !access) {
-            error = 'Access is off. Use Browse photos to choose without sharing your library.';
+            error = "Access is off. Use Browse photos to choose without sharing your library.";
           }
         });
       }
-    } catch (_) {
-      if (mounted) setState(() => error = 'Could not read recent photos.');
+    } on Object {
+      if (mounted) setState(() => error = "Could not read recent photos.");
     } finally {
       if (mounted) setState(() => loading = false);
     }
@@ -70,13 +73,13 @@ class _AttachmentSheetState extends State<AttachmentSheet> {
       final file = await entity.file;
       if (!mounted) return;
       if (file != null) {
-        choose('Photo', file.path);
+        choose("Photo", file.path);
         return;
       }
-    } catch (_) {
+    } on Object {
       if (!mounted) return;
     }
-    setState(() => error = 'This photo is not available on this device.');
+    setState(() => error = "This photo is not available on this device.");
   }
 
   @override
@@ -107,7 +110,7 @@ class _AttachmentSheetState extends State<AttachmentSheet> {
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
               child: Row(
                 children: [
-                  for (final name in ['Gallery', 'More'])
+                  for (final name in ["Gallery", "More"])
                     Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: ChoiceChip(
@@ -115,16 +118,16 @@ class _AttachmentSheetState extends State<AttachmentSheet> {
                         side: BorderSide.none,
                         shape: const StadiumBorder(),
                         label: Text(name),
-                        selected: more == (name == 'More'),
+                        selected: more == (name == "More"),
                         onSelected: (_) =>
-                            setState(() => more = name == 'More'),
+                            setState(() => more = name == "More"),
                       ),
                     ),
                   const Spacer(),
                   if (!more)
                     IconButton(
-                      tooltip: 'Browse photos',
-                      onPressed: () => choose('Browse'),
+                      tooltip: "Browse photos",
+                      onPressed: () => choose("Browse"),
                       icon: const Icon(Symbols.photo_library_rounded),
                     )
                   else
@@ -146,12 +149,12 @@ class _AttachmentSheetState extends State<AttachmentSheet> {
                       ),
                       children: [
                         for (final (name, icon) in const [
-                          ('File', Symbols.description_rounded),
-                          ('Location', Symbols.location_on_rounded),
-                          ('Contact', Symbols.person_rounded),
-                          ('Schedule', Symbols.schedule_send_rounded),
-                          ('Poll', Symbols.ballot_rounded),
-                          ('Voice', Symbols.mic_rounded),
+                          ("File", Symbols.description_rounded),
+                          ("Location", Symbols.location_on_rounded),
+                          ("Contact", Symbols.person_rounded),
+                          ("Schedule", Symbols.schedule_send_rounded),
+                          ("Poll", Symbols.ballot_rounded),
+                          ("Voice", Symbols.mic_rounded),
                         ])
                           tile(name, icon),
                       ],
@@ -169,14 +172,14 @@ class _AttachmentSheetState extends State<AttachmentSheet> {
                           itemBuilder: (c, i) {
                             if (i == 0) {
                               return tile(
-                                'Camera',
+                                "Camera",
                                 Symbols.photo_camera_rounded,
                                 camera: true,
                               );
                             }
                             final p = photos[i - 1];
                             return Semantics(
-                              label: 'Recent photo $i',
+                              label: "Recent photo $i",
                               button: true,
                               child: InkWell(
                                 onTap: () => selectPhoto(p),
@@ -201,12 +204,12 @@ class _AttachmentSheetState extends State<AttachmentSheet> {
                                     ? const CircularProgressIndicator()
                                     : access
                                     ? const Text(
-                                        'No recent photos on this device.',
+                                        "No recent photos on this device.",
                                       )
                                     : TextButton(
                                         onPressed: () => load(true),
                                         child: const Text(
-                                          'Allow access to recent photos',
+                                          "Allow access to recent photos",
                                         ),
                                       ),
                               ),
@@ -219,5 +222,16 @@ class _AttachmentSheetState extends State<AttachmentSheet> {
         ),
       ),
     );
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(DiagnosticsProperty<bool>("more", more))
+      ..add(DiagnosticsProperty<bool>("loading", loading))
+      ..add(DiagnosticsProperty<bool>("access", access))
+      ..add(IterableProperty<AssetEntity>("photos", photos))
+      ..add(StringProperty("error", error));
   }
 }

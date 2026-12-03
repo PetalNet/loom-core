@@ -1,19 +1,84 @@
-import 'dart:async';
+import "dart:async";
+import "dart:convert";
 
-import 'package:flutter/services.dart';
-import 'package:riverpod_annotation/riverpod_annotation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import "package:fast_immutable_collections/fast_immutable_collections.dart";
+import "package:flutter/services.dart";
+import "package:hooks_riverpod/experimental/mutation.dart";
+import "package:hooks_riverpod/experimental/persist.dart";
+import "package:riverpod_annotation/riverpod_annotation.dart";
+import "package:shared_preferences/shared_preferences.dart";
 
-import 'live.dart';
-import 'loom.dart';
-import 'mock.dart';
+import "live.dart";
+import "loom.dart";
+import "mock.dart";
 
-part 'providers.g.dart';
+part "providers.g.dart";
 
 Duration? noRetry(int _, Object _) => null;
 
 @Riverpod(keepAlive: true)
 SharedPreferences? deviceSettings(Ref ref) => null;
+
+/// Offline cache for Riverpod's `persist`. SharedPreferences is synchronous
+/// after start-up, so cached rooms and timelines paint in the first frame;
+/// on the web it is the page's localStorage.
+final class PrefsStorage extends Storage<String, String> {
+  new(this.prefs);
+  final SharedPreferences prefs;
+  static const _prefix = "cache.";
+
+  @override
+  void deleteOutOfDate() {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    for (final key in prefs.getKeys().where((k) => k.startsWith(_prefix))) {
+      final expires = (jsonDecode(
+        prefs.getString(key) ?? "{}",
+      ) as Map<String, Object?>)["x"];
+      if (expires is int && expires < now) unawaited(prefs.remove(key));
+    }
+  }
+
+  @override
+  PersistedData<String>? read(String key) {
+    final raw = prefs.getString("$_prefix$key");
+    if (raw == null) return null;
+    final m = jsonDecode(raw) as Map<String, Object?>;
+    final expires = m["x"] as int?;
+    return PersistedData(
+      m["d"]! as String,
+      destroyKey: m["k"] as String?,
+      expireAt: expires == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(expires),
+    );
+  }
+
+  @override
+  Future<void> write(String key, String value, StorageOptions options) =>
+      prefs.setString(
+        "$_prefix$key",
+        jsonEncode({
+          "d": value,
+          "k": options.destroyKey,
+          "x": switch (options.cacheTime.duration) {
+            final d? => DateTime.now().add(d).millisecondsSinceEpoch,
+            null => null,
+          },
+        }),
+      );
+
+  @override
+  Future<void> delete(String key) => prefs.remove("$_prefix$key");
+}
+
+/// Null when no device settings are injected (tests): nothing is persisted.
+@Riverpod(keepAlive: true)
+Storage<String, String>? cacheStorage(Ref ref) => switch (ref.watch(
+  deviceSettingsProvider,
+)) {
+  final prefs? => PrefsStorage(prefs),
+  null => null,
+};
 
 enum NetworkOption { inAll, icon, colour, notifications, servers }
 
@@ -21,29 +86,23 @@ enum NetworkOption { inAll, icon, colour, notifications, servers }
 class NetworkOptions extends _$NetworkOptions {
   late String _prefix;
   @override
-  Set<NetworkOption> build(Network network) {
+  ISet<NetworkOption> build(Network network) {
     final user = ref.watch(accountProvider).value?.userId();
-    _prefix = 'network.$user.${network.name}';
+    _prefix = "network.$user.${network.name}";
     final store = ref.watch(deviceSettingsProvider);
     return {
       for (final option in NetworkOption.values)
-        if (store?.getBool('$_prefix.${option.name}') ??
+        if (store?.getBool("$_prefix.${option.name}") ??
             (option != NetworkOption.servers))
           option,
-    };
+    }.lock;
   }
 
-  Future<void> change(NetworkOption option, bool enabled) async {
-    final next = {...state};
-    if (enabled) {
-      next.add(option);
-    } else {
-      next.remove(option);
-    }
-    state = next;
+  Future<void> change(NetworkOption option, {required bool enabled}) async {
+    state = enabled ? state.add(option) : state.remove(option);
     await ref
         .read(deviceSettingsProvider)
-        ?.setBool('$_prefix.${option.name}', enabled);
+        ?.setBool("$_prefix.${option.name}", enabled);
   }
 }
 
@@ -69,11 +128,30 @@ class Account extends _$Account {
 class Preferences extends _$Preferences {
   @override
   ({bool night, bool haptics}) build() => (night: true, haptics: true);
-  void themeMode(bool v) => state = (night: v, haptics: state.haptics);
-  void tactile(bool v) => state = (night: state.night, haptics: v);
+  void themeMode({required bool night}) =>
+      state = (night: night, haptics: state.haptics);
+  void tactile({required bool haptics}) =>
+      state = (night: state.night, haptics: haptics);
   void tick() {
-    if (state.haptics) HapticFeedback.selectionClick();
+    if (state.haptics) unawaited(HapticFeedback.selectionClick());
   }
+}
+
+/// The conversation open in the detail pane on wide windows. Narrow windows
+/// push routes instead and leave this empty.
+typedef Selection = ({String personId, String? roomId});
+
+@Riverpod(keepAlive: true)
+class SelectedChat extends _$SelectedChat {
+  @override
+  Selection? build() {
+    ref.watch(accountProvider);
+    return null;
+  }
+
+  // A command, not a property: callers read the provider, not the notifier.
+  // ignore: use_setters_to_change_properties
+  void open(Selection? s) => state = s;
 }
 
 // Navigation must not restart a native stream: FRB cancellation does not yet
@@ -92,27 +170,70 @@ Stream<String> syncStatus(Ref ref, LoomSession session) {
   return session.startSync();
 }
 
+const _cache = StorageOptions(cacheTime: StorageCacheTime(Duration(days: 14)));
+
+/// The room list, cached on the device so the inbox paints before sync.
 @Riverpod(retry: noRetry)
-Stream<List<RoomSummary>> roomList(Ref ref, LoomSession session) {
-  _retainSession(ref, session);
-  final ready = Completer<void>();
-  ref.listen(syncStatusProvider(session), (_, status) {
-    if (ready.isCompleted) return;
-    if (status.value == 'running') ready.complete();
-  }, fireImmediately: true);
-  return Stream.fromFuture(ready.future).asyncExpand(
-    (_) => ref.mounted
-        ? applyEdits(snapshots(session.rooms()))
-        : const Stream.empty(),
-  );
+class RoomList extends _$RoomList {
+  @override
+  Stream<IList<RoomSummary>> build(LoomSession session) {
+    _retainSession(ref, session);
+    if (session is! MockLoom) {
+      if (ref.watch(cacheStorageProvider) case final storage?) {
+        persist(
+          storage,
+          key: "rooms.${session.userId()}",
+          options: _cache,
+          encode: (rooms) => jsonEncode([for (final r in rooms) _room(r)]),
+          decode: (raw) => [
+            for (final m in jsonDecode(raw) as List)
+              _roomFrom(m as Map<String, Object?>),
+          ].lock,
+        );
+      }
+    }
+    final ready = Completer<void>();
+    ref.listen(syncStatusProvider(session), (_, status) {
+      if (ready.isCompleted) return;
+      if (status.value == "running") ready.complete();
+    }, fireImmediately: true);
+    return Stream.fromFuture(ready.future).asyncExpand(
+      (_) => ref.mounted
+          ? applyEdits(snapshots(session.rooms())).map((r) => r.lock)
+          : const Stream.empty(),
+    );
+  }
 }
+
+Map<String, Object?> _room(RoomSummary r) => {
+  "id": r.id,
+  "name": r.name,
+  "sender": r.lastSender,
+  "body": r.lastMessage,
+  "ts": r.lastTs?.toInt(),
+  "unread": r.unread.toInt(),
+  "e2ee": r.encrypted,
+};
+
+RoomSummary _roomFrom(Map<String, Object?> m) => RoomSummary(
+  id: m["id"]! as String,
+  name: m["name"]! as String,
+  lastSender: m["sender"] as String?,
+  lastMessage: m["body"] as String?,
+  lastTs: switch (m["ts"]) {
+    final int t => BigInt.from(t),
+    _ => null,
+  },
+  unread: BigInt.from(m["unread"]! as int),
+  encrypted: m["e2ee"]! as bool,
+);
 
 PeopleBook _book(LoomSession session) => session is MockLoom
     ? session.book
     : PeopleBook([], {}, {}, fromRooms: true);
 
 @riverpod
-AsyncValue<List<ThreadRow>> inboxRows(
+AsyncValue<IList<ThreadRow>> inboxRows(
   Ref ref,
   LoomSession session, {
   bool all = false,
@@ -121,8 +242,8 @@ AsyncValue<List<ThreadRow>> inboxRows(
   if (!rooms.hasValue) {
     final status = ref.watch(syncStatusProvider(session));
     if (status.hasError ||
-        status.value == 'terminated' ||
-        (status.value?.startsWith('error:') ?? false)) {
+        status.value == "terminated" ||
+        (status.value?.startsWith("error:") ?? false)) {
       return AsyncError(
         status.error ?? StateError(status.requireValue),
         status.stackTrace ?? StackTrace.current,
@@ -137,32 +258,75 @@ AsyncValue<List<ThreadRow>> inboxRows(
   };
   final book = _book(session);
   return rooms.whenData((rs) {
+    var list = rs.unlock;
     if (hidden.isNotEmpty) {
       final excluded = {
-        for (final p in book.directory(rs))
+        for (final p in book.directory(list))
           for (final r in p.routes)
             if (hidden.contains(r.network)) r.roomId,
       };
-      rs = rs.where((r) => !excluded.contains(r.id)).toList();
+      list = list.where((r) => !excluded.contains(r.id)).toList();
     }
-    return book.inbox(session.userId(), rs);
+    return book.inbox(session.userId(), list).lock;
   });
 }
 
 @riverpod
-List<Contact> contacts(Ref ref, LoomSession session) =>
-    _book(session).directory(ref.watch(roomListProvider(session)).value ?? []);
+IList<Contact> contacts(Ref ref, LoomSession session) => _book(
+  session,
+).directory(ref.watch(roomListProvider(session)).value?.unlock ?? []).lock;
 
+/// One room's timeline; the newest 60 events are cached for offline opening.
 @Riverpod(retry: noRetry)
-Stream<List<Event>> timeline(Ref ref, LoomSession session, String roomId) {
-  _retainSession(ref, session);
-  final me = session.userId();
-  return applyEdits(snapshots(session.timeline(roomId: roomId)))
-      .map((entries) => roomEvents(me, roomId, entries));
+class Timeline extends _$Timeline {
+  @override
+  Stream<IList<Event>> build(LoomSession session, String roomId) {
+    _retainSession(ref, session);
+    final me = session.userId();
+    if (session is! MockLoom) {
+      if (ref.watch(cacheStorageProvider) case final storage?) {
+        persist(
+          storage,
+          key: "timeline.$me.$roomId",
+          options: _cache,
+          encode: (events) => jsonEncode([
+            for (final e in events.reversed.take(60).toList().reversed)
+              _event(e),
+          ]),
+          decode: (raw) => [
+            for (final m in jsonDecode(raw) as List)
+              _eventFrom(m as Map<String, Object?>),
+          ].lock,
+        );
+      }
+    }
+    return applyEdits(
+      snapshots(session.timeline(roomId: roomId)),
+    ).map((entries) => roomEvents(me, roomId, entries).lock);
+  }
 }
 
+Map<String, Object?> _event(Event e) => {
+  "id": e.id,
+  "room": e.roomId,
+  "body": e.body,
+  "ts": e.time.millisecondsSinceEpoch,
+  "d": e.delivery.name,
+  "r": e.reactions,
+};
+
+Event _eventFrom(Map<String, Object?> m) => (
+  id: m["id"]! as String,
+  roomId: m["room"]! as String,
+  body: m["body"]! as String,
+  time: DateTime.fromMillisecondsSinceEpoch(m["ts"]! as int),
+  delivery: Delivery.values.byName(m["d"]! as String),
+  readAt: null,
+  reactions: (m["r"]! as Map<String, Object?>).cast<String, int>(),
+);
+
 @riverpod
-AsyncValue<List<Event>> mergedConversation(
+AsyncValue<IList<Event>> mergedConversation(
   Ref ref,
   LoomSession session,
   String personId,
@@ -171,7 +335,7 @@ AsyncValue<List<Event>> mergedConversation(
       .watch(contactsProvider(session))
       .where((p) => p.id == personId)
       .firstOrNull;
-  if (person == null) return const AsyncData([]);
+  if (person == null) return const AsyncData(IListConst([]));
   final parts = [
     for (final r in person.routes)
       ref.watch(timelineProvider(session, r.roomId)),
@@ -180,30 +344,88 @@ AsyncValue<List<Event>> mergedConversation(
     if (part.hasError || !part.hasValue) return part;
   }
   return AsyncData(
-    parts.expand((p) => p.requireValue).toList()
-      ..sort((a, b) => a.time.compareTo(b.time)),
+    parts
+        .expand((p) => p.requireValue)
+        .toIList()
+        .sort((a, b) => a.time.compareTo(b.time)),
   );
 }
 
-@riverpod
-class Send extends _$Send {
-  @override
-  AsyncValue<void> build(LoomSession session, String roomId) =>
-      const AsyncData(null);
+/// Sends, keyed by (session, room): each route shows its own pending or
+/// failed state, and only an explicit submit calls the core.
+final sendMessage = Mutation<void>();
 
-  Future<bool> submit(String body) async {
-    if (state.isLoading) return false;
-    final pending = ref.keepAlive();
-    state = const AsyncLoading();
-    try {
-      await session.sendText(roomId: roomId, body: body);
-      if (ref.mounted) state = const AsyncData(null);
-      return true;
-    } catch (e, st) {
-      if (ref.mounted) state = AsyncError(e, st);
-      return false;
-    } finally {
-      pending.close();
-    }
+/// Edits, keyed by (session, room, item).
+final editMessage = Mutation<void>();
+
+/// Returns false while the same route already has a send in flight, or when
+/// the core rejects it; the mutation state carries the error for the UI.
+Future<bool> submitText(
+  MutationTarget target,
+  LoomSession session,
+  String roomId,
+  String body,
+) async {
+  final mutation = sendMessage((session, roomId));
+  if (target.container.read(mutation) is MutationPending) return false;
+  try {
+    await mutation.run(
+      target,
+      (_) => session.sendText(roomId: roomId, body: body),
+    );
+    return true;
+  } on Object {
+    return false;
   }
+}
+
+Future<bool> submitEdit(
+  MutationTarget target,
+  LoomSession session,
+  Event e,
+  String body,
+) async {
+  try {
+    await editMessage((session, e.roomId, e.id)).run(
+      target,
+      (_) => session.edit(roomId: e.roomId, itemId: e.id, body: body),
+    );
+    return true;
+  } on Object {
+    return false;
+  }
+}
+
+/// How often a relative time label has to change. Labels share these
+/// wall-clock-aligned ticks, so every "5s", "3m" or "Yesterday" on screen
+/// changes at the same moment.
+enum Tick {
+  second(Duration(seconds: 1)),
+  fiveSeconds(Duration(seconds: 5)),
+  minute(Duration(minutes: 1)),
+
+  /// Local midnight: "Yesterday", weekdays and dates only change then.
+  day(null);
+
+  new(this.period);
+  final Duration? period;
+}
+
+/// The current time, refreshed on [tick]'s next boundary. Auto-dispose and
+/// Riverpod pausing hidden consumers stop the timer for labels off screen.
+@riverpod
+DateTime now(Ref ref, Tick tick) {
+  final now = DateTime.now();
+  final DateTime next;
+  if (tick.period case final p?) {
+    final us = p.inMicroseconds;
+    next = DateTime.fromMicrosecondsSinceEpoch(
+      (now.microsecondsSinceEpoch ~/ us + 1) * us,
+    );
+  } else {
+    next = DateTime(now.year, now.month, now.day + 1);
+  }
+  final timer = Timer(next.difference(now), ref.invalidateSelf);
+  ref.onDispose(timer.cancel);
+  return now;
 }

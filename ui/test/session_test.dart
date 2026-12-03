@@ -1,15 +1,19 @@
-import 'dart:async';
+import "dart:async";
 
-import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_test/flutter_test.dart';
-import 'package:loom_ui_shell/conversation.dart';
-import 'package:loom_ui_shell/loom.dart';
-import 'package:loom_ui_shell/main.dart' show LoomApp;
-import 'package:loom_ui_shell/mock.dart';
-import 'package:loom_ui_shell/providers.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import "package:checks/checks.dart";
+import "package:flutter/services.dart";
+import "package:flutter_checks/flutter_checks.dart";
+import "package:flutter_test/flutter_test.dart" hide expect;
+import "package:hooks_riverpod/experimental/mutation.dart";
+import "package:hooks_riverpod/hooks_riverpod.dart";
+import "package:loom_ui_shell/ago.dart";
+import "package:loom_ui_shell/conversation.dart";
+import "package:loom_ui_shell/loom.dart";
+import "package:loom_ui_shell/main.dart" show LoomApp;
+import "package:loom_ui_shell/mock.dart";
+import "package:loom_ui_shell/providers.dart";
+import "package:material_ui/material_ui.dart";
+import "package:shared_preferences/shared_preferences.dart";
 
 ProviderContainer containerFor(MockLoom session) => ProviderContainer.test(
   overrides: [accountProvider.overrideWithBuild((ref, notifier) => session)],
@@ -17,7 +21,9 @@ ProviderContainer containerFor(MockLoom session) => ProviderContainer.test(
 
 class _Counting extends MockLoom {
   final statuses = StreamController<String>.broadcast();
-  int starts = 0, lists = 0, attempts = 0;
+  int starts = 0;
+  int lists = 0;
+  int attempts = 0;
   final timelines = <String, int>{};
   @override
   Stream<String> startSync() {
@@ -40,15 +46,15 @@ class _Counting extends MockLoom {
   @override
   Future<void> sendText({required String roomId, required String body}) async {
     attempts++;
-    throw StateError('offline');
+    throw StateError("offline");
   }
 }
 
 class _SameNames extends MockLoom {
   @override
   Stream<List<RoomSummary>> rooms() => Stream.value([
-    for (final id in ['!one:x', '!two:x'])
-      RoomSummary(id: id, name: 'Alex', unread: BigInt.one, encrypted: true),
+    for (final id in ["!one:x", "!two:x"])
+      RoomSummary(id: id, name: "Alex", unread: BigInt.one, encrypted: true),
   ]);
 }
 
@@ -60,8 +66,9 @@ class _DelayedSend extends MockLoom {
 }
 
 void main() {
+  ageTests();
   testWidgets(
-    'last chat clears the floating bar; Low and Archive are in Search',
+    "last chat clears the floating bar; Low and Archive are in Search",
     (tester) async {
       tester.view.devicePixelRatio = 450 / 160;
       tester.view.physicalSize = const Size(1080, 2340);
@@ -77,26 +84,27 @@ void main() {
       final scroll = find.byType(CustomScrollView);
       await tester.fling(scroll, const Offset(0, -1300), 2400);
       await tester.pumpAndSettle();
-      final last = tester.getRect(find.widgetWithText(ListTile, 'Ruth Finn'));
+      final last = tester.getRect(find.widgetWithText(ListTile, "Ruth Finn"));
       final fab = tester.getRect(find.byType(FloatingActionButton));
-      expect(last.bottom, lessThanOrEqualTo(fab.top));
-      expect(find.text('Low'), findsNothing);
-      await tester.tap(find.byTooltip('Search'));
+      check(last.bottom).isLessOrEqual(fab.top);
+      check(find.text("Low")).findsNothing();
+      await tester.tap(find.byTooltip("Search"));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Low'));
+      await tester.tap(find.text("Low"));
       await tester.pumpAndSettle();
-      expect(find.text('Rowan Chen'), findsOneWidget);
-      await tester.tap(find.text('Archive'));
+      check(find.text("Rowan Chen")).findsOne();
+      await tester.tap(find.text("Archive"));
       await tester.pumpAndSettle();
-      expect(find.text('Alex Bell'), findsOneWidget);
-      expect(find.text('Rowan Chen'), findsNothing);
+      check(find.text("Alex Bell")).findsOne();
+      check(find.text("Rowan Chen")).findsNothing();
     },
   );
   test(
-    'All hides only the selected network; its setting survives reopening',
+    "All hides only the selected network; its setting survives reopening",
     () async {
       SharedPreferences.setMockInitialValues({});
-      final store = await SharedPreferences.getInstance(), s = MockLoom();
+      final store = await SharedPreferences.getInstance();
+      final s = MockLoom();
       ProviderContainer open() => ProviderContainer.test(
         overrides: [
           deviceSettingsProvider.overrideWithValue(store),
@@ -109,39 +117,34 @@ void main() {
       await c.read(roomListProvider(s).future);
       await c
           .read(networkOptionsProvider(Network.chat).notifier)
-          .change(NetworkOption.inAll, false);
-      expect(
+          .change(NetworkOption.inAll, enabled: false);
+      check(
         all.read().requireValue.map((r) => r.contact.id),
-        isNot(contains('june')),
-      );
-      expect(
-        chats.read().requireValue.map((r) => r.contact.id),
-        contains('june'),
-      );
-      expect(
+      ).not((it) => it.contains("june"));
+      check(chats.read().requireValue.map((r) => r.contact.id))
+          .contains("june");
+      check(
         all
             .read()
             .requireValue
-            .singleWhere((r) => r.contact.id == 'ines')
+            .singleWhere((r) => r.contact.id == "ines")
             .latest
             .roomId,
-        '!ines-discord:example.org',
-      );
-      expect(
+      ).equals("!ines-discord:example.org");
+      check(
         open().read(networkOptionsProvider(Network.chat)),
-        isNot(contains(NetworkOption.inAll)),
-      );
+      ).not((it) => it.contains(NetworkOption.inAll));
     },
   );
-  testWidgets('a late send completion cannot clear the other route draft', (
+  testWidgets("a late send completion cannot clear the other route draft", (
     tester,
   ) async {
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-      const MethodChannel('com.llfbandit.record/messages'),
+      const MethodChannel("com.llfbandit.record/messages"),
       (_) async => null,
     );
-    final s = _DelayedSend(),
-        p = s.book.contacts.firstWhere((p) => p.id == 'ines');
+    final s = _DelayedSend();
+    final p = s.book.contacts.firstWhere((p) => p.id == "ines");
     await tester.pumpWidget(
       ProviderScope(
         overrides: [accountProvider.overrideWithBuild((_, _) => s)],
@@ -158,51 +161,51 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'Same text');
+    await tester.enterText(find.byType(TextField), "Same text");
     await tester.pump();
-    await tester.tap(find.byTooltip('Send message'));
+    await tester.tap(find.byTooltip("Send message"));
     await tester.pump();
-    expect(tester.widget<TextField>(find.byType(TextField)).readOnly, isTrue);
-    await tester.tap(find.byTooltip('Send via Google Chat'));
+    check(tester.widget<TextField>(find.byType(TextField)).readOnly).isTrue();
+    await tester.tap(find.byTooltip("Send via Google Chat"));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Discord').last);
+    await tester.tap(find.text("Discord").last);
     await tester.pumpAndSettle();
-    expect(tester.widget<TextField>(find.byType(TextField)).readOnly, isFalse);
+    check(tester.widget<TextField>(find.byType(TextField)).readOnly).isFalse();
     s.sent.complete();
     await tester.pumpAndSettle();
-    expect(
+    check(
       tester.widget<TextField>(find.byType(TextField)).controller!.text,
-      'Same text',
-    );
+    ).equals("Same text");
   });
   test(
-    'without identity metadata, equal display names stay separate',
+    "without identity metadata, equal display names stay separate",
     () async {
       final book = PeopleBook([], {}, {}, fromRooms: true);
       final s = _SameNames();
       final rows = book.inbox(s.userId(), await s.rooms().first);
-      expect(
+      check(
         rows.map((r) => r.contact.routes.single.roomId),
-        unorderedEquals(['!one:x', '!two:x']),
-      );
-      expect(rows.map((r) => r.unread), [1, 1]);
+      ).unorderedEquals(["!one:x", "!two:x"]);
+      check(rows.map((r) => r.unread)).deepEquals([1, 1]);
     },
   );
-  test('two rooms share one inbox row and timeline; a send uses only the selected room', () async {
-    final s = MockLoom(), book = s.book;
-    final p = book.contacts.firstWhere((p) => p.name == 'Inés Park');
-    final chat = p.routes.firstWhere((r) => r.network == Network.chat),
-        discord = p.routes.firstWhere((r) => r.network == Network.discord);
+  test("two rooms share one inbox row and timeline; a send uses only the selected room", () async {
+    final s = MockLoom();
+    final book = s.book;
+    final p = book.contacts.firstWhere((p) => p.name == "Inés Park");
+    final chat = p.routes.firstWhere((r) => r.network == Network.chat);
+    final discord = p.routes.firstWhere((r) => r.network == Network.discord);
     final c = containerFor(s);
-    final updated = Completer<void>(), inboxUpdated = Completer<void>();
+    final updated = Completer<void>();
+    final inboxUpdated = Completer<void>();
     final merged = c.listen(mergedConversationProvider(s, p.id), (_, v) {
-      if (!updated.isCompleted && v.value?.lastOrNull?.body == 'Meet at ten.') {
+      if (!updated.isCompleted && v.value?.lastOrNull?.body == "Meet at ten.") {
         updated.complete();
       }
     });
     final inbox = c.listen(inboxRowsProvider(s), (_, v) {
       if (!inboxUpdated.isCompleted &&
-          v.value?.firstOrNull?.latest.body == 'Meet at ten.') {
+          v.value?.firstOrNull?.latest.body == "Meet at ten.") {
         inboxUpdated.complete();
       }
     });
@@ -210,71 +213,72 @@ void main() {
     await c.read(timelineProvider(s, chat.roomId).future);
     await c.pump();
     final before = merged.read().requireValue;
-    expect(before.map((e) => e.roomId).toSet(), {chat.roomId, discord.roomId});
-    expect(before.first.body, 'Did you see the listening room is open again?');
-    expect(before.last.body, 'See you by the west doors.');
-    await c
-        .read(sendProvider(s, discord.roomId).notifier)
-        .submit('Meet at ten.');
+    check(before.map((e) => e.roomId).toSet())
+        .unorderedEquals({chat.roomId, discord.roomId});
+    check(before.first.body)
+        .equals("Did you see the listening room is open again?");
+    check(before.last.body).equals("See you by the west doors.");
+    check(await submitText(c, s, discord.roomId, "Meet at ten.")).isTrue();
     await Future.wait([updated.future, inboxUpdated.future]);
     final rows = inbox.read().requireValue;
-    expect(
+    check(
       rows.where((r) => r.contact.id == p.id).single.latest.roomId,
-      discord.roomId,
-    );
-    expect(merged.read().requireValue.last.body, 'Meet at ten.');
-    expect(
+    ).equals(discord.roomId);
+    check(merged.read().requireValue.last.body).equals("Meet at ten.");
+    check(
       (await s.timeline(roomId: chat.roomId).first).where(
-        (e) => e.body == 'Meet at ten.',
+        (e) => e.body == "Meet at ten.",
       ),
-      isEmpty,
-    );
+    ).isEmpty();
   });
   test(
-    'replacement releases unopened views and isolates identical room IDs',
+    "replacement releases unopened views and isolates identical room IDs",
     () async {
-      final old = MockLoom(), next = MockLoom(), c = containerFor(old);
+      final old = MockLoom();
+      final next = MockLoom();
+      final c = containerFor(old);
       final room = old.book.contacts.first.routes.first.roomId;
-      await old.sendText(roomId: room, body: 'Only old account');
+      await old.sendText(roomId: room, body: "Only old account");
       final timeline = timelineProvider(old, room);
       final view = c.listen(timeline, (_, _) {});
       final inbox = c.listen(roomListProvider(old), (_, _) {});
       await c.read(roomListProvider(old).future);
-      expect((await c.read(timeline.future)).last.body, 'Only old account');
+      check((await c.read(timeline.future)).last.body)
+          .equals("Only old account");
       view.close();
       inbox.close();
       await c.pump();
       c.read(accountProvider.notifier).replace(next);
       await c.pump();
-      expect(c.read(timeline.exists), isFalse);
+      check(c.read(timeline.exists)).isFalse();
       await c.pump();
-      expect(c.read(roomListProvider(old).exists), isFalse);
-      expect(c.read(syncStatusProvider(old).exists), isFalse);
+      check(c.read(roomListProvider(old).exists)).isFalse();
+      check(c.read(syncStatusProvider(old).exists)).isFalse();
       c.listen(timelineProvider(next, room), (_, _) {});
-      expect(c.read(timelineProvider(next, room)).hasValue, isFalse);
-      expect(
+      check(c.read(timelineProvider(next, room)).hasValue).isFalse();
+      check(
         (await c.read(timelineProvider(next, room).future)).map((e) => e.body),
-        isNot(contains('Only old account')),
-      );
+      ).not((it) => it.contains("Only old account"));
     },
   );
   test(
-    'inbox, directory and revisited conversation share session subscriptions',
+    "inbox, directory and revisited conversation share session subscriptions",
     () async {
-      final s = _Counting(), c = containerFor(s);
+      final s = _Counting();
+      final c = containerFor(s);
       addTearDown(s.statuses.close);
       final offline = Completer<void>();
       final inbox = c.listen(inboxRowsProvider(s), (_, v) {
         if (v.hasError && !offline.isCompleted) offline.complete();
       });
       c.listen(contactsProvider(s), (_, _) {});
-      expect(s.lists, 0);
-      s.statuses.add('error:offline');
+      check(s.lists).equals(0);
+      s.statuses.add("error:offline");
       await offline.future;
-      expect(inbox.read().hasError, isTrue);
-      s.statuses.add('running');
+      check(inbox.read().hasError).isTrue();
+      s.statuses.add("running");
       await c.read(roomListProvider(s).future);
-      final p = s.book.contacts.firstWhere((p) => p.id == 'ines');
+      final p = s.book.contacts.firstWhere((p) => p.id == "ines");
       final view = mergedConversationProvider(s, p.id);
       final first = c.listen(view, (_, _) {});
       for (final r in p.routes) {
@@ -283,66 +287,91 @@ void main() {
       first.close();
       await c.pump();
       c.listen(view, (_, _) {});
-      s.statuses.add('error:offline');
+      s.statuses.add("error:offline");
       await c.pump();
-      expect(inbox.read().requireValue, isNotEmpty);
-      s.statuses.add('running');
+      check(inbox.read().requireValue).isNotEmpty();
+      s.statuses.add("running");
       await c.pump();
-      expect((s.starts, s.lists), (1, 1));
-      expect(s.timelines, {for (final r in p.routes) r.roomId: 1});
+      check((s.starts, s.lists)).equals((1, 1));
+      check(s.timelines).deepEquals({for (final r in p.routes) r.roomId: 1});
     },
   );
   test(
-    'observing a failed command never replays it or fails another room',
+    "observing a failed command never replays it or fails another room",
     () async {
-      final s = _Counting(), c = containerFor(s);
-      final a = sendProvider(s, 'a'), b = sendProvider(s, 'b');
+      final s = _Counting();
+      final c = containerFor(s);
+      final a = sendMessage((s, "a"));
+      final b = sendMessage((s, "b"));
       final obs = c.listen(a, (_, _) {});
-      final action = c.read(a.notifier);
-      final attempt = action.submit('hello');
-      expect(c.read(a).isLoading, isTrue);
-      expect(c.read(b).isLoading, isFalse);
-      expect(await action.submit('duplicate'), isFalse);
-      expect(await attempt, isFalse);
-      expect(obs.read().hasError, isTrue);
-      expect(c.read(b).hasError, isFalse);
+      final attempt = submitText(c, s, "a", "hello");
+      check(c.read(a)).isA<MutationPending<void>>();
+      check(c.read(b)).isA<MutationIdle<void>>();
+      check(await submitText(c, s, "a", "duplicate")).isFalse();
+      check(await attempt).isFalse();
+      check(obs.read()).isA<MutationError<void>>();
+      check(c.read(b)).isA<MutationIdle<void>>();
       obs.close();
       await c.pump();
       c.listen(a, (_, _) {});
       await c.pump();
-      expect(s.attempts, 1);
+      check(s.attempts).equals(1);
     },
   );
   test(
-    'vector edits preserve unaffected rows and delete the replaced range',
+    "vector edits preserve unaffected rows and delete the replaced range",
     () async {
       final edits = Stream<ListEdit<int>>.fromIterable([
         (index: 0, remove: 0, insert: [1, 3, 4]),
         (index: 1, remove: 1, insert: [2, 3]),
         (index: 3, remove: 1, insert: []),
       ]);
-      expect(await applyEdits(edits).toList(), [
+      check(await applyEdits(edits).toList()).deepEquals([
         [1, 3, 4],
         [1, 2, 3, 4],
         [1, 2, 3],
       ]);
     },
   );
-  test('preview code must match the active request', () async {
-    final id = await beeperRequestCode(email: 'avery@example.org');
-    await expectLater(
-      beeperLogin(dataDir: 'preview', request: id, code: '999999'),
-      throwsFormatException,
-    );
+  test("preview code must match the active request", () async {
+    final id = await beeperRequestCode(email: "avery@example.org");
+    await check(
+      beeperLogin(dataDir: "preview", request: id, code: "999999"),
+    ).throws<FormatException>();
     final s = await beeperLogin(
-      dataDir: 'preview',
+      dataDir: "preview",
       request: id,
-      code: '123456',
+      code: "123456",
     );
-    expect(await restoreSession(dataDir: 'preview'), same(s));
-    await expectLater(
-      beeperLogin(dataDir: 'preview', request: id, code: '123456'),
-      throwsFormatException,
-    );
+    check(await restoreSession(dataDir: "preview")).identicalTo(s);
+    await check(
+      beeperLogin(dataDir: "preview", request: id, code: "123456"),
+    ).throws<FormatException>();
   });
+}
+
+void ageTests() {
+  final now = DateTime(2026, 12, 3, 9, 30);
+  test(
+    "relative labels pick the right text and shared tick at each boundary",
+    () {
+      (String, Tick?) at(Duration d) => ago(now.subtract(d), now, "en_US");
+      check(at(const Duration(seconds: 5))).equals(("5s", Tick.second));
+      check(at(const Duration(seconds: 29))).equals(("29s", Tick.second));
+      check(at(const Duration(seconds: 37))).equals(("35s", Tick.fiveSeconds));
+      check(at(const Duration(seconds: 60))).equals(("1m", Tick.minute));
+      check(at(const Duration(minutes: 59, seconds: 59)))
+          .equals(("59m", Tick.minute));
+      check(at(const Duration(hours: 2)).$2).equals(Tick.day);
+      // 00:10 yesterday is 33 h ago but still "Yesterday" by calendar day.
+      check(ago(DateTime(2026, 12, 2, 0, 10), now, "en_US"))
+          .equals(("Yesterday", Tick.day));
+      check(ago(DateTime(2026, 11, 27, 23, 59), now, "en_US"))
+          .equals(("Fri", Tick.day));
+      check(ago(DateTime(2026, 11, 26, 12), now, "en_US"))
+          .equals(("Nov 26", null));
+      check(ago(DateTime(2025, 12, 25), now, "en_US"))
+          .equals(("Dec 25, 2025", null));
+    },
+  );
 }

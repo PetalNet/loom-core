@@ -1,16 +1,21 @@
 // The generated FRB binding lives in the sibling spike; use it without copying it.
 // ignore_for_file: implementation_imports
-import 'package:loom_spike/src/rust/api/loom.dart' as rust;
-import 'package:loom_spike/src/rust/frb_generated.dart';
-import 'package:path_provider/path_provider.dart';
+import "package:flutter/foundation.dart";
+import "package:loom_spike/src/rust/api/loom.dart" as rust;
+import "package:loom_spike/src/rust/frb_generated.dart";
+import "package:path_provider/path_provider.dart";
 
-import 'loom.dart';
+import "loom.dart";
 
 class LiveSession implements LoomSession {
+  new(this.handle);
   final rust.LoomSession handle;
-  LiveSession(this.handle);
+
+  /// Native: the app-private support directory. Web: the prefix of the
+  /// localStorage session record and the IndexedDB store names.
   static Future<String> get _dir async =>
-      '${(await getApplicationSupportDirectory()).path}/loom';
+      kIsWeb ? "loom" : "${(await getApplicationSupportDirectory()).path}/loom";
+
   static Future<LiveSession?> restore() async {
     await RustLib.init();
     final session = await rust.restoreSession(dataDir: await _dir);
@@ -27,6 +32,23 @@ class LiveSession implements LoomSession {
           code: code,
         ),
       );
+
+  /// `m.login.password` on any homeserver; the user may be a localpart or a
+  /// full Matrix ID.
+  static Future<LiveSession> password({
+    required String homeserver,
+    required String user,
+    required String password,
+  }) async => LiveSession(
+    await rust.passwordLogin(
+      dataDir: await _dir,
+      homeserver: homeserver,
+      user: user,
+      password: password,
+      deviceName: kIsWeb ? "Loom (web)" : "Loom",
+    ),
+  );
+
   @override
   String userId() => handle.userId();
   @override
@@ -52,6 +74,19 @@ class LiveSession implements LoomSession {
       roomId: roomId,
       itemId: itemId,
       action: rust.TimelineAction.reaction(key: key),
+    );
+  }
+
+  @override
+  Future<void> edit({
+    required String roomId,
+    required String itemId,
+    required String body,
+  }) async {
+    await handle.timelineAction(
+      roomId: roomId,
+      itemId: itemId,
+      action: rust.TimelineAction.edit(body: body),
     );
   }
 

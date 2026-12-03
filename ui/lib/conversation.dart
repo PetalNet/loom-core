@@ -1,48 +1,65 @@
 // TextBubble, MessageHolder, TimestampSeparator, DeliveredIndicator, Reaction and
 // ConversationTextField adapted from OpenBubbles / BlueBubbles (Apache-2.0).
 // Loom supplies projected Matrix events and composer routes; see third_party/openbubbles/NOTICE.
-import 'package:flutter_svg/flutter_svg.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import "dart:async";
+import "dart:io";
+import "dart:math" as math;
 
-import 'dart:io';
+import "package:file_selector/file_selector.dart" show openFile;
+import "package:flutter/services.dart";
+import "package:flutter_hooks/flutter_hooks.dart";
+import "package:flutter_svg/flutter_svg.dart";
+import "package:hooks_riverpod/experimental/mutation.dart";
+import "package:hooks_riverpod/hooks_riverpod.dart";
+import "package:image_picker/image_picker.dart";
+import "package:path_provider/path_provider.dart";
+import "package:record/record.dart";
 
-import 'package:image_picker/image_picker.dart';
-import 'package:file_selector/file_selector.dart' show openFile;
-import 'package:record/record.dart';
-import 'package:path_provider/path_provider.dart';
+import "attachment_sheet.dart";
+import "openbubbles/reaction_clipper.dart";
+import "providers.dart";
+import "shared_media.dart";
+import "style.dart";
 
-import 'shared_media.dart';
-import 'attachment_sheet.dart';
-import 'openbubbles/reaction_clipper.dart';
-import 'style.dart';
-import 'providers.dart';
-
-const _sent = blue;
+const Color _sent = blue;
 Color _received(BuildContext c) =>
     dark(c) ? const Color(0xff323332) : const Color(0xffe9e9e8);
+
+/// Sheet result for the Edit action; never a reaction key.
+const _edit = "\u0000edit";
 const _reactions = {
-  'love': '❤️',
-  'like': '👍',
-  'dislike': '👎',
-  'laugh': '😂',
-  'emphasize': '‼️',
-  'question': '❓',
+  "love": "❤️",
+  "like": "👍",
+  "dislike": "👎",
+  "laugh": "😂",
+  "emphasize": "‼️",
+  "question": "❓",
 };
 
 class Conversation extends ConsumerStatefulWidget {
+  const new({
+    required this.session,
+    required this.person,
+    required this.tick,
+    super.key,
+    this.initialRoom,
+  });
   final LoomSession session;
   final Contact person;
   final String? initialRoom;
   final VoidCallback tick;
-  const Conversation({
-    super.key,
-    required this.session,
-    required this.person,
-    this.initialRoom,
-    required this.tick,
-  });
   @override
   ConsumerState<Conversation> createState() => _ConversationState();
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(DiagnosticsProperty<LoomSession>("session", session))
+      ..add(DiagnosticsProperty<Contact>("person", person))
+      ..add(StringProperty("initialRoom", initialRoom))
+      ..add(ObjectFlagProperty<VoidCallback>.has("tick", tick));
+  }
 }
 
 class _ConversationState extends ConsumerState<Conversation> {
@@ -53,11 +70,13 @@ class _ConversationState extends ConsumerState<Conversation> {
   EventAnnotations? get annotations => widget.session is EventAnnotations
       ? widget.session as EventAnnotations
       : null;
-  final draft = TextEditingController(), scroll = ScrollController();
+  final draft = TextEditingController();
+  final scroll = ScrollController();
   (String, String)? expanded;
   String? error;
   final recorder = AudioRecorder();
-  bool recording = false, capturing = false;
+  bool recording = false;
+  bool capturing = false;
   XFile? photo;
   XFile? document;
   File? voice;
@@ -84,24 +103,24 @@ class _ConversationState extends ConsumerState<Conversation> {
           crossAxisCount: 6,
           children: [
             for (final symbol in [
-              '🙂',
-              '❤️',
-              '👍',
-              '😂',
-              '✨',
-              '🎉',
-              '👀',
-              '🙌',
-              '💙',
-              '🔥',
-              '🎶',
-              '☕',
-              '👏',
-              '💯',
-              '🌱',
-              '📷',
-              '🥹',
-              '🤝',
+              "🙂",
+              "❤️",
+              "👍",
+              "😂",
+              "✨",
+              "🎉",
+              "👀",
+              "🙌",
+              "💙",
+              "🔥",
+              "🎶",
+              "☕",
+              "👏",
+              "💯",
+              "🌱",
+              "📷",
+              "🥹",
+              "🤝",
             ])
               InkWell(
                 onTap: () => Navigator.pop(c, symbol),
@@ -130,22 +149,22 @@ class _ConversationState extends ConsumerState<Conversation> {
     );
     if (!mounted || choice == null) return;
     switch (choice.action) {
-      case 'Photo':
+      case "Photo":
         setState(() => photo = XFile(choice.path!));
-      case 'Browse':
+      case "Browse":
         await media(ImageSource.gallery);
-      case 'Camera':
+      case "Camera":
         await media(ImageSource.camera);
-      case 'Voice':
+      case "Voice":
         await media(null);
-      case 'File':
+      case "File":
         try {
           final picked = await openFile();
           if (mounted && picked != null) setState(() => document = picked);
-        } catch (_) {
-          if (mounted) setState(() => error = 'Could not open this file.');
+        } on Object {
+          if (mounted) setState(() => error = "Could not open this file.");
         }
-      case 'Contact':
+      case "Contact":
         final people = ref
             .read(contactsProvider(widget.session))
             .where((p) => p.kind == Kind.chats);
@@ -155,14 +174,14 @@ class _ConversationState extends ConsumerState<Conversation> {
           builder: (c) => SafeArea(
             child: ListView(
               children: [
-                const Section('Share a contact'),
+                const Section("Share a contact"),
                 for (final p in people)
                   ListTile(
                     title: Text(p.name),
                     subtitle: Text(p.routes.first.handle),
                     leading: Avatar(p, size: 40),
                     onTap: () =>
-                        Navigator.pop(c, '${p.name}: ${p.routes.first.handle}'),
+                        Navigator.pop(c, "${p.name}: ${p.routes.first.handle}"),
                   ),
               ],
             ),
@@ -172,7 +191,7 @@ class _ConversationState extends ConsumerState<Conversation> {
       default:
         setState(
           () =>
-              error = '${choice.action} is not supported by this session yet.',
+              error = "${choice.action} is not supported by this session yet.",
         );
     }
   }
@@ -194,15 +213,15 @@ class _ConversationState extends ConsumerState<Conversation> {
         final dir = await getTemporaryDirectory();
         if (!mounted) return;
         voice = File(
-          '${dir.path}/loom-voice-${DateTime.now().microsecondsSinceEpoch}.m4a',
+          "${dir.path}/loom-voice-${DateTime.now().microsecondsSinceEpoch}.m4a",
         );
         await recorder.start(const RecordConfig(), path: voice!.path);
         if (mounted) setState(() => recording = true);
       } else if (mounted) {
-        setState(() => error = 'Microphone permission is needed to record.');
+        setState(() => error = "Microphone permission is needed to record.");
       }
-    } catch (_) {
-      if (mounted) setState(() => error = 'Could not capture this attachment.');
+    } on Object {
+      if (mounted) setState(() => error = "Could not capture this attachment.");
     } finally {
       if (mounted) setState(() => capturing = false);
     }
@@ -211,12 +230,12 @@ class _ConversationState extends ConsumerState<Conversation> {
   Future<void> clearVoice() async {
     final f = voice;
     voice = null;
-    if (f != null && await f.exists()) await f.delete();
+    if (f != null && f.existsSync()) await f.delete();
   }
 
   @override
   void dispose() {
-    recorder.dispose().whenComplete(clearVoice);
+    unawaited(recorder.dispose().whenComplete(clearVoice));
     draft.dispose();
     scroll.dispose();
     super.dispose();
@@ -228,9 +247,7 @@ class _ConversationState extends ConsumerState<Conversation> {
     widget.tick();
     setState(() => error = null);
     final target = route;
-    if (await ref
-        .read(sendProvider(widget.session, target.roomId).notifier)
-        .submit(text)) {
+    if (await submitText(ref, widget.session, target.roomId, text)) {
       if (!mounted || route != target || draft.text.trim() != text) return;
       draft.clear();
       if (scroll.hasClients) {
@@ -247,6 +264,28 @@ class _ConversationState extends ConsumerState<Conversation> {
     }
   }
 
+  Network networkOf(String roomId) => widget.person.routes
+      .firstWhere((r) => r.roomId == roomId, orElse: () => route)
+      .network;
+
+  /// D4 chip order: the network with the newest message first. Typing never
+  /// reorders; only a message does.
+  List<Endpoint> order(List<Event> events) {
+    final last = <String, DateTime>{
+      for (final e in events) e.roomId: e.time,
+    };
+    final epoch = DateTime.fromMillisecondsSinceEpoch(0);
+    return [...widget.person.routes]..sort(
+      (a, b) => (last[b.roomId] ?? epoch).compareTo(last[a.roomId] ?? epoch),
+    );
+  }
+
+  void pickRoute(Endpoint r) {
+    if (r == route) return;
+    widget.tick();
+    setState(() => route = r);
+  }
+
   Future<void> routes() async {
     widget.tick();
     final picked = await showModalBottomSheet<Endpoint>(
@@ -258,7 +297,7 @@ class _ConversationState extends ConsumerState<Conversation> {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-              child: Text('Send via', style: type(24, FontWeight.w500)),
+              child: Text("Send via", style: type(24, FontWeight.w500)),
             ),
             for (final r in widget.person.routes)
               ListTile(
@@ -286,12 +325,18 @@ class _ConversationState extends ConsumerState<Conversation> {
           child: Wrap(
             alignment: WrapAlignment.center,
             children: [
+              if (e.delivery != Delivery.received)
+                ListTile(
+                  leading: const Icon(Symbols.edit_rounded),
+                  title: const Text("Edit"),
+                  onTap: () => Navigator.pop(c, _edit),
+                ),
               for (final key in _reactions.keys)
                 IconButton(
                   tooltip: key,
                   onPressed: () => Navigator.pop(c, key),
                   icon: SvgPicture.asset(
-                    'third_party/openbubbles/assets/$key-white.svg',
+                    "third_party/openbubbles/assets/$key-white.svg",
                     width: 24,
                     height: 24,
                     colorFilter: ColorFilter.mode(
@@ -305,6 +350,7 @@ class _ConversationState extends ConsumerState<Conversation> {
         ),
       ),
     );
+    if (mounted && picked == _edit) return await edit(e);
     if (mounted && picked != null) {
       try {
         await widget.session.react(
@@ -312,9 +358,40 @@ class _ConversationState extends ConsumerState<Conversation> {
           itemId: e.id,
           key: _reactions[picked]!,
         );
-      } catch (_) {
-        if (mounted) setState(() => error = 'Reaction not confirmed.');
+      } on Object {
+        if (mounted) setState(() => error = "Reaction not confirmed.");
       }
+    }
+  }
+
+  Future<void> edit(Event e) async {
+    final field = TextEditingController(text: e.body);
+    final body = await showDialog<String>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text("Edit message"),
+        content: TextField(
+          controller: field,
+          autofocus: true,
+          minLines: 1,
+          maxLines: 6,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c),
+            child: const Text("Cancel"),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, field.text.trim()),
+            child: const Text("Save"),
+          ),
+        ],
+      ),
+    );
+    field.dispose();
+    if (!mounted || body == null || body.isEmpty || body == e.body) return;
+    if (!await submitEdit(ref, widget.session, e, body) && mounted) {
+      setState(() => error = "Edit not confirmed.");
     }
   }
 
@@ -322,16 +399,17 @@ class _ConversationState extends ConsumerState<Conversation> {
   Widget build(BuildContext c) {
     final p = widget.person;
     final s = ref.watch(mergedConversationProvider(widget.session, p.id));
-    final command = ref.watch(sendProvider(widget.session, route.roomId));
-    final sending = command.isLoading;
+    final list = s.value?.unlock ?? const <Event>[];
+    final command = ref.watch(sendMessage((widget.session, route.roomId)));
+    final sending = command is MutationPending;
     return Scaffold(
       backgroundColor: dark(c) ? null : Colors.white,
       appBar: AppBar(
         actions: [
           IconButton(
-            tooltip: 'Shared media',
+            tooltip: "Shared media",
             icon: const Icon(Symbols.photo_library_rounded),
-            onPressed: () => go(c, SharedMediaPage(p, widget.session)),
+            onPressed: () => go<void>(c, SharedMediaPage(p, widget.session)),
           ),
         ],
         titleSpacing: 0,
@@ -345,7 +423,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                 children: [
                   Text(p.name, style: type(18, FontWeight.w600)),
                   Text(
-                    p.routes.map((r) => r.network.label).join(' · '),
+                    p.routes.map((r) => r.network.label).join(" · "),
                     style: type(12, FontWeight.w400, muted(c)),
                   ),
                 ],
@@ -358,7 +436,14 @@ class _ConversationState extends ConsumerState<Conversation> {
         top: false,
         child: Column(
           children: [
-            const SizedBox(height: 4),
+            if (p.routes.length > 1)
+              _NetworkChips(
+                routes: order(list),
+                current: route,
+                onPick: pickRoute,
+              )
+            else
+              const SizedBox(height: 4),
             Expanded(
               child: Builder(
                 builder: (c) {
@@ -366,12 +451,11 @@ class _ConversationState extends ConsumerState<Conversation> {
                     return Center(
                       child: Text(
                         s.hasError
-                            ? 'Timeline unavailable.'
-                            : 'Loading messages…',
+                            ? "Timeline unavailable."
+                            : "Loading messages…",
                       ),
                     );
                   }
-                  final list = s.requireValue;
                   final lastOwn = list
                       .where(
                         (e) =>
@@ -386,10 +470,10 @@ class _ConversationState extends ConsumerState<Conversation> {
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                     itemCount: list.length,
                     itemBuilder: (c, j) {
-                      final i = list.length - j - 1,
-                          e = list[i],
-                          prev = i > 0 ? list[i - 1] : null,
-                          next = j > 0 ? list[i + 1] : null;
+                      final i = list.length - j - 1;
+                      final e = list[i];
+                      final prev = i > 0 ? list[i - 1] : null;
+                      final next = j > 0 ? list[i + 1] : null;
                       if (e.delivery == Delivery.system) {
                         return Center(
                           child: Padding(
@@ -410,20 +494,20 @@ class _ConversationState extends ConsumerState<Conversation> {
                       final tail =
                           !same(next) ||
                           next!.time.difference(e.time).inMinutes.abs() > 1;
-                      final key = (e.roomId, e.id),
-                          reaction = e.reactions.keys.firstOrNull,
-                          read =
-                              annotations?.readTime(e.roomId, e.id) ?? e.readAt;
+                      final key = (e.roomId, e.id);
+                      final reaction = e.reactions.keys.firstOrNull;
+                      final read =
+                          annotations?.readTime(e.roomId, e.id) ?? e.readAt;
                       final tapped = expanded == key;
                       final status = read != null
-                          ? 'Read'
+                          ? "Read"
                           : switch (e.delivery) {
-                              Delivery.received => 'Received',
-                              Delivery.queued => 'Sending…',
-                              Delivery.failed => 'Not sent',
-                              Delivery.delivered => 'Delivered',
-                              Delivery.read => 'Read',
-                              _ => 'Sent',
+                              Delivery.received => "Received",
+                              Delivery.queued => "Sending…",
+                              Delivery.failed => "Not sent",
+                              Delivery.delivered => "Delivered",
+                              Delivery.read => "Read",
+                              _ => "Sent",
                             };
                       return Padding(
                         key: ValueKey(key),
@@ -444,6 +528,9 @@ class _ConversationState extends ConsumerState<Conversation> {
                               ? CrossAxisAlignment.end
                               : CrossAxisAlignment.start,
                           children: [
+                            if (p.routes.length > 1 &&
+                                (prev == null || prev.roomId != e.roomId))
+                              _Bookend(network: networkOf(e.roomId)),
                             if (prev == null ||
                                 e.time.difference(prev.time).inMinutes.abs() >
                                     30)
@@ -452,7 +539,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                                   padding: const EdgeInsets.all(14),
                                   child: _stamp(
                                     DateUtils.isSameDay(e.time, DateTime.now())
-                                        ? 'Today'
+                                        ? "Today"
                                         : MaterialLocalizations.of(c)
                                               .formatShortDate(e.time),
                                     clock(e.time),
@@ -484,8 +571,10 @@ class _ConversationState extends ConsumerState<Conversation> {
                                       ),
                                       child: Container(
                                         constraints: BoxConstraints(
-                                          maxWidth:
-                                              MediaQuery.sizeOf(c).width * .78,
+                                          maxWidth: math.min(
+                                            480,
+                                            MediaQuery.sizeOf(c).width * .78,
+                                          ),
                                           minHeight: 40,
                                         ),
                                         padding: const EdgeInsets.symmetric(
@@ -586,7 +675,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                                 child: _stamp(
                                   status,
                                   e.delivery == Delivery.read && read == null
-                                      ? ''
+                                      ? ""
                                       : clock(read ?? e.time),
                                   tapped
                                       ? p.routes
@@ -606,9 +695,9 @@ class _ConversationState extends ConsumerState<Conversation> {
                 },
               ),
             ),
-            if (error != null || command.hasError)
+            if (error != null || command is MutationError)
               Text(
-                error ?? 'Send not confirmed. Check the conversation before trying again.',
+                error ?? "Send not confirmed. Check the conversation before trying again.",
               ),
             if (photo != null || voice != null || document != null)
               ListTile(
@@ -626,18 +715,18 @@ class _ConversationState extends ConsumerState<Conversation> {
                       ),
                 title: Text(
                   recording
-                      ? 'Recording…'
+                      ? "Recording…"
                       : photo != null
-                      ? 'Photo draft'
-                      : document?.name ?? 'Voice draft',
+                      ? "Photo draft"
+                      : document?.name ?? "Voice draft",
                 ),
                 subtitle: const Text(
-                  'Local only. Media sending is not available.',
+                  "Local only. Media sending is not available.",
                 ),
                 trailing: recording
                     ? null
                     : IconButton(
-                        tooltip: 'Discard draft',
+                        tooltip: "Discard draft",
                         onPressed: () async {
                           await clearVoice();
                           if (mounted) {
@@ -650,25 +739,19 @@ class _ConversationState extends ConsumerState<Conversation> {
                         icon: const Icon(Symbols.close_rounded),
                       ),
               ),
+            _SendLabel(
+              routes: order(list),
+              current: route,
+              onTap: routes,
+              onPick: pickRoute,
+            ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   IconButton(
-                    tooltip: 'Send via ${route.network.label}',
-                    constraints: const BoxConstraints.tightFor(
-                      width: 48,
-                      height: 48,
-                    ),
-                    onPressed: routes,
-                    icon: ExcludeSemantics(
-                      child: Mark(route.network, size: 24),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  IconButton(
-                    tooltip: 'Attachments',
+                    tooltip: "Attachments",
                     onPressed:
                         sending ||
                             capturing ||
@@ -686,69 +769,83 @@ class _ConversationState extends ConsumerState<Conversation> {
                         borderRadius: BorderRadius.circular(26),
                       ),
                       clipBehavior: Clip.antiAlias,
-                      child: TextField(
-                        controller: draft,
-                        readOnly: sending,
-                        maxLines: 14,
-                        minLines: 1,
-                        keyboardType: TextInputType.multiline,
-                        textCapitalization: TextCapitalization.sentences,
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontFamily: textFamily,
-                        ),
-                        decoration: InputDecoration(
-                          hintText: 'Message',
-                          filled: false,
-                          isDense: true,
-                          contentPadding: const EdgeInsets.fromLTRB(
-                            16,
-                            14,
-                            4,
-                            14,
+                      // With a hardware keyboard, Enter sends and Shift+Enter
+                      // adds a line.
+                      child: CallbackShortcuts(
+                        bindings: {
+                          if (kIsWeb ||
+                              defaultTargetPlatform == TargetPlatform.linux ||
+                              defaultTargetPlatform == TargetPlatform.macOS ||
+                              defaultTargetPlatform == TargetPlatform.windows)
+                            const SingleActivator(
+                              LogicalKeyboardKey.enter,
+                            ): () =>
+                                unawaited(send()),
+                        },
+                        child: TextField(
+                          controller: draft,
+                          readOnly: sending,
+                          maxLines: 14,
+                          minLines: 1,
+                          keyboardType: TextInputType.multiline,
+                          textCapitalization: TextCapitalization.sentences,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontFamily: textFamily,
                           ),
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          border: InputBorder.none,
-                          suffixIcon: ValueListenableBuilder(
-                            valueListenable: draft,
-                            builder: (c, v, _) => Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                IconButton(
-                                  tooltip: 'Emoji',
-                                  onPressed: sending ? null : emoji,
-                                  icon: const Icon(
-                                    Symbols.sentiment_satisfied_rounded,
-                                  ),
-                                ),
-                                if (recording)
+                          decoration: InputDecoration(
+                            hintText: "Message",
+                            filled: false,
+                            isDense: true,
+                            contentPadding: const EdgeInsets.fromLTRB(
+                              16,
+                              14,
+                              4,
+                              14,
+                            ),
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            border: InputBorder.none,
+                            suffixIcon: ValueListenableBuilder(
+                              valueListenable: draft,
+                              builder: (c, v, _) => Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
                                   IconButton(
-                                    tooltip: 'Stop recording',
-                                    onPressed: capturing
-                                        ? null
-                                        : () => media(null),
-                                    icon: const Icon(Symbols.stop_rounded),
-                                  )
-                                else if (v.text.trim().isNotEmpty)
-                                  IconButton(
-                                    tooltip: 'Send message',
-                                    onPressed:
-                                        sending ||
-                                            voice != null ||
-                                            photo != null ||
-                                            document != null
-                                        ? null
-                                        : send,
-                                    icon: Icon(
-                                      Symbols.arrow_circle_up_rounded,
-                                      color: v.text.trim().isEmpty
-                                          ? muted(c)
-                                          : _sent,
-                                      size: 28,
+                                    tooltip: "Emoji",
+                                    onPressed: sending ? null : emoji,
+                                    icon: const Icon(
+                                      Symbols.sentiment_satisfied_rounded,
                                     ),
                                   ),
-                              ],
+                                  if (recording)
+                                    IconButton(
+                                      tooltip: "Stop recording",
+                                      onPressed: capturing
+                                          ? null
+                                          : () => media(null),
+                                      icon: const Icon(Symbols.stop_rounded),
+                                    )
+                                  else if (v.text.trim().isNotEmpty)
+                                    IconButton(
+                                      tooltip: "Send message",
+                                      onPressed:
+                                          sending ||
+                                              voice != null ||
+                                              photo != null ||
+                                              document != null
+                                          ? null
+                                          : send,
+                                      icon: Icon(
+                                        Symbols.arrow_circle_up_rounded,
+                                        color: v.text.trim().isEmpty
+                                            ? muted(c)
+                                            : _sent,
+                                        size: 28,
+                                      ),
+                                    ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
@@ -769,12 +866,295 @@ class _ConversationState extends ConsumerState<Conversation> {
       style: type(12, FontWeight.w400, muted(context)).merge(figures),
       children: [
         TextSpan(
-          text: '$label ',
+          text: "$label ",
           style: const TextStyle(fontWeight: FontWeight.w600),
         ),
         TextSpan(text: time),
-        if (network != null) TextSpan(text: ' · $network'),
+        if (network != null) TextSpan(text: " · $network"),
       ],
     ),
   );
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(DiagnosticsProperty<Endpoint>("route", route))
+      ..add(
+        DiagnosticsProperty<EventAnnotations?>("annotations", annotations),
+      )
+      ..add(DiagnosticsProperty<TextEditingController>("draft", draft))
+      ..add(DiagnosticsProperty<ScrollController>("scroll", scroll))
+      ..add(
+        DiagnosticsProperty<(String, String)?>("expanded", expanded),
+      )
+      ..add(StringProperty("error", error))
+      ..add(DiagnosticsProperty<AudioRecorder>("recorder", recorder))
+      ..add(DiagnosticsProperty<bool>("recording", recording))
+      ..add(DiagnosticsProperty<bool>("capturing", capturing))
+      ..add(DiagnosticsProperty<XFile?>("photo", photo))
+      ..add(DiagnosticsProperty<XFile?>("document", document))
+      ..add(DiagnosticsProperty<File?>("voice", voice));
+  }
+}
+
+/// Combined timeline: where one network's stretch starts, its logo, name and
+/// a hairline (Parker 23:58, bookend A).
+class _Bookend extends StatelessWidget {
+  const new({required this.network});
+  final Network network;
+  @override
+  Widget build(BuildContext c) => Padding(
+    padding: const EdgeInsets.fromLTRB(0, 14, 0, 6),
+    child: Row(
+      children: [
+        Mark(network, size: 16),
+        const SizedBox(width: 6),
+        Text(network.label, style: type(12, FontWeight.w600, muted(c))),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Divider(
+            height: 1,
+            thickness: .5,
+            color: muted(c).withValues(alpha: .4),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties.add(EnumProperty<Network>("network", network));
+  }
+}
+
+/// D4 network chip row: shown only with more than one network, in the bottom
+/// bar's pill style; the selected chip is where sends go. No "All".
+class _NetworkChips extends StatelessWidget {
+  const new({
+    required this.routes,
+    required this.current,
+    required this.onPick,
+  });
+  final List<Endpoint> routes;
+  final Endpoint current;
+  final ValueChanged<Endpoint> onPick;
+
+  @override
+  Widget build(BuildContext c) => SizedBox(
+    height: 52,
+    child: ListView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      children: [
+        for (final r in routes)
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Semantics(
+              button: true,
+              selected: r == current,
+              label: r.network.label,
+              child: Material(
+                color: r == current
+                    ? Theme.of(c).colorScheme.secondaryContainer
+                    : plate(c),
+                shape: const StadiumBorder(),
+                child: InkWell(
+                  customBorder: const StadiumBorder(),
+                  onTap: () => onPick(r),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Row(
+                      children: [
+                        Mark(r.network, size: 18),
+                        if (r == current) ...[
+                          const SizedBox(width: 6),
+                          Text(
+                            r.network.label,
+                            style: type(13, FontWeight.w600),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(IterableProperty<Endpoint>("routes", routes))
+      ..add(DiagnosticsProperty<Endpoint>("current", current))
+      ..add(ObjectFlagProperty<ValueChanged<Endpoint>>.has("onPick", onPick));
+  }
+}
+
+/// D4 label above the composer: the logo and the network name in its brand
+/// colour. Tap opens the Send via sheet; a horizontal swipe steps through the
+/// chips; press, hold and slide up picks from a list that grows out of the
+/// label (locked 22:14, "YES THAT"), with the current network under the
+/// thumb. Releasing off the list cancels.
+class _SendLabel extends HookWidget {
+  const new({
+    required this.routes,
+    required this.current,
+    required this.onTap,
+    required this.onPick,
+  });
+  final List<Endpoint> routes;
+  final Endpoint current;
+  final VoidCallback onTap;
+  final ValueChanged<Endpoint> onPick;
+
+  static const _row = 44.0;
+
+  @override
+  Widget build(BuildContext c) {
+    final portal = useMemoized(OverlayPortalController.new);
+    final link = useMemoized(LayerLink.new);
+    final hover = useState<int?>(null);
+    final drag = useState<double>(0);
+    // Most recent nearest the thumb: the list reads upward from the label.
+    final stack = [current, ...routes.where((r) => r != current)];
+    void step(int by) {
+      final i = routes.indexOf(current);
+      final next = routes[(i + by).clamp(0, routes.length - 1)];
+      if (next != current) onPick(next);
+    }
+
+    final label = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Mark(current.network, size: 16),
+        const SizedBox(width: 6),
+        Text(
+          current.network.label,
+          style: type(13, FontWeight.w600, ink(current.network)),
+        ),
+        if (routes.length > 1)
+          Icon(Symbols.unfold_more_rounded, size: 16, color: muted(c)),
+      ],
+    );
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 2, 20, 0),
+        child: CompositedTransformTarget(
+          link: link,
+          child: OverlayPortal(
+            controller: portal,
+            overlayChildBuilder: (_) => CompositedTransformFollower(
+              link: link,
+              targetAnchor: Alignment.bottomLeft,
+              followerAnchor: Alignment.bottomLeft,
+              offset: const Offset(-12, 6),
+              child: Align(
+                alignment: Alignment.bottomLeft,
+                child: Material(
+                  color: Theme.of(c).colorScheme.surfaceContainerHigh,
+                  borderRadius: BorderRadius.circular(18),
+                  elevation: 0,
+                  child: SizedBox(
+                    width: 220,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final (i, r) in stack.indexed.toList().reversed)
+                          Container(
+                            height: _row,
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            decoration: BoxDecoration(
+                              color: hover.value == i
+                                  ? Theme.of(c).colorScheme.secondaryContainer
+                                  : null,
+                              borderRadius: BorderRadius.circular(18),
+                            ),
+                            child: Row(
+                              children: [
+                                Mark(r.network, size: 20),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    r.network.label,
+                                    style: type(
+                                      14,
+                                      FontWeight.w600,
+                                      ink(r.network),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            child: Tooltip(
+              message: "Send via ${current.network.label}",
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onTap,
+                onHorizontalDragStart: (_) => drag.value = 0,
+                onHorizontalDragUpdate: (d) => drag.value += d.delta.dx,
+                onHorizontalDragEnd: (_) {
+                  if (drag.value.abs() > 24) step(drag.value < 0 ? 1 : -1);
+                },
+                onLongPressStart: (_) {
+                  if (routes.length < 2) return;
+                  hover.value = 0;
+                  portal.show();
+                  unawaited(HapticFeedback.selectionClick());
+                },
+                onLongPressMoveUpdate: (d) {
+                  if (!portal.isShowing) return;
+                  final up = -d.localOffsetFromOrigin.dy;
+                  final i = (up / _row).floor();
+                  final next =
+                      d.localOffsetFromOrigin.dx.abs() > 220 ||
+                          i < 0 ||
+                          i >= stack.length
+                      ? null
+                      : i;
+                  if (next != hover.value) {
+                    hover.value = next;
+                    if (next != null) {
+                      unawaited(HapticFeedback.selectionClick());
+                    }
+                  }
+                },
+                onLongPressEnd: (_) {
+                  if (!portal.isShowing) return;
+                  portal.hide();
+                  if (hover.value case final i?) onPick(stack[i]);
+                  hover.value = null;
+                },
+                child: SizedBox(height: 28, child: label),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(IterableProperty<Endpoint>("routes", routes))
+      ..add(DiagnosticsProperty<Endpoint>("current", current))
+      ..add(ObjectFlagProperty<VoidCallback>.has("onTap", onTap))
+      ..add(ObjectFlagProperty<ValueChanged<Endpoint>>.has("onPick", onPick));
+  }
 }

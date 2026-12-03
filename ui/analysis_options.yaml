@@ -1,6 +1,67 @@
-include: package:flutter_lints/flutter.yaml
+# Based on Eli's PSDTools/app config (8f6f157, analysis_options.yaml), updated
+# for Dart 3.14 and Riverpod 3. See ui/README.md "Lints" for what changed.
+include: package:very_good_analysis/analysis_options.yaml
 
 analyzer:
+  errors:
+    invalid_annotation_target: ignore
+    unused_element_parameter: ignore
+
   exclude:
     - build/**
     - android/**
+    - web/**
+    - "**/*.g.dart"
+    - "**/*.freezed.dart"
+
+  language:
+    strict-casts: true
+    strict-inference: true
+    strict-raw-types: true
+
+# riverpod_lint 3 is an analysis_server_plugin: it runs inside `dart analyze`
+# and `flutter analyze`, no custom_lint process.
+plugins:
+  riverpod_lint: ^3.2.0
+
+linter:
+  rules:
+    # Differences from VGA
+    prefer_double_quotes: true
+    prefer_single_quotes: false
+    prefer_relative_imports: true
+    always_use_package_imports: false
+    lines_longer_than_80_chars: false
+    public_member_api_docs: false
+    omit_local_variable_types: false
+
+    # Extra rules, not in VGA
+    avoid_classes_with_only_static_members: true
+    avoid_implementing_value_types: true
+    avoid_types_on_closure_parameters: true
+    deprecated_member_use_from_same_package: true
+    diagnostic_describe_all_properties: true
+    no_literal_bool_comparisons: true
+    prefer_foreach: true
+    prefer_mixin: true
+    unnecessary_null_aware_operator_on_extension_on_nullable: true
+    unreachable_from_main: true
+    require_trailing_commas: true
+
+    # Rules with false-positives, not in VGA
+    discarded_futures: true
+    close_sinks: true
+
+    # Experimental rules, not yet in VGA
+    annotate_redeclares: true
+    unsafe_variance: true
+
+    # New/updated rules, not yet in VGA
+    avoid_futureor_void: true
+    use_null_aware_elements: true
+    unnecessary_ignore: true
+    use_truncating_division: true
+
+
+formatter:
+  trailing_commas: preserve

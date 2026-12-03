@@ -1,17 +1,29 @@
-import 'package:flutter_svg/flutter_svg.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import "package:flutter/foundation.dart";
+import "package:flutter_svg/flutter_svg.dart";
+import "package:hooks_riverpod/hooks_riverpod.dart";
+import "package:material_symbols_icons/symbols.dart";
+import "package:material_ui/material_ui.dart";
 
-import 'providers.dart';
+import "loom.dart";
+import "providers.dart";
 
-import 'package:material_ui/material_ui.dart';
-import 'package:material_symbols_icons/symbols.dart';
+export "package:flutter/foundation.dart"
+    show
+        DiagnosticPropertiesBuilder,
+        DiagnosticsProperty,
+        DoubleProperty,
+        EnumProperty,
+        FlagProperty,
+        IntProperty,
+        IterableProperty,
+        ObjectFlagProperty,
+        StringProperty,
+        defaultTargetPlatform,
+        kIsWeb;
+export "package:material_symbols_icons/symbols.dart";
+export "package:material_ui/material_ui.dart";
 
-import 'loom.dart';
-
-export 'package:material_symbols_icons/symbols.dart';
-export 'package:material_ui/material_ui.dart';
-
-export 'loom.dart';
+export "loom.dart";
 
 const blue = Color(0xff2d6cf6);
 const _sheet = Color(0xff18181a);
@@ -19,7 +31,7 @@ const _tile = Color(0xff26262a);
 const chipIdle = Color(0xff1d1d1f);
 const chipPaper = Color(0xfff2f2f2);
 const chipInk = Color(0xff111111);
-const textFamily = 'Schibsted Grotesk';
+const textFamily = "Schibsted Grotesk";
 const figures = TextStyle(
   fontFamily: textFamily,
   fontFeatures: [FontFeature.tabularFigures()],
@@ -28,7 +40,7 @@ bool dark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
 Color muted(BuildContext c) =>
     dark(c) ? const Color(0xffa8a8a8) : const Color(0xff545c63);
 Color plate(BuildContext c) => dark(c) ? _tile : const Color(0xffe9ecee);
-ThemeData theme(bool night) {
+ThemeData theme({required bool night}) {
   final bg = night ? const Color(0xff0a0a0a) : const Color(0xfffafaf8);
   final scheme = night
       ? ColorScheme.dark(
@@ -117,9 +129,9 @@ Future<T?> go<T>(BuildContext c, Widget page) => Navigator.of(c).push<T>(
     transitionsBuilder: (_, a, _, child) => FadeTransition(
       opacity: CurvedAnimation(parent: a, curve: Curves.fastOutSlowIn),
       child: ScaleTransition(
-        scale: Tween(
+        scale: Tween<double>(
           begin: .97,
-          end: 1.0,
+          end: 1,
         ).animate(CurvedAnimation(parent: a, curve: Curves.easeOutBack)),
         child: child,
       ),
@@ -128,9 +140,9 @@ Future<T?> go<T>(BuildContext c, Widget page) => Navigator.of(c).push<T>(
 );
 
 class Section extends StatelessWidget {
+  const new(this.label, {this.detail, super.key});
   final String label;
   final String? detail;
-  const Section(this.label, {this.detail, super.key});
   @override
   Widget build(BuildContext c) => Padding(
     padding: const EdgeInsets.fromLTRB(20, 20, 20, 10),
@@ -149,6 +161,14 @@ class Section extends StatelessWidget {
       ],
     ),
   );
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(StringProperty("label", label))
+      ..add(StringProperty("detail", detail));
+  }
 }
 
 Color ink(Network n) => switch (n) {
@@ -163,23 +183,24 @@ Color dye(Network n) => switch (n) {
 };
 
 class Mark extends ConsumerWidget {
-  final Network net;
-  final double size;
-  final bool active, element;
-  const Mark(
+  const new(
     this.net, {
     this.size = 20,
     this.active = true,
     this.element = false,
     super.key,
   });
+  final Network net;
+  final double size;
+  final bool active;
+  final bool element;
   @override
   Widget build(BuildContext c, WidgetRef ref) {
     final coloured =
         active &&
         ref.watch(networkOptionsProvider(net)).contains(NetworkOption.colour);
     return Semantics(
-      label: element ? 'Element' : net.label,
+      label: element ? "Element" : net.label,
       image: true,
       child: Container(
         width: size,
@@ -205,35 +226,45 @@ class Mark extends ConsumerWidget {
       ),
     );
   }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(EnumProperty<Network>("net", net))
+      ..add(DoubleProperty("size", size))
+      ..add(DiagnosticsProperty<bool>("active", active))
+      ..add(DiagnosticsProperty<bool>("element", element));
+  }
 }
 
 class Avatar extends ConsumerWidget {
-  final Contact p;
-  final double size;
-  final bool badges;
-  final String? active;
-  const Avatar(
+  const new(
     this.p, {
     this.size = 48,
     this.badges = true,
     this.active,
     super.key,
   });
+  final Contact p;
+  final double size;
+  final bool badges;
+  final String? active;
   @override
   Widget build(BuildContext c, WidgetRef ref) {
     final photo = const {
-      'ines': 'chelsea',
-      'milo': 'deep-field',
-      'theo': 'meadow',
-      'june': 'camera',
-      'studio': 'rocket',
-      'sage': 'coffee',
-      'iris': 'rocket',
-      'darkroom': 'camera',
-      'weekenders': 'meadow',
-      'printroom': 'coffee',
-      'gear': 'chelsea',
-      'screenings': 'deep-field',
+      "ines": "chelsea",
+      "milo": "deep-field",
+      "theo": "meadow",
+      "june": "camera",
+      "studio": "rocket",
+      "sage": "coffee",
+      "iris": "rocket",
+      "darkroom": "camera",
+      "weekenders": "meadow",
+      "printroom": "coffee",
+      "gear": "chelsea",
+      "screenings": "deep-field",
     }[p.id];
     final routes =
         [
@@ -261,7 +292,7 @@ class Avatar extends ConsumerWidget {
               alignment: Alignment.center,
               child: photo != null
                   ? Image.asset(
-                      'assets/avatars/$photo.jpg',
+                      "assets/avatars/$photo.jpg",
                       width: size,
                       height: size,
                       fit: BoxFit.cover,
@@ -270,7 +301,7 @@ class Avatar extends ConsumerWidget {
                   ? Text(
                       p.name
                           .trim()
-                          .split(RegExp(r'\s+'))
+                          .split(RegExp(r"\s+"))
                           .where((s) => s.isNotEmpty)
                           .take(2)
                           .map((s) => s.characters.first)
@@ -281,12 +312,12 @@ class Avatar extends ConsumerWidget {
                       p.kind == Kind.channels
                           ? Symbols.radio_rounded
                           : switch (p.id) {
-                              'weather' => Symbols.wb_sunny_rounded,
-                              'calendar' => Symbols.calendar_month_rounded,
-                              'relay' => Symbols.hub_rounded,
-                              'marquee' => Symbols.movie_rounded,
-                              'courier' => Symbols.local_shipping_rounded,
-                              'dispatch' => Symbols.newspaper_rounded,
+                              "weather" => Symbols.wb_sunny_rounded,
+                              "calendar" => Symbols.calendar_month_rounded,
+                              "relay" => Symbols.hub_rounded,
+                              "marquee" => Symbols.movie_rounded,
+                              "courier" => Symbols.local_shipping_rounded,
+                              "dispatch" => Symbols.newspaper_rounded,
                               _ => Symbols.smart_toy_rounded,
                             },
                       size: size * .48,
@@ -316,7 +347,7 @@ class Avatar extends ConsumerWidget {
                             r.network,
                             size: 17,
                             active: r.roomId == active,
-                            element: p.id == 'theo',
+                            element: p.id == "theo",
                           ),
                         ),
                       ),
@@ -328,10 +359,20 @@ class Avatar extends ConsumerWidget {
       ),
     );
   }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(DiagnosticsProperty<Contact>("p", p))
+      ..add(DoubleProperty("size", size))
+      ..add(DiagnosticsProperty<bool>("badges", badges))
+      ..add(StringProperty("active", active));
+  }
 }
 
 class Brand extends StatelessWidget {
-  const Brand({super.key});
+  const new({super.key});
   @override
   Widget build(BuildContext c) => Row(
     mainAxisSize: MainAxisSize.min,
@@ -342,7 +383,7 @@ class Brand extends StatelessWidget {
         color: Theme.of(c).colorScheme.primary,
       ),
       const SizedBox(width: 8),
-      Text('Loom', style: type(22, FontWeight.w600)),
+      Text("Loom", style: type(22, FontWeight.w600)),
     ],
   );
 }

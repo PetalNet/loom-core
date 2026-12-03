@@ -1,10 +1,10 @@
-import 'mock.dart';
-import 'style.dart';
+import "mock.dart";
+import "style.dart";
 
 class SharedMediaPage extends StatelessWidget {
+  const new(this.person, this.session, {super.key});
   final Contact person;
   final LoomSession session;
-  const SharedMediaPage(this.person, this.session, {super.key});
 
   @override
   Widget build(BuildContext c) {
@@ -12,7 +12,7 @@ class SharedMediaPage extends StatelessWidget {
         ? (session as MockLoom).sharedPhotos(person.id)
         : null;
     return Scaffold(
-      appBar: AppBar(title: const Text('Shared media')),
+      appBar: AppBar(title: const Text("Shared media")),
       body: SafeArea(
         top: false,
         child: CustomScrollView(
@@ -20,7 +20,7 @@ class SharedMediaPage extends StatelessWidget {
             SliverToBoxAdapter(
               child: Section(
                 person.name,
-                detail: photos == null ? null : '${photos.length} photos',
+                detail: photos == null ? null : "${photos.length} photos",
               ),
             ),
             if (photos == null || photos.isEmpty)
@@ -29,8 +29,8 @@ class SharedMediaPage extends StatelessWidget {
                 child: Center(
                   child: Text(
                     photos == null
-                        ? 'Live media history is not available yet.'
-                        : 'No shared photos.',
+                        ? "Live media history is not available yet."
+                        : "No shared photos.",
                   ),
                 ),
               )
@@ -43,14 +43,14 @@ class SharedMediaPage extends StatelessWidget {
                 ),
                 itemCount: photos.length,
                 itemBuilder: (c, i) {
-                  final id = photos[i],
-                      label = MockLoom.photos[id]!,
-                      path = 'assets/media/$id.jpg';
+                  final id = photos[i];
+                  final label = MockLoom.photos[id]!;
+                  final path = "assets/media/$id.jpg";
                   return Semantics(
                     button: true,
                     label: label,
                     child: InkWell(
-                      onTap: () => go(
+                      onTap: () => go<void>(
                         c,
                         Scaffold(
                           appBar: AppBar(title: Text(label)),
@@ -74,5 +74,13 @@ class SharedMediaPage extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(DiagnosticsProperty<Contact>("person", person))
+      ..add(DiagnosticsProperty<LoomSession>("session", session));
   }
 }

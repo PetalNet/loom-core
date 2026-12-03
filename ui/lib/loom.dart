@@ -1,7 +1,7 @@
-import 'dart:async';
+import "dart:async";
 
-import 'dto.dart';
-export 'dto.dart';
+import "dto.dart";
+export "dto.dart";
 
 abstract interface class LoomSession {
   String userId();
@@ -14,6 +14,11 @@ abstract interface class LoomSession {
     required String roomId,
     required String itemId,
     required String key,
+  });
+  Future<void> edit({
+    required String roomId,
+    required String itemId,
+    required String body,
   });
   Future<void> recover({required String recoveryKey});
   Future<E2eeStatus> e2EeStatus();
@@ -51,12 +56,13 @@ Stream<List<T>> applyEdits<T>(Stream<ListEdit<T>> edits) =>
     });
 
 enum Network {
-  matrix('Matrix'),
-  chat('Google Chat'),
-  discord('Discord');
+  matrix("Matrix"),
+  chat("Google Chat"),
+  discord("Discord");
+
+  new(this.label);
 
   final String label;
-  const Network(this.label);
 }
 
 enum Kind { chats, channels, agents }
@@ -85,11 +91,11 @@ typedef ThreadRow = ({
 });
 
 class PeopleBook {
+  new(this.contacts, this.pins, this.folders, {this.fromRooms = false});
   final List<Contact> contacts;
   final Set<String> pins;
   final Map<String, Folder> folders;
   final bool fromRooms;
-  PeopleBook(this.contacts, this.pins, this.folders, {this.fromRooms = false});
   List<Contact> directory(List<RoomSummary> rooms) {
     if (!fromRooms) return contacts;
     // No bridge or stable person IDs in RoomSummary yet. Never merge by name.
@@ -124,7 +130,7 @@ class PeopleBook {
         latest: (
           id: r.id,
           roomId: r.id,
-          body: r.lastMessage ?? '',
+          body: r.lastMessage ?? "",
           time: DateTime.fromMillisecondsSinceEpoch(r.lastTs?.toInt() ?? 0),
           delivery: r.lastSender == me ? Delivery.sent : Delivery.received,
           readAt: null,
@@ -138,24 +144,24 @@ class PeopleBook {
 
 List<Event> roomEvents(String me, String roomId, List<TimelineEntry> entries) =>
     entries
-        .where((e) => e.kind != 'state')
+        .where((e) => e.kind != "state")
         .map(
           (e) => (
             id: e.id,
             roomId: roomId,
-            body: e.kind == 'utd'
-                ? 'Unable to decrypt this message'
-                : e.kind == 'redacted'
-                ? 'Message removed'
+            body: e.kind == "utd"
+                ? "Unable to decrypt this message"
+                : e.kind == "redacted"
+                ? "Message removed"
                 : e.body,
             time: DateTime.fromMillisecondsSinceEpoch(e.ts.toInt()),
-            delivery: e.kind != 'text'
+            delivery: e.kind != "text"
                 ? Delivery.system
                 : !e.isOwn
                 ? Delivery.received
                 : switch (e.sendState) {
-                    'failed' => Delivery.failed,
-                    'sending' => Delivery.queued,
+                    "failed" => Delivery.failed,
+                    "sending" => Delivery.queued,
                     _ =>
                       e.readBy.any((id) => id != me)
                           ? Delivery.read
