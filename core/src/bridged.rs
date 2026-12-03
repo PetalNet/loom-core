@@ -38,20 +38,24 @@ pub struct Bridged {
     /// Failed events this account already re-sent, from the
     /// `com.beeper.message_send_retry` marker on the copy.
     retried: HashSet<String>,
+    /// Whether the room has a bridge bot at all.
+    pub bridged: bool,
+    /// Event ID → position in the room's event cache, and its timestamp.
+    order: HashMap<String, (usize, u64)>,
+    /// Read receipts of the authors we reacted to: user → (event, ts).
+    receipts: HashMap<String, (String, Option<u64>)>,
 }
 
 impl Bridged {
     /// `events` oldest first; later statuses replace earlier ones.
     pub fn new(me: &str, bots: &HashSet<String>, events: &[TimelineEvent]) -> Self {
-        let mut b = Self::default();
-        if bots.is_empty() {
-            return b;
-        }
-        for ev in events {
+        let mut b = Self { bridged: !bots.is_empty(), ..Self::default() };
+        for (i, ev) in events.iter().enumerate() {
             let Ok(v) = ev.raw().deserialize_as::<Value>() else { continue };
             let sender = v["sender"].as_str().unwrap_or_default();
             let c = &v["content"];
             let Some(id) = v["event_id"].as_str() else { continue };
+            b.order.insert(id.to_owned(), (i, v["origin_server_ts"].as_u64().unwrap_or_default()));
             if sender == me
                 && let Some(o) = c[RETRY]["original_event_id"].as_str()
             {
@@ -107,6 +111,23 @@ impl Bridged {
         self.redaction.get(target).map(String::as_str)
     }
 
+    /// Adds the authors' read receipts `seen` compares against.
+    pub fn with_receipts(mut self, receipts: HashMap<String, (String, Option<u64>)>) -> Self {
+        self.receipts = receipts;
+        self
+    }
+
+    /// Whether `author`'s read receipt is at or past event `id`: by position
+    /// in the event cache, else by the receipt's time.
+    pub fn seen(&self, author: &str, id: &str) -> bool {
+        let Some((receipt, ts)) = self.receipts.get(author) else { return false };
+        let Some(&(at, sent)) = self.order.get(id) else { return false };
+        match self.order.get(receipt) {
+            Some(&(r, _)) => r >= at,
+            None => ts.is_some_and(|t| t >= sent),
+        }
+    }
+
     /// Whether a copy of `id` was already sent, from any device.
     pub fn retried(&self, id: &str) -> bool {
         self.retried.contains(id)
@@ -127,6 +148,52 @@ impl Bridged {
     pub fn redaction(&self, target: &str) -> Option<&BridgeStatus> {
         self.redaction.get(target).and_then(|e| self.event(e))
     }
+}
+
+/// One tapback receipt step for this account's reaction (locked mock #5):
+/// sending → sent → delivered → seen, or failed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tapback {
+    /// "sending", "sent", "delivered", "seen" or "failed".
+    pub step: String,
+    /// Why it failed, or why a retry is offered.
+    pub reason: Option<String>,
+    /// The bridge said FAIL_RETRIABLE: the step stays "sent" and the UI
+    /// offers an explicit Retry (`RetryReaction`).
+    pub retry: bool,
+}
+
+/// `local`: the SDK's send state while it is our local echo ("sending",
+/// "failed", "sent"), with its error. `event`: the reaction's event ID once
+/// the server has it. `author`: who wrote the reacted-to message.
+pub fn tapback(
+    b: &Bridged,
+    local: Option<(&str, Option<String>)>,
+    event: Option<&str>,
+    author: &str,
+    me: &str,
+) -> Tapback {
+    let t = |step: &str, reason: Option<String>, retry| Tapback { step: step.into(), reason, retry };
+    match local {
+        Some(("sending", _)) => return t("sending", None, false),
+        Some(("failed", e)) => return t("failed", e, false),
+        _ => {}
+    }
+    let Some(event) = event else { return t("sending", None, false) };
+    let status = b.event(event);
+    let why = status.and_then(|s| s.message.clone().or_else(|| s.reason.clone()));
+    let step = match status.map(|s| s.status.as_str()) {
+        Some("FAIL_PERMANENT") => return t("failed", why, false),
+        Some("FAIL_RETRIABLE") => return t("sent", why, true),
+        Some("SUCCESS") => "delivered",
+        // Without a bridge the remote echo is as far as delivery goes.
+        _ if !b.bridged && local.is_none() => "delivered",
+        _ => "sent",
+    };
+    if author != me && b.seen(author, event) {
+        return t("seen", None, false);
+    }
+    t(step, None, false)
 }
 
 /// One delivery state for the UI: the local send queue decides while the
@@ -201,6 +268,47 @@ mod tests {
         assert!(b.retried("$orig") && !b.retried("$copy"));
         // Someone else's marker doesn't block our retry.
         assert!(!Bridged::new(ME, &bots, &[copy("@other:x", "$c2")]).retried("$orig"));
+    }
+
+    #[test]
+    fn tapback_steps() {
+        let bots = HashSet::from([BOT.to_owned()]);
+        let msg = ev(serde_json::json!({"type": "m.room.message", "sender": "@ann:x", "event_id": "$msg", "origin_server_ts": 1,
+            "content": {"body": "hi", "msgtype": "m.text"}}));
+        let react = |id: &str, ts: u64| ev(serde_json::json!({"type": "m.reaction", "sender": ME, "event_id": id, "origin_server_ts": ts,
+            "content": {"m.relates_to": {"rel_type": "m.annotation", "event_id": "$msg", "key": "👍"}}}));
+        let later = ev(serde_json::json!({"type": "m.room.message", "sender": "@ann:x", "event_id": "$later", "origin_server_ts": 9,
+            "content": {"body": "later", "msgtype": "m.text"}}));
+        let step = |b: &Bridged, local| tapback(b, local, Some("$r"), "@ann:x", ME);
+        let receipt = |id: &str| HashMap::from([("@ann:x".to_owned(), (id.to_owned(), Some(10)))]);
+
+        // Local echo states come from the send queue.
+        let b = Bridged::new(ME, &bots, &[msg.clone(), react("$r", 5)]);
+        assert_eq!(tapback(&b, Some(("sending", None)), None, "@ann:x", ME).step, "sending");
+        let f = tapback(&b, Some(("failed", Some("offline".into()))), None, "@ann:x", ME);
+        assert_eq!((f.step.as_str(), f.reason.as_deref()), ("failed", Some("offline")));
+        // Bridged room: sent until the bridge says SUCCESS.
+        assert_eq!(step(&b, None).step, "sent");
+        let ok = Bridged::new(ME, &bots, &[msg.clone(), react("$r", 5), mss("$r", "SUCCESS", BOT)]);
+        assert_eq!(step(&ok, None).step, "delivered");
+        // FAIL_RETRIABLE stays sent with Retry; FAIL_PERMANENT fails with why.
+        let retry = step(&Bridged::new(ME, &bots, &[msg.clone(), react("$r", 5), mss("$r", "FAIL_RETRIABLE", BOT)]), None);
+        assert_eq!((retry.step.as_str(), retry.retry, retry.reason.as_deref()), ("sent", true, Some("boom")));
+        let perm = step(&Bridged::new(ME, &bots, &[msg.clone(), react("$r", 5), mss("$r", "FAIL_PERMANENT", BOT)]), None);
+        assert_eq!((perm.step.as_str(), perm.retry), ("failed", false));
+        // No bridge: the remote echo is delivered; a confirmed local echo is only sent.
+        let plain = Bridged::new(ME, &HashSet::new(), &[msg.clone(), react("$r", 5), later.clone()]);
+        assert_eq!(step(&plain, None).step, "delivered");
+        assert_eq!(step(&plain, Some(("sent", None))).step, "sent");
+        // Seen: the author's receipt at or past the reaction, not before it.
+        assert_eq!(step(&plain.with_receipts(receipt("$later")), None).step, "seen");
+        let plain = Bridged::new(ME, &HashSet::new(), &[msg.clone(), react("$r", 5), later.clone()]);
+        assert_eq!(step(&plain.with_receipts(receipt("$msg")), None).step, "delivered");
+        let plain = Bridged::new(ME, &HashSet::new(), &[msg.clone(), react("$r", 5)]);
+        assert_eq!(step(&plain.with_receipts(receipt("$r")), None).step, "seen");
+        // Receipt outside the cache: fall back to its time (10 ≥ 5).
+        let plain = Bridged::new(ME, &HashSet::new(), &[msg, react("$r", 5)]);
+        assert_eq!(step(&plain.with_receipts(receipt("$gone")), None).step, "seen");
     }
 
     #[test]

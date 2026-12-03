@@ -8,7 +8,7 @@ pub mod beeper;
 pub mod actions;
 pub mod bridged;
 
-pub use bridged::BridgeStatus;
+pub use bridged::{BridgeStatus, Tapback};
 use bridged::{Bridged, delivery};
 
 use std::{
@@ -186,6 +186,8 @@ pub struct TimelineEntry {
     pub reaction_states: HashMap<String, String>,
     /// The bridge's latest MSS for each of this account's reactions, by key.
     pub reaction_bridge: HashMap<String, BridgeStatus>,
+    /// Tapback receipt step of each of this account's reactions, by key.
+    pub tapbacks: HashMap<String, Tapback>,
     /// This account's events only: "sending", "sent" (homeserver has it),
     /// "delivered" (bridge SUCCESS), "failed" (local failure or bridge
     /// FAIL_RETRIABLE: `Retry` it) or "failed_permanent" (bridge
@@ -644,7 +646,8 @@ impl LoomClient {
         let cache = self.client.event_cache().context("event cache")?.room(room.room_id()).await.sdk()?;
         let (events, mut updates) = cache.0.subscribe().await.sdk()?;
         let me_str = me.as_ref().map(|m| m.to_string()).unwrap_or_default();
-        let bridged = Bridged::new(&me_str, &bots, &events);
+        let bridged = Bridged::new(&me_str, &bots, &events)
+            .with_receipts(author_receipts(&room, &items, me.as_deref()).await);
         on_items(items.iter().filter_map(|i| entry(i, me.as_deref(), &bridged)).filter(&visible).collect());
         rescue_utds(&self.client, &self.rescued, room.room_id(), &events).await;
         let (client, rescued, room_id) = (self.client.clone(), self.rescued.clone(), room.room_id().to_owned());
@@ -669,7 +672,8 @@ impl LoomClient {
                 }
                 fetch_replies(&tl, &items, &mut fetched);
                 let events = cache.0.events().await.unwrap_or_default();
-                let bridged = Bridged::new(&me_str, &bots, &events);
+                let bridged = Bridged::new(&me_str, &bots, &events)
+                    .with_receipts(author_receipts(&room, &items, me.as_deref()).await);
                 on_items(items.iter().filter_map(|i| entry(i, me.as_deref(), &bridged)).filter(&visible).collect());
                 rescue_utds(&client, &rescued, &room_id, &events).await;
             }
@@ -920,6 +924,41 @@ fn fetch_replies(
     }
 }
 
+/// Latest read receipt of each author whose message carries one of our
+/// reactions, for the tapback "seen" step.
+async fn author_receipts(
+    room: &matrix_sdk::Room,
+    items: &eyeball_im::Vector<Arc<TimelineItem>>,
+    me: Option<&matrix_sdk::ruma::UserId>,
+) -> HashMap<String, (String, Option<u64>)> {
+    use matrix_sdk::ruma::events::receipt::{ReceiptThread, ReceiptType};
+    let mut authors = std::collections::BTreeSet::new();
+    for i in items {
+        if let Some(ev) = i.as_event()
+            && me.is_some_and(|me| ev.reactions().iter().any(|(_, by)| by.contains_key(me)))
+            && Some(ev.sender()) != me
+        {
+            authors.insert(ev.sender().to_owned());
+        }
+    }
+    let mut out = HashMap::new();
+    for a in authors {
+        let mut best: Option<(String, Option<u64>)> = None;
+        for thread in [ReceiptThread::Unthreaded, ReceiptThread::Main] {
+            if let Ok(Some((id, r))) = room.load_user_receipt(ReceiptType::Read, &thread, &a).await {
+                let ts = r.ts.map(|t| t.0.into());
+                if best.as_ref().is_none_or(|(_, b)| ts > *b) {
+                    best = Some((id.to_string(), ts));
+                }
+            }
+        }
+        if let Some(b) = best {
+            out.insert(a.to_string(), b);
+        }
+    }
+    out
+}
+
 fn send_label(s: &matrix_sdk_ui::timeline::EventSendState) -> String {
     use matrix_sdk_ui::timeline::EventSendState::*;
     match s {
@@ -940,8 +979,26 @@ fn entry(item: &Arc<TimelineItem>, me: Option<&matrix_sdk::ruma::UserId>, bridge
     let event_id = ev.event_id().map(ToString::to_string).unwrap_or_default();
     let mut reaction_states = HashMap::new();
     let mut reaction_bridge = HashMap::new();
+    let mut tapbacks = HashMap::new();
     for (k, by) in ev.reactions().iter() {
         let Some(info) = me.and_then(|me| by.get(me)) else { continue };
+        {
+            use matrix_sdk_ui::timeline::EventSendState::*;
+            let local = info.send_state.as_ref().map(|s| match s {
+                SendingFailed { error, is_recoverable: false } => ("failed", Some(error.to_string())),
+                other => (if send_label(other) == "sending" { "sending" } else { "sent" }, None),
+            });
+            let sent = match &info.send_state {
+                Some(Sent { event_id }) => Some(event_id.to_string()),
+                Some(_) => None,
+                None => bridged.reaction_event(&event_id, k).map(ToOwned::to_owned),
+            };
+            let local = local.as_ref().map(|(s, e)| (*s, e.clone()));
+            tapbacks.insert(
+                k.clone(),
+                bridged::tapback(bridged, local, sent.as_deref(), ev.sender().as_str(), me.map(|m| m.as_str()).unwrap_or_default()),
+            );
+        }
         let bridge = bridged.reaction(&event_id, k);
         let local = info.send_state.as_ref().map(send_label);
         reaction_states.insert(k.clone(), delivery(local.as_deref(), bridge));
@@ -982,6 +1039,7 @@ fn entry(item: &Arc<TimelineItem>, me: Option<&matrix_sdk::ruma::UserId>, bridge
         my_reactions,
         reaction_states,
         reaction_bridge,
+        tapbacks,
         delivery: ev.is_own().then(|| delivery(send_state.as_deref(), bridge_status.as_ref())),
         send_state,
         edit_status: bridged.edit(&event_id).cloned(),

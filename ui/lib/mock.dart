@@ -458,6 +458,7 @@ class MockLoom implements LoomSession, EventAnnotations {
             myReactions: [?_reactions[(roomId, e.id)]],
             reactionStates: {?_reactions[(roomId, e.id)]: "sent"},
             reactionBridge: const {},
+            tapbacks: const {},
             delivery: e.delivery == Delivery.received ? null : "sent",
             readReceipts: [
               if (e.readAt case final t?)

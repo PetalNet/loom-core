@@ -1445,6 +1445,14 @@ impl SseDecode for std::collections::HashMap<String, crate::api::loom::BridgeSta
     }
 }
 
+impl SseDecode for std::collections::HashMap<String, crate::api::loom::Tapback> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <Vec<(String, crate::api::loom::Tapback)>>::sse_decode(deserializer);
+        return inner.into_iter().collect();
+    }
+}
+
 impl SseDecode for std::collections::HashMap<String, u32> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1617,6 +1625,20 @@ impl SseDecode for Vec<(String, String)> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<(String, String)>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<(String, crate::api::loom::Tapback)> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<(String, crate::api::loom::Tapback)>::sse_decode(
+                deserializer,
+            ));
         }
         return ans_;
     }
@@ -1833,6 +1855,15 @@ impl SseDecode for (String, String) {
     }
 }
 
+impl SseDecode for (String, crate::api::loom::Tapback) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_field0 = <String>::sse_decode(deserializer);
+        let mut var_field1 = <crate::api::loom::Tapback>::sse_decode(deserializer);
+        return (var_field0, var_field1);
+    }
+}
+
 impl SseDecode for (String, u32) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1888,6 +1919,20 @@ impl SseDecode for crate::api::loom::RoomSummary {
             marked_unread: var_markedUnread,
             invite: var_invite,
             is_space: var_isSpace,
+        };
+    }
+}
+
+impl SseDecode for crate::api::loom::Tapback {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_step = <String>::sse_decode(deserializer);
+        let mut var_reason = <Option<String>>::sse_decode(deserializer);
+        let mut var_retry = <bool>::sse_decode(deserializer);
+        return crate::api::loom::Tapback {
+            step: var_step,
+            reason: var_reason,
+            retry: var_retry,
         };
     }
 }
@@ -1964,6 +2009,10 @@ impl SseDecode for crate::api::loom::TimelineEntry {
             String,
             crate::api::loom::BridgeStatus,
         >>::sse_decode(deserializer);
+        let mut var_tapbacks =
+            <std::collections::HashMap<String, crate::api::loom::Tapback>>::sse_decode(
+                deserializer,
+            );
         let mut var_delivery = <Option<String>>::sse_decode(deserializer);
         let mut var_bridgeStatus =
             <Option<crate::api::loom::BridgeStatus>>::sse_decode(deserializer);
@@ -1991,6 +2040,7 @@ impl SseDecode for crate::api::loom::TimelineEntry {
             my_reactions: var_myReactions,
             reaction_states: var_reactionStates,
             reaction_bridge: var_reactionBridge,
+            tapbacks: var_tapbacks,
             delivery: var_delivery,
             bridge_status: var_bridgeStatus,
             edit_status: var_editStatus,
@@ -2350,6 +2400,23 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::loom::RoomSummary>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::loom::Tapback {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.step.into_into_dart().into_dart(),
+            self.reason.into_into_dart().into_dart(),
+            self.retry.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::loom::Tapback {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::loom::Tapback> for crate::api::loom::Tapback {
+    fn into_into_dart(self) -> crate::api::loom::Tapback {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::loom::TimelineAction {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self {
@@ -2411,6 +2478,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::loom::TimelineEntry {
             self.my_reactions.into_into_dart().into_dart(),
             self.reaction_states.into_into_dart().into_dart(),
             self.reaction_bridge.into_into_dart().into_dart(),
+            self.tapbacks.into_into_dart().into_dart(),
             self.delivery.into_into_dart().into_dart(),
             self.bridge_status.into_into_dart().into_dart(),
             self.edit_status.into_into_dart().into_dart(),
@@ -2506,6 +2574,16 @@ impl SseEncode for std::collections::HashMap<String, crate::api::loom::BridgeSta
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <Vec<(String, crate::api::loom::BridgeStatus)>>::sse_encode(
+            self.into_iter().collect(),
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for std::collections::HashMap<String, crate::api::loom::Tapback> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<(String, crate::api::loom::Tapback)>>::sse_encode(
             self.into_iter().collect(),
             serializer,
         );
@@ -2655,6 +2733,16 @@ impl SseEncode for Vec<(String, String)> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <(String, String)>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<(String, crate::api::loom::Tapback)> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <(String, crate::api::loom::Tapback)>::sse_encode(item, serializer);
         }
     }
 }
@@ -2839,6 +2927,14 @@ impl SseEncode for (String, String) {
     }
 }
 
+impl SseEncode for (String, crate::api::loom::Tapback) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.0, serializer);
+        <crate::api::loom::Tapback>::sse_encode(self.1, serializer);
+    }
+}
+
 impl SseEncode for (String, u32) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -2873,6 +2969,15 @@ impl SseEncode for crate::api::loom::RoomSummary {
         <bool>::sse_encode(self.marked_unread, serializer);
         <bool>::sse_encode(self.invite, serializer);
         <bool>::sse_encode(self.is_space, serializer);
+    }
+}
+
+impl SseEncode for crate::api::loom::Tapback {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.step, serializer);
+        <Option<String>>::sse_encode(self.reason, serializer);
+        <bool>::sse_encode(self.retry, serializer);
     }
 }
 
@@ -2942,6 +3047,10 @@ impl SseEncode for crate::api::loom::TimelineEntry {
         <std::collections::HashMap<String, String>>::sse_encode(self.reaction_states, serializer);
         <std::collections::HashMap<String, crate::api::loom::BridgeStatus>>::sse_encode(
             self.reaction_bridge,
+            serializer,
+        );
+        <std::collections::HashMap<String, crate::api::loom::Tapback>>::sse_encode(
+            self.tapbacks,
             serializer,
         );
         <Option<String>>::sse_encode(self.delivery, serializer);

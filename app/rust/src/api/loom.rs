@@ -52,6 +52,16 @@ fn bridge(b: loom_core::BridgeStatus) -> BridgeStatus {
     BridgeStatus { status: b.status, reason: b.reason, message: b.message }
 }
 
+/// Tapback receipt step for one of this account's reactions (mock #5).
+pub struct Tapback {
+    /// "sending", "sent", "delivered", "seen" or "failed".
+    pub step: String,
+    /// Why it failed, or why Retry is offered.
+    pub reason: Option<String>,
+    /// Bridge FAIL_RETRIABLE: stays "sent"; offer an explicit Retry.
+    pub retry: bool,
+}
+
 pub struct ReadReceipt {
     pub user_id: String,
     pub ts: Option<u64>,
@@ -82,6 +92,8 @@ pub struct TimelineEntry {
     /// This account's reactions by key; same values as `delivery`.
     pub reaction_states: std::collections::HashMap<String, String>,
     pub reaction_bridge: std::collections::HashMap<String, BridgeStatus>,
+    /// This account's reactions by key, as tapback receipt steps.
+    pub tapbacks: std::collections::HashMap<String, Tapback>,
     /// Own events: "sending", "sent", "delivered" (bridge SUCCESS), "failed"
     /// (retry) or "failed_permanent" (show `bridge_status`, no retry).
     pub delivery: Option<String>,
@@ -281,6 +293,11 @@ impl LoomSession {
                             my_reactions: i.my_reactions,
                             reaction_states: i.reaction_states,
                             reaction_bridge: i.reaction_bridge.into_iter().map(|(k, b)| (k, bridge(b))).collect(),
+                            tapbacks: i
+                                .tapbacks
+                                .into_iter()
+                                .map(|(k, t)| (k, Tapback { step: t.step, reason: t.reason, retry: t.retry }))
+                                .collect(),
                             delivery: i.delivery,
                             bridge_status: i.bridge_status.map(bridge),
                             edit_status: i.edit_status.map(bridge),

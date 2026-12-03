@@ -1208,6 +1208,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Map<String, Tapback> dco_decode_Map_String_tapback_None(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return Map.fromEntries(
+      dco_decode_list_record_string_tapback(raw)
+          .map((e) => MapEntry(e.$1, e.$2)),
+    );
+  }
+
+  @protected
   Map<String, int> dco_decode_Map_String_u_32_None(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return Map.fromEntries(
@@ -1385,6 +1394,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<(String, Tapback)> dco_decode_list_record_string_tapback(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>)
+        .map(dco_decode_record_string_tapback)
+        .toList();
+  }
+
+  @protected
   List<(String, int)> dco_decode_list_record_string_u_32(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_record_string_u_32).toList();
@@ -1530,6 +1547,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  (String, Tapback) dco_decode_record_string_tapback(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2) {
+      throw Exception('Expected 2 elements, got ${arr.length}');
+    }
+    return (dco_decode_String(arr[0]), dco_decode_tapback(arr[1]));
+  }
+
+  @protected
   (String, int) dco_decode_record_string_u_32(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -1577,6 +1604,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Tapback dco_decode_tapback(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return Tapback(
+      step: dco_decode_String(arr[0]),
+      reason: dco_decode_opt_String(arr[1]),
+      retry: dco_decode_bool(arr[2]),
+    );
+  }
+
+  @protected
   TimelineAction dco_decode_timeline_action(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     switch (raw[0]) {
@@ -1609,8 +1649,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TimelineEntry dco_decode_timeline_entry(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 24)
-      throw Exception('unexpected arr length: expect 24 but see ${arr.length}');
+    if (arr.length != 25)
+      throw Exception('unexpected arr length: expect 25 but see ${arr.length}');
     return TimelineEntry(
       id: dco_decode_String(arr[0]),
       sender: dco_decode_String(arr[1]),
@@ -1627,15 +1667,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       myReactions: dco_decode_list_String(arr[12]),
       reactionStates: dco_decode_Map_String_String_None(arr[13]),
       reactionBridge: dco_decode_Map_String_bridge_status_None(arr[14]),
-      delivery: dco_decode_opt_String(arr[15]),
-      bridgeStatus: dco_decode_opt_box_autoadd_bridge_status(arr[16]),
-      editStatus: dco_decode_opt_box_autoadd_bridge_status(arr[17]),
-      redactionStatus: dco_decode_opt_box_autoadd_bridge_status(arr[18]),
-      readBy: dco_decode_list_String(arr[19]),
-      readReceipts: dco_decode_list_read_receipt(arr[20]),
-      media: dco_decode_opt_box_autoadd_media_info(arr[21]),
-      reply: dco_decode_opt_box_autoadd_reply_quote(arr[22]),
-      threadRoot: dco_decode_opt_String(arr[23]),
+      tapbacks: dco_decode_Map_String_tapback_None(arr[15]),
+      delivery: dco_decode_opt_String(arr[16]),
+      bridgeStatus: dco_decode_opt_box_autoadd_bridge_status(arr[17]),
+      editStatus: dco_decode_opt_box_autoadd_bridge_status(arr[18]),
+      redactionStatus: dco_decode_opt_box_autoadd_bridge_status(arr[19]),
+      readBy: dco_decode_list_String(arr[20]),
+      readReceipts: dco_decode_list_read_receipt(arr[21]),
+      media: dco_decode_opt_box_autoadd_media_info(arr[22]),
+      reply: dco_decode_opt_box_autoadd_reply_quote(arr[23]),
+      threadRoot: dco_decode_opt_String(arr[24]),
     );
   }
 
@@ -1739,6 +1780,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var inner = sse_decode_list_record_string_bridge_status(deserializer);
+    return Map.fromEntries(inner.map((e) => MapEntry(e.$1, e.$2)));
+  }
+
+  @protected
+  Map<String, Tapback> sse_decode_Map_String_tapback_None(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_list_record_string_tapback(deserializer);
     return Map.fromEntries(inner.map((e) => MapEntry(e.$1, e.$2)));
   }
 
@@ -1955,6 +2005,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <(String, String)>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_record_string_string(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<(String, Tapback)> sse_decode_list_record_string_tapback(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <(String, Tapback)>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_record_string_tapback(deserializer));
     }
     return ans_;
   }
@@ -2180,6 +2244,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  (String, Tapback) sse_decode_record_string_tapback(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_field0 = sse_decode_String(deserializer);
+    var var_field1 = sse_decode_tapback(deserializer);
+    return (var_field0, var_field1);
+  }
+
+  @protected
   (String, int) sse_decode_record_string_u_32(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_field0 = sse_decode_String(deserializer);
@@ -2233,6 +2307,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       invite: var_invite,
       isSpace: var_isSpace,
     );
+  }
+
+  @protected
+  Tapback sse_decode_tapback(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_step = sse_decode_String(deserializer);
+    var var_reason = sse_decode_opt_String(deserializer);
+    var var_retry = sse_decode_bool(deserializer);
+    return Tapback(step: var_step, reason: var_reason, retry: var_retry);
   }
 
   @protected
@@ -2292,6 +2375,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_reactionBridge = sse_decode_Map_String_bridge_status_None(
       deserializer,
     );
+    var var_tapbacks = sse_decode_Map_String_tapback_None(deserializer);
     var var_delivery = sse_decode_opt_String(deserializer);
     var var_bridgeStatus = sse_decode_opt_box_autoadd_bridge_status(
       deserializer,
@@ -2321,6 +2405,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       myReactions: var_myReactions,
       reactionStates: var_reactionStates,
       reactionBridge: var_reactionBridge,
+      tapbacks: var_tapbacks,
       delivery: var_delivery,
       bridgeStatus: var_bridgeStatus,
       editStatus: var_editStatus,
@@ -2441,6 +2526,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_list_record_string_bridge_status(
+      self.entries.map((e) => (e.key, e.value)).toList(),
+      serializer,
+    );
+  }
+
+  @protected
+  void sse_encode_Map_String_tapback_None(
+    Map<String, Tapback> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_record_string_tapback(
       self.entries.map((e) => (e.key, e.value)).toList(),
       serializer,
     );
@@ -2697,6 +2794,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_record_string_tapback(
+    List<(String, Tapback)> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_record_string_tapback(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_record_string_u_32(
     List<(String, int)> self,
     SseSerializer serializer,
@@ -2896,6 +3005,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_record_string_tapback(
+    (String, Tapback) self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.$1, serializer);
+    sse_encode_tapback(self.$2, serializer);
+  }
+
+  @protected
   void sse_encode_record_string_u_32(
     (String, int) self,
     SseSerializer serializer,
@@ -2930,6 +3049,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self.markedUnread, serializer);
     sse_encode_bool(self.invite, serializer);
     sse_encode_bool(self.isSpace, serializer);
+  }
+
+  @protected
+  void sse_encode_tapback(Tapback self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.step, serializer);
+    sse_encode_opt_String(self.reason, serializer);
+    sse_encode_bool(self.retry, serializer);
   }
 
   @protected
@@ -2986,6 +3113,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_list_String(self.myReactions, serializer);
     sse_encode_Map_String_String_None(self.reactionStates, serializer);
     sse_encode_Map_String_bridge_status_None(self.reactionBridge, serializer);
+    sse_encode_Map_String_tapback_None(self.tapbacks, serializer);
     sse_encode_opt_String(self.delivery, serializer);
     sse_encode_opt_box_autoadd_bridge_status(self.bridgeStatus, serializer);
     sse_encode_opt_box_autoadd_bridge_status(self.editStatus, serializer);
