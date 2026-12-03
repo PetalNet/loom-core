@@ -681,9 +681,34 @@ pub struct VerificationSnapshot {
 /// Sync: it only installs logging, and the web build has no FRB worker pool.
 #[frb(init, sync)]
 pub fn init_app() {
-    flutter_rust_bridge::setup_default_user_utils();
     #[cfg(not(target_family = "wasm"))]
+    flutter_rust_bridge::setup_default_user_utils();
     use tracing_subscriber::{EnvFilter, prelude::*};
+    #[cfg(target_family = "wasm")]
+    {
+        // FRB's default installs a process-wide TRACE logger before we can filter it.
+        flutter_rust_bridge::setup_backtrace();
+        let query = web_sys::window().and_then(|w| w.location().search().ok())
+            .and_then(|s| web_sys::UrlSearchParams::new_with_str(&s).ok());
+        let on = |key| query.as_ref().and_then(|q| q.get(key)).as_deref() == Some("1");
+        let filter = if on("debug") {
+            let html = if on("debugHtml") { "trace" } else { "warn" };
+            format!("warn,loom_core=debug,rust_lib_loom_spike=debug,matrix_sdk=info,html5ever={html},markup5ever={html}")
+        } else {
+            "warn,loom_core=info,rust_lib_loom_spike=info,html5ever=off,markup5ever=off".into()
+        };
+        struct Console;
+        impl std::io::Write for Console {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                web_sys::console::log_1(&String::from_utf8_lossy(buf).trim_end().into());
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+        }
+        let _ = tracing_subscriber::registry()
+            .with(tracing_subscriber::fmt::layer().without_time().with_ansi(false).with_writer(|| Console))
+            .with(EnvFilter::new(filter)).try_init();
+    }
     #[cfg(not(target_family = "wasm"))]
     let filter = EnvFilter::new("loom_core=info,matrix_sdk::sliding_sync=info,warn");
     #[cfg(target_os = "android")]

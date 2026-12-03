@@ -425,14 +425,17 @@ impl LoomClient {
         let data_dir = data_dir.as_ref().to_path_buf();
         let Some(raw) = disk::read(&data_dir) else { return Ok(None) };
         let s: StoredSession = serde_json::from_str(&raw)?;
+        let start = Instant::now();
         let client = build_client(&data_dir, &s.store, &s.homeserver).await?;
+        let opened = Instant::now();
         client
             .restore_session(MatrixSession {
                 meta: SessionMeta { user_id: s.user_id.parse()?, device_id: s.device_id.into() },
                 tokens: SessionTokens { access_token: s.access_token, refresh_token: None },
             })
             .await.sdk()?;
-        info!(user = %s.user_id, "restored session");
+        info!(store_client_ms = (opened - start).as_millis() as u64,
+              restore_crypto_ms = opened.elapsed().as_millis() as u64, "restored session");
         Ok(Some(Self::new(client, data_dir)))
     }
 

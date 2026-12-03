@@ -2,13 +2,13 @@ import "dart:async";
 import "dart:convert";
 
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
-import "package:flutter/foundation.dart" show debugPrint;
 import "package:flutter/services.dart";
 import "package:hooks_riverpod/experimental/mutation.dart";
 import "package:hooks_riverpod/experimental/persist.dart";
 import "package:riverpod_annotation/riverpod_annotation.dart";
 import "package:shared_preferences/shared_preferences.dart";
 
+import "debug.dart";
 import "live.dart";
 import "loom.dart";
 import "mock.dart";
@@ -117,7 +117,7 @@ class Account extends _$Account {
     try {
       s = await LiveSession.restore();
     } on Object catch (e) {
-      debugPrint("restore failed: $e");
+      trace("restore failed: $e");
       rethrow;
     }
     if (s != null) unawaited(startPush().catchError((Object _) => false));

@@ -2,6 +2,7 @@ import "dart:async";
 
 import "package:flutter_hooks/flutter_hooks.dart";
 
+import "debug.dart";
 import "live.dart";
 import "style.dart";
 
@@ -84,7 +85,7 @@ class _VerifySheet extends HookWidget {
         try {
           await h.verificationAction(flowId: f, action: a);
         } on Object catch (e) {
-          debugPrint("verification: $e");
+          trace("verification: $e");
           error.value = "Verification stopped. Try again.";
         } finally {
           busy.value = false;
@@ -109,7 +110,7 @@ class _VerifySheet extends HookWidget {
             await act(VerificationAction.acceptSas);
           }
         } on Object catch (e) {
-          debugPrint("verification: $e");
+          trace("verification: $e");
           if (live) {
             error.value = e.toString().contains("no cross-signing")
                 ? "Set up encryption on another device first."

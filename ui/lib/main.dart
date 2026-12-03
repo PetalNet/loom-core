@@ -51,7 +51,7 @@ class LoomApp extends ConsumerWidget {
           ? LoginPage(
               live: true,
               initialError: account.hasError
-                  ? "Could not restore this device session."
+                  ? "Couldn't open your saved session. Sign in to continue."
                   : null,
               onSession: actions.replace,
               onPreview: actions.preview,

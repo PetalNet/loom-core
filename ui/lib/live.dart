@@ -4,8 +4,8 @@ import "dart:async";
 
 import "package:flutter/foundation.dart";
 
+import "package:loom_spike/loom_bridge.dart";
 import "package:loom_spike/src/rust/api/loom.dart" as rust;
-import "package:loom_spike/src/rust/frb_generated.dart";
 import "package:path_provider/path_provider.dart";
 
 import "loom.dart";
@@ -20,8 +20,15 @@ class LiveSession implements LoomSession {
       kIsWeb ? "loom" : "${(await getApplicationSupportDirectory()).path}/loom";
 
   // The app and UnifiedPush callbacks restore concurrently; FRB may only
-  // initialise once.
-  static final Future<void> _init = RustLib.init();
+  // initialise once. A failed fetch must not poison every subsequent login.
+  static Future<void>? _initializing;
+  static Future<void> get _init =>
+      _initializing ??= initLoomBridge().catchError(
+        (Object e, StackTrace stack) {
+          _initializing = null;
+          Error.throwWithStackTrace(e, stack);
+        },
+      );
 
   static Future<LiveSession?> restore() async {
     await _init;
@@ -29,8 +36,11 @@ class LiveSession implements LoomSession {
     return session == null ? null : LiveSession(session);
   }
 
-  static Future<String> requestCode(String email) =>
-      rust.beeperRequestCode(email: email);
+  static Future<String> requestCode(String email) async {
+    await _init;
+    return await rust.beeperRequestCode(email: email);
+  }
+
   static Future<LiveSession> login(String request, String code) async =>
       LiveSession(
         await rust.beeperLogin(
