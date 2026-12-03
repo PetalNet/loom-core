@@ -38,9 +38,6 @@ use matrix_sdk_common::{SendOutsideWasm, SyncOutsideWasm, executor::JoinHandle, 
 use tracing::{info, warn};
 use web_time::Instant;
 
-/// Mozilla's roots, bundled. reqwest 0.13's default rustls verifier is
-/// rustls-platform-verifier, which on Android needs a JNI init with a Context;
-/// trusting only these roots skips that (Phase 1: do the JNI init instead).
 /// matrix-sdk's errors are not `Send` on wasm, so anyhow can't hold them there;
 /// the web build keeps their message instead.
 pub(crate) trait SdkResult<T> {
@@ -61,6 +58,17 @@ impl<T, E: std::fmt::Display> SdkResult<T> for std::result::Result<T, E> {
     }
 }
 
+/// A plain HTTP client for non-Matrix requests (native: trusts `root_certs`).
+pub(crate) fn http() -> Result<reqwest::Client> {
+    let builder = reqwest::Client::builder();
+    #[cfg(not(target_family = "wasm"))]
+    let builder = builder.tls_certs_only(root_certs());
+    Ok(builder.build()?)
+}
+
+/// Mozilla's roots, bundled. reqwest 0.13's default rustls verifier is
+/// rustls-platform-verifier, which on Android needs a JNI init with a Context;
+/// trusting only these roots skips that (Phase 1: do the JNI init instead).
 #[cfg(not(target_family = "wasm"))]
 pub(crate) fn root_certs() -> Vec<reqwest::Certificate> {
     webpki_root_certs::TLS_SERVER_ROOT_CERTS

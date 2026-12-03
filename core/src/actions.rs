@@ -301,7 +301,7 @@ impl LoomClient {
         // answers GET with {"unifiedpush":{"gateway":"matrix"}}; otherwise
         // use the public one.
         let ok = async {
-            let v: serde_json::Value = reqwest::get(gateway).await.ok()?.json().await.ok()?;
+            let v: serde_json::Value = crate::http().ok()?.get(gateway).send().await.ok()?.json().await.ok()?;
             (v["unifiedpush"]["gateway"] == "matrix").then_some(())
         };
         let gateway = if ok.await.is_some() {
