@@ -693,8 +693,9 @@ impl LoomClient {
             return Ok(());
         }
         // A latest event timestamp alone is not a preview: rooms whose newest
-        // events are state, receipts or unknown types have one and no text.
-        if !matches!(RoomExt::latest_event(&room).await, LatestEventValue::None) {
+        // events are state, membership, receipts or unknown types have one and
+        // no text.
+        if has_preview(&room).await {
             return Ok(());
         }
         self.filled.lock().unwrap().insert(room.room_id().to_owned(), Fallback::default());
@@ -702,10 +703,18 @@ impl LoomClient {
         let fetch = async {
             let (cache, _drop) =
                 self.client.event_cache().context("event cache")?.room(room.room_id()).await.sdk()?;
-            // A batch of 10 gets past trailing state, reactions and receipts
-            // to a message in most rooms; LatestEvents picks it up from the
-            // cache.
-            anyhow::Ok(cache.pagination().run_backwards_once(10).await.sdk()?.events)
+            // A batch of 20 gets past trailing state, reactions and receipts
+            // to a message in most rooms; rooms that end in a run of joins
+            // (bridged groups) need a few more. The timeout covers all pages.
+            let mut seen = Vec::new();
+            for _ in 0..3 {
+                let out = cache.pagination().run_backwards_once(20).await.sdk()?;
+                seen.extend(out.events);
+                if fallback(&seen).text.is_some() || out.reached_start {
+                    break;
+                }
+            }
+            anyhow::Ok(seen)
         };
         let res = matrix_sdk_common::timeout::timeout(fetch, FILL_TIMEOUT).await;
         self.fill.lock().unwrap().pending.remove(room.room_id());
@@ -1496,23 +1505,13 @@ fn fallback(events: &[matrix_sdk::deserialized_responses::TimelineEvent]) -> Fal
             t if t.starts_with("m.call.") || t.ends_with("call.notify") || t == "m.rtc.notification" => {
                 "Call".into()
             }
-            "m.room.member" => {
-                let who = c["displayname"].as_str().or(v["state_key"].as_str()).unwrap_or("Someone");
-                let what = match c["membership"].as_str().unwrap_or_default() {
-                    "join" => "joined",
-                    "leave" => "left",
-                    "invite" => "was invited",
-                    "ban" => "was banned",
-                    _ => continue,
-                };
-                format!("{who} {what}")
-            }
+            // State and membership never name a row (Beeper skips them).
             _ => continue,
         };
         let ts = v["origin_server_ts"].as_u64();
         return Fallback { ts, text: Some(text) };
     }
-    Fallback { ts: events.first().and_then(|e| e.timestamp()).map(|t| t.0.into()), text: None }
+    Fallback::default()
 }
 
 /// The SDK fetches a backup key only when an event first fails to decrypt.
@@ -1553,6 +1552,24 @@ async fn rescue_utds(
     }
 }
 
+fn is_state(c: &TimelineItemContent) -> bool {
+    matches!(
+        c,
+        TimelineItemContent::MembershipChange(_)
+            | TimelineItemContent::ProfileChange(_)
+            | TimelineItemContent::OtherState(_)
+    )
+}
+
+/// Whether the room list already has a real (non-state) latest event.
+async fn has_preview(room: &matrix_sdk::Room) -> bool {
+    match RoomExt::latest_event(room).await {
+        LatestEventValue::Remote { content, .. } | LatestEventValue::Local { content, .. } => !is_state(&content),
+        LatestEventValue::RemoteInvite { .. } => true,
+        LatestEventValue::None => false,
+    }
+}
+
 async fn summarize(room: &matrix_sdk::Room) -> RoomSummary {
     let name = match room.cached_display_name() {
         Some(n) => n.to_string(),
@@ -1562,6 +1579,13 @@ async fn summarize(room: &matrix_sdk::Room) -> RoomSummary {
         }),
     };
     let (last_sender, last_message, last_ts) = match RoomExt::latest_event(room).await {
+        // Membership and other state neither preview nor bump the room, as in
+        // Beeper; `fill_preview` finds the newest real event instead.
+        LatestEventValue::Remote { content, .. } | LatestEventValue::Local { content, .. }
+            if is_state(&content) =>
+        {
+            (None, None, None)
+        }
         LatestEventValue::Remote { timestamp, sender, profile, content, .. }
         | LatestEventValue::Local { timestamp, sender, profile, content, .. } => (
             Some(profile_name(&profile).unwrap_or_else(|| sender.to_string())),
@@ -1571,7 +1595,7 @@ async fn summarize(room: &matrix_sdk::Room) -> RoomSummary {
         LatestEventValue::RemoteInvite { timestamp, .. } => {
             (None, Some("Invite".into()), Some(timestamp.0.into()))
         }
-        LatestEventValue::None => (None, None, room.latest_event_timestamp().map(|t| t.0.into())),
+        LatestEventValue::None => (None, None, None),
     };
     let bridge = bridge_info(room, room.own_user_id().into()).await;
     let is_direct = bridge.dm || room.is_direct().await.unwrap_or(false);
@@ -1721,10 +1745,8 @@ mod tests {
         // Newest first, as back-pagination returns them; room state is skipped.
         let f = super::fallback(&[features.clone(), utd, join.clone()]);
         assert_eq!((f.ts, f.text.as_deref()), (Some(20), Some("Encrypted message")));
-        let f = super::fallback(&[features.clone(), join]);
-        assert_eq!((f.ts, f.text.as_deref()), (Some(10), Some("Gus joined")));
-        // Nothing nameable: the time alone.
-        let f = super::fallback(&[features]);
-        assert_eq!((f.ts, f.text), (Some(30), None));
+        // Only state and joins: nothing names the row or bumps it.
+        let f = super::fallback(&[features, join]);
+        assert_eq!((f.ts, f.text), (None, None));
     }
 }
