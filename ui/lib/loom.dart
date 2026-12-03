@@ -151,7 +151,9 @@ enum Network {
 
 enum Kind { chats, channels, agents }
 
-enum Folder { inbox, archive, low }
+/// [bridges] holds bridge bots' management chats: out of Chats, but one
+/// filter away in search (Parker: Beeper hiding them "drives me bananas").
+enum Folder { inbox, archive, low, bridges }
 
 enum Delivery { received, sent, delivered, read, queued, failed, system }
 
@@ -181,6 +183,9 @@ typedef Event = ({
 
   /// This account's tapbacks by key with their receipt step (#5).
   Map<String, Tapback> tapbacks,
+
+  /// The Matrix event ID once the server has it; replies point at it.
+  String? eventId,
 
   /// A shared location: its RFC 5870 `geo:` URI.
   String? geo,
@@ -252,18 +257,16 @@ class PeopleBook {
     }
     return [
       for (final g in groups.values)
-        if (g..sort(
-              (a, b) =>
-                  (b.lastTs ?? BigInt.zero).compareTo(a.lastTs ?? BigInt.zero),
-            )
-            case [final newest, ...])
+        if (g case [final newest, ...])
           (
             // Stable while rooms reorder: keyed by the smallest room ID.
             id: g.length == 1
                 ? newest.id
                 : "person:${(g.map((r) => r.id).toList()..sort()).first}",
             name: newest.name.isEmpty ? newest.id : newest.name,
-            kind: Kind.chats,
+            // Discord guild channels belong in Channels; DMs and group
+            // DMs stay in Chats.
+            kind: g.any((r) => r.isChannel) ? Kind.channels : Kind.chats,
             routes: [
               for (final r in g)
                 (
@@ -278,13 +281,13 @@ class PeopleBook {
 
   List<ThreadRow> inbox(String me, List<RoomSummary> rooms) {
     final byId = {for (final r in rooms) r.id: r};
+    // The core has already interleaved homeserver order with local history.
+    // Preserve that order when selecting a merged person's preview and route.
+    final rank = {for (final (i, r) in rooms.indexed) r.id: i};
     final rows = <ThreadRow>[];
     for (final p in directory(rooms)) {
       final group = p.routes.map((r) => byId[r.roomId]).nonNulls.toList()
-        ..sort(
-          (a, b) =>
-              (b.lastTs ?? BigInt.zero).compareTo(a.lastTs ?? BigInt.zero),
-        );
+        ..sort((a, b) => rank[a.id]!.compareTo(rank[b.id]!));
       if (group.isEmpty) continue;
       final r = group.first;
       rows.add((
@@ -293,7 +296,9 @@ class PeopleBook {
         pinned: pins.contains(p.id) || group.any((r) => r.favourite),
         folder:
             folders[p.id] ??
-            (group.every((r) => r.archived)
+            (group.every((r) => r.isBridgeBot)
+                ? Folder.bridges
+                : group.every((r) => r.archived)
                 ? Folder.archive
                 : group.every((r) => r.lowPriority)
                 ? Folder.low
@@ -314,6 +319,7 @@ class PeopleBook {
           rejected: null,
           myReactions: const <String, String>{},
           tapbacks: const <String, Tapback>{},
+          eventId: null,
           geo: null,
           sender: null,
           senderName: null,
@@ -321,7 +327,9 @@ class PeopleBook {
         ),
       ));
     }
-    return rows..sort((a, b) => b.latest.time.compareTo(a.latest.time));
+    return rows..sort(
+      (a, b) => rank[a.latest.roomId]!.compareTo(rank[b.latest.roomId]!),
+    );
   }
 }
 
@@ -389,6 +397,7 @@ List<Event> roomEvents(String me, String roomId, List<TimelineEntry> entries) =>
                 : null,
             myReactions: e.reactionStates,
             tapbacks: e.tapbacks,
+            eventId: e.eventId,
             geo: e.geoUri,
             sender: e.sender,
             senderName: e.senderName,

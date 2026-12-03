@@ -10,6 +10,7 @@ import "package:shared_preferences/shared_preferences.dart";
 
 import "account.dart";
 import "live.dart";
+import "onboarding.dart";
 import "providers.dart";
 import "push.dart";
 import "shell.dart";
@@ -20,7 +21,12 @@ import "verify_sheet.dart";
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   usePathUrlStrategy();
-  await initPush();
+  // Notifications failing to set up must never keep the app from opening.
+  try {
+    await initPush();
+  } on Object catch (e) {
+    debugPrint("Push setup failed: $e");
+  }
   // UnifiedPush starts the engine headless to deliver a push; no UI then.
   if (args.contains("--unifiedpush-bg")) return;
   unawaited(precacheKnot());
@@ -155,7 +161,10 @@ class _Started extends HookConsumerWidget {
       child: shown.value
           ? IncomingVerification(
               session: session,
-              child: Shell(session: session, room: room),
+              child: VerifyGate(
+                session: session,
+                child: Shell(session: session, room: room),
+              ),
             )
           : Splash(
               status: switch (status.value) {
