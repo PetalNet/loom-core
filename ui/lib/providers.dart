@@ -11,6 +11,7 @@ import "package:shared_preferences/shared_preferences.dart";
 import "live.dart";
 import "loom.dart";
 import "mock.dart";
+import "push.dart";
 
 part "providers.g.dart";
 
@@ -110,9 +111,16 @@ class NetworkOptions extends _$NetworkOptions {
 class Account extends _$Account {
   final _leases = <void Function()>{};
   @override
-  Future<LoomSession?> build() => LiveSession.restore();
+  Future<LoomSession?> build() async {
+    final s = await LiveSession.restore();
+    if (s != null) unawaited(startPush().catchError((Object _) => false));
+    return s;
+  }
 
   void replace(LoomSession next) {
+    if (next is LiveSession) {
+      unawaited(startPush().catchError((Object _) => false));
+    }
     if (identical(next, state.value)) return;
     for (final close in _leases.toList()) {
       close();
