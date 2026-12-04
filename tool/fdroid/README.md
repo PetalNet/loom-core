@@ -23,7 +23,7 @@ For `n = git rev-list --first-parent --count <built SHA>`, Flutter receives `--b
    gh auth status --hostname github.com
    test -x .venv/bin/fdroid && test -x /home/docker/jdk21/bin/java
    tools=/home/docker/android-sdk/build-tools/35.0.0
-   test -x "$tools/apksigner" && test -x "$tools/aapt"
+   test -r "$tools/lib/apksigner.jar" && test -x "$tools/aapt"
    jq -e '.packages["dev.petalnet.loom_ui_shell"].versions | map(.manifest.versionCode) | max >= 2032' repo/index-v2.json
    ```
 

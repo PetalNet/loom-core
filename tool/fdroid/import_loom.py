@@ -24,7 +24,8 @@ def output(*args):
 
 
 def verify(apk, tools, expected=None):
-    certs = output(tools / "apksigner", "verify", "--print-certs", apk)
+    # The SDK launcher requires /bin/bash, which the NixOS CI runner lacks.
+    certs = output("java", "-Xmx256m", "-jar", tools / "lib/apksigner.jar", "verify", "--print-certs", apk)
     # Build-tools versions label the same certificate "Signer #1" or "V2 Signer".
     digests = {line.split("certificate SHA-256 digest: ", 1)[1] for line in certs.splitlines()
                if "certificate SHA-256 digest: " in line and not line.startswith("Source Stamp")}

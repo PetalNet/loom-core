@@ -48,8 +48,8 @@ class ImportTest(unittest.TestCase):
             self.downloads.append(int(args[3]))
             (args[-1] / f"{loom.ARTIFACT}.apk").write_text(args[3])
             return ""
-        if args[0].name == "apksigner":
-            self.assertEqual(args[1:3], ("verify", "--print-certs"))
+        if args[0] == "java":
+            self.assertEqual(args[2:6], ("-jar", loom.TOOLS / "lib/apksigner.jar", "verify", "--print-certs"))
             return self.cert
         self.assertEqual(args[0].name, "aapt")
         if self.downloads and self.downloads[-1] != 15:
