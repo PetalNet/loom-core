@@ -4,20 +4,19 @@ name: Loom Core Android
 on:
   push:
     branches: [main]
-    paths: ['app/**', 'core/**', '.github/workflows/android.yml']
   workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: loom-core-android-${{ github.ref }}
-  cancel-in-progress: false
+# Do not group queued pushes: Actions replaces intermediate pending runs in a
+# concurrency group. Each validated main push needs its own release artifact.
 
 jobs:
   apk:
+    if: github.ref == 'refs/heads/main'
     runs-on: [self-hosted, petalnet, worker]
-    timeout-minutes: 120
+    timeout-minutes: 240
     defaults:
       run:
         shell: bash -eo pipefail {0}
@@ -31,6 +30,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0 # The public version is the first-parent count at this SHA.
 
       - name: Prepare Flutter and Android SDKs
         env:
@@ -94,4 +94,38 @@ jobs:
         with:
           name: loom-spike-apks
           path: app/dist/*.apk
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Validate and build public UI for arm64
+        working-directory: ui
+        env:
+          LOOM_JDK21: ${{ vars.LOOM_JDK21 }}
+        run: |
+          n=$(git rev-list --first-parent --count "$GITHUB_SHA")
+          python3 -B -m unittest discover -s ../tool/fdroid
+          flutter pub get --enforce-lockfile
+          flutter analyze
+          flutter test --concurrency=1
+          bash tool/build_apk.sh android-arm64 --split-per-abi --build-name "0.1.$n" --build-number "$n"
+
+      - name: Sign public UI and check release identity
+        working-directory: ui
+        env:
+          KEYSTORE: ${{ secrets.LOOM_KEYSTORE_B64 }}
+          PASSWORD: ${{ secrets.LOOM_KEYSTORE_PASSWORD }}
+        run: |
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/loom-ui.XXXXXX")
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE" | base64 -d > "$key"
+          tools="$ANDROID_HOME/build-tools/36.1.0"
+          apk=build/loom-ui-arm64-v8a.apk
+          java -Xmx256m -jar "$tools/lib/apksigner.jar" sign --ks "$key" --ks-key-alias loom --ks-pass env:PASSWORD --out "$apk" build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          python3 ../tool/fdroid/import_loom.py verify "$apk" "$tools" "$(git rev-list --first-parent --count "$GITHUB_SHA")"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: loom-ui-arm64-v8a-attempt-${{ github.run_attempt }}
+          path: ui/build/loom-ui-arm64-v8a.apk
           if-no-files-found: error

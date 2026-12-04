@@ -4,6 +4,8 @@ A Flutter client of the sibling Rust SDK binding. Launch restores the stored dev
 
 Use JDK 21 (required by the Android lint tooling), the NDK and Rust Android targets from `app/`. From `ui/`, run `flutter pub get`, `flutter analyze`, `flutter test`, then `LOOM_JDK21=/path/to/jdk-21 tool/build_apk.sh android-arm64,android-x64`. The script refuses any other JDK: on JDK 17 (the lab FHS env's default) AGP 9.3's release lint crashes in whichever plugin it analyses first with `NoSuchMethodError: List.removeLast()`. It also defaults `CARGO_BUILD_JOBS` to 2; on a shared runner, also cap Gradle (`org.gradle.workers.max=2`, `-Xmx2g`) and don't run it alongside another Rust build. The APK uses the debug signing key for sideloading only.
 
+For signed arm64 updates from `main`, see [public F-Droid delivery and importer installation](../tool/fdroid/README.md).
+
 ## Web
 
 The web build runs the same Rust core (matrix-rust-sdk through flutter_rust_bridge) compiled to `wasm32-unknown-unknown`; there is no separate Dart Matrix client.
