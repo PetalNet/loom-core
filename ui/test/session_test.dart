@@ -14,6 +14,7 @@ import "package:loom_ui_shell/main.dart" show LoomApp;
 import "package:loom_ui_shell/message_parts.dart";
 import "package:loom_ui_shell/mock.dart";
 import "package:loom_ui_shell/onboarding.dart";
+import "package:loom_ui_shell/photo.dart";
 import "package:loom_ui_shell/providers.dart";
 import "package:loom_ui_shell/select_text.dart";
 import "package:loom_ui_shell/style.dart";
@@ -109,8 +110,60 @@ class _RunTimeline extends MockLoom {
   ]);
 }
 
+class _PeerRun extends MockLoom {
+  @override
+  Stream<List<TimelineEntry>> timeline({required String roomId}) => Stream.value([
+    for (final i in [1, 2]) TimelineEntry(
+      id: "peer$i", sender: "@peer:example.org", senderName: "Peer", senderAvatar: "grass",
+      body: "bubble $i", isOwn: false, kind: "text", ts: BigInt.from(i * 1000),
+      edited: false, reactions: const {}, myReactions: const [], reactionStates: const {},
+      reactionBridge: const {}, tapbacks: const {}, readBy: const [], readReceipts: const [],
+    ),
+  ]);
+}
+
 void main() {
   ageTests();
+  testWidgets("DM rows omit identity; groups bookend the same sender run", (tester) async {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel("com.llfbandit.record/messages"), (_) async => null,
+    );
+    final s = _PeerRun();
+    for (final id in ["theo", "weekenders"]) {
+      final p = s.book.contacts.firstWhere((p) => p.id == id);
+      await tester.pumpWidget(ProviderScope(
+        overrides: [accountProvider.overrideWithBuild((_, _) => s)],
+        child: MaterialApp(home: Conversation(key: ValueKey(id), session: s, person: p, tick: () {})),
+      ));
+      await tester.pumpAndSettle();
+      final name = find.text("Peer");
+      final face = find.descendant(of: find.byType(ListView), matching: find.byType(MatrixPhoto));
+      check(find.text("bubble 1")).findsOne();
+      check(find.text("bubble 2")).findsOne();
+      if (id == "theo") {
+        check(name).findsNothing();
+        check(face).findsNothing();
+      } else {
+        check(name).findsOne();
+        check(face).findsOne();
+        check(tester.getBottomLeft(name).dy).isLessThan(tester.getTopLeft(find.text("bubble 1")).dy);
+        check(tester.getCenter(face).dy).isGreaterThan(tester.getBottomLeft(find.text("bubble 1")).dy);
+      }
+    }
+  });
+
+  test("Beeper protocol aliases resolve to bundled network marks", () async {
+    for (final (id, expected) in [
+      ("gmessages-sms", Network.messages), ("gmessages-rcs", Network.messages),
+      ("gvoice", Network.voice), ("instagramgo", Network.instagram), ("meta", Network.messenger),
+      ("facebookgo", Network.messenger), ("sh-unknown", Network.bridge),
+    ]) {
+      check(networkOf(id)).equals(expected);
+    }
+    for (final n in Network.values) {
+      check((await rootBundle.load("assets/badges/${n.badge}")).lengthInBytes).isGreaterThan(0);
+    }
+  });
   testWidgets("verification belongs to this device, not the account", (tester) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();

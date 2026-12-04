@@ -135,18 +135,36 @@ Stream<List<T>> applyEdits<T>(Stream<ListEdit<T>> edits) =>
     });
 
 enum Network {
-  matrix("Matrix"),
-  chat("Google Chat"),
-  discord("Discord"),
-  instagram("Instagram"),
-  voice("Google Voice"),
+  matrix("Matrix", "matrix.svg"),
+  chat("Google Chat", "google-chat.svg"),
+  discord("Discord", "discord.svg"),
+  instagram("Instagram", "instagram.svg"),
+  voice("Google Voice", "google-voice.svg"),
+  messages("Google Messages", "google-messages.svg"),
+  messenger("Messenger", "messenger.svg"),
+  signal("Signal", "signal.svg"),
+  slack("Slack", "slack.svg"),
+  telegram("Telegram", "telegram.svg"),
+  whatsapp("WhatsApp", "whatsapp.svg"),
+  linkedin("LinkedIn", "linkedin.svg"),
+  twitter("X", "x.svg"),
+  bluesky("Bluesky", "bluesky.svg"),
+  imessage("iMessage", "imessage.svg"),
+  irc("IRC", "irc.png"),
+  teams("Microsoft Teams", "teams.svg"),
+  groupme("GroupMe", "groupme.svg"),
+  tumblr("Tumblr", "tumblr-automattic.svg"),
+  line("LINE", "line.svg"),
+  wechat("WeChat", "wechat.svg"),
+  viber("Viber", "viber.svg"),
 
   /// A bridge Loom has no mark for yet.
-  bridge("Bridge");
+  bridge("Bridge", "generic-matrix-bridge.svg");
 
-  new(this.label);
+  new(this.label, this.badge);
 
   final String label;
+  final String badge;
 }
 
 enum Kind { chats, channels, agents }
@@ -208,12 +226,30 @@ typedef ThreadRow = ({
 });
 
 /// Maps the core's bridge protocol ID to a Network.
-Network networkOf(String protocol) => switch (protocol) {
+Network networkOf(String protocol) => switch (protocol.trim().toLowerCase()) {
   "matrix" => Network.matrix,
   "googlechat" || "gchat" => Network.chat,
-  "gvoice" => Network.voice,
-  "instagram" || "instagramgo" || "meta" => Network.instagram,
+  "gvoice" || "googlevoice" => Network.voice,
+  "gmessages" || "gmessages-sms" || "gmessages-rcs" || "mautrix-gmessages" ||
+  "googlemessages" || "rcs" || "sms" => Network.messages,
+  "instagram" || "instagramgo" => Network.instagram,
   "discord" || "discordgo" => Network.discord,
+  "facebook" || "facebookgo" || "meta" || "messenger" => Network.messenger,
+  "signal" || "signalgo" => Network.signal,
+  "slack" || "slackgo" => Network.slack,
+  "telegram" || "telegramgo" => Network.telegram,
+  "whatsapp" => Network.whatsapp,
+  "linkedin" => Network.linkedin,
+  "twitter" || "twittergo" || "x" => Network.twitter,
+  "bluesky" || "bsky" => Network.bluesky,
+  "imessage" || "imessagego" || "bluebubbles" => Network.imessage,
+  "irc" || "heisenbridge" => Network.irc,
+  "msteams" || "teams" || "go.mau.fi/mautrix-teams" => Network.teams,
+  "groupme" => Network.groupme,
+  "tumblr" => Network.tumblr,
+  "line" => Network.line,
+  "wechat" => Network.wechat,
+  "viber" => Network.viber,
   _ => Network.bridge,
 };
 

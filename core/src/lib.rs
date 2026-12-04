@@ -636,6 +636,8 @@ impl LoomClient {
             loop {
                 changes.mark_unchanged();
                 let latest = client.latest_events().await;
+                let accounts = client.account().account_data_raw("com.beeper.bridge_state".into()).await
+                    .ok().flatten().and_then(|raw| raw.deserialize_as::<serde_json::Value>().ok()).unwrap_or_default();
                 let mut out = Vec::new();
                 for room in client.joined_rooms().into_iter().chain(client.invited_rooms()) {
                     if let Some(latest) = latest
@@ -644,7 +646,7 @@ impl LoomClient {
                     {
                         listening.insert(room.room_id().to_owned());
                     }
-                    out.push(summarize(&room).await);
+                    out.push(summarize(&room, &accounts).await);
                 }
                 // Sequence numbers and Unix timestamps are different units.
                 // Keep timestamp-only rooms in their chronological slots;
@@ -1430,7 +1432,10 @@ pub(crate) async fn bridge_bots(room: &matrix_sdk::Room) -> std::collections::Ha
 /// whether the bridge calls the room a DM, and the DM ghost's handles.
 struct Bridge {
     network: String,
-    dm: bool,
+    direct: Option<bool>,
+    name: Option<String>,
+    peer: Option<matrix_sdk_base::RoomHero>,
+    excluded: std::collections::HashSet<String>,
     /// A guild channel, not a DM or group DM (mautrix-discord sets the
     /// guild as `network` and marks DMs and group DMs as room_type dm).
     channel: bool,
@@ -1439,30 +1444,81 @@ struct Bridge {
     identifiers: Vec<String>,
 }
 
-async fn bridge_info(room: &matrix_sdk::Room) -> Bridge {
+async fn bridge_info(room: &matrix_sdk::Room, accounts: &serde_json::Value) -> Bridge {
     let mut network = None;
     let mut dm = false;
     let mut channel = false;
-    for kind in ["m.bridge", "uk.half-shot.bridge"] {
+    let mut direct = None;
+    let mut legacy_dm = false;
+    let mut legacy_peer = None;
+    let mut excluded = std::collections::HashSet::new();
+    let mut local_ids = Vec::new();
+    let mut bridged = false;
+    for kind in ["m.bridge", "uk.half-shot.bridge", "com.beeper.bridge"] {
         for e in raw_state(room, kind).await {
             let c = &e["content"];
-            dm |= c["com.beeper.room_type"] == "dm";
-            channel |= c["protocol"]["id"].as_str().is_some_and(|p| p.contains("discord"))
-                && c["network"]["id"].as_str().is_some_and(|g| !g.is_empty())
-                && c["com.beeper.room_type"] != "dm";
+            if c.as_object().is_none_or(|c| c.is_empty()) { continue; }
+            bridged = true;
+            legacy_dm |= c["com.beeper.room_type"] == "dm";
+            if kind != "com.beeper.bridge" {
+                dm |= c["com.beeper.room_type"] == "dm";
+                channel |= c["protocol"]["id"].as_str().is_some_and(|p| p.contains("discord"))
+                    && c["network"]["id"].as_str().is_some_and(|g| !g.is_empty())
+                    && c["com.beeper.room_type"] != "dm";
+            }
+            if let Some(t) = c["com.beeper.room_type.v2"].as_str() {
+                direct = Some(t == "dm");
+            }
+            let account = c["com.beeper.bridge_name"].as_str().and_then(|k| accounts["bridges"].get(k));
             // Beeper's per-account rooms carry a bridge UUID, not a protocol.
             let id = c["protocol"]["id"].as_str().filter(|id| !id.is_empty() && !(id.len() == 36 && id.matches('-').count() == 4));
             if network.is_none() {
-                network = id.map(ToOwned::to_owned);
+                network = id.or_else(|| account?["bridgeState"]["bridgeType"].as_str()).map(str::to_owned);
+            }
+            if let Some(bot) = c["bridgebot"].as_str() {
+                excluded.insert(bot.to_owned());
+                let Some((local, server)) = bot.split_once(':') else { continue };
+                let Some(prefix) = local.strip_suffix("bot") else { continue };
+                let namespace = format!("{prefix}_");
+                let mut logins = account.and_then(|a| a["remoteState"].as_object()).into_iter()
+                    .flat_map(|states| states.values()).filter_map(|s| s["remote_id"].as_str())
+                    .filter(|id| !id.is_empty()).peekable();
+                if logins.peek().is_none() {
+                    // Without account state, require the ghost profile to confirm the portal receiver.
+                    if let Some(receiver) = c["channel"]["fi.mau.receiver"].as_str().filter(|id| !id.is_empty()) {
+                        local_ids.push((namespace.clone(), server.to_owned(), receiver.to_owned()));
+                    }
+                } else {
+                    for remote in logins {
+                        excluded.insert(format!("{namespace}{remote}:{server}"));
+                        local_ids.push((namespace.clone(), server.to_owned(), remote.to_owned()));
+                    }
+                }
+                // Legacy mautrix-googlechat creates a 1:1 portal as the other person's ghost.
+                if id == Some("googlechat") && c["channel"]["id"].as_str().is_some_and(|s| s.starts_with("dm:"))
+                    && let Some(creator) = c["creator"].as_str()
+                    && creator.split_once(':').is_some_and(|(l, s)| l.starts_with(&namespace) && s == server)
+                {
+                    legacy_peer = Some(creator.to_owned());
+                }
+            }
+        }
+    }
+    if bridged {
+        for e in raw_state(room, "io.element.functional_members").await {
+            if let Some(members) = e["content"]["service_members"].as_array() {
+                excluded.extend(members.iter().filter_map(|id| id.as_str().map(str::to_owned)));
             }
         }
     }
     let mut identifiers = Vec::new();
+    let mut peers = Vec::new();
     let (mut others, mut bots) = (0, 0);
     let mut own_join = false;
     let joined = room.joined_members_count();
-    // Bridged DMs are small; skip the member scan for big groups.
-    if dm || joined <= 4 {
+    // Server/management classification keeps its original bounded scan.
+    let classify_roster = dm || joined <= 4;
+    if classify_roster || (bridged && (direct == Some(true) || room.name().is_none())) {
         for m in raw_state(room, "m.room.member").await {
             let Some(user) = m["state_key"].as_str() else { continue };
             let c = &m["content"];
@@ -1479,8 +1535,23 @@ async fn bridge_info(room: &matrix_sdk::Room) -> Bridge {
             others += 1;
             if c["com.beeper.bridge.is_bridge_bot"] == true {
                 bots += 1;
+                excluded.insert(user.to_owned());
                 continue;
             }
+            let Some((local, server)) = user.split_once(':') else { continue };
+            if legacy_peer.as_deref() != Some(user) && (excluded.contains(user)
+                || local_ids.iter().any(|(ns, host, remote)| server == host && local.starts_with(ns)
+                    && c["com.beeper.bridge.remote_id"].as_str() == Some(remote))) {
+                excluded.insert(user.to_owned());
+                continue;
+            }
+            if bridged && let Ok(id) = matrix_sdk::ruma::UserId::parse(user) {
+                peers.push(matrix_sdk_base::RoomHero {
+                    display_name: Some(c["displayname"].as_str().filter(|s| !s.is_empty()).unwrap_or(id.localpart()).to_owned()),
+                    avatar_url: c["avatar_url"].as_str().map(Into::into), user_id: id,
+                });
+            }
+            if legacy_peer.as_deref().is_some_and(|peer| peer != user) { continue; }
             if let Some(ids) = c["com.beeper.bridge.identifiers"].as_array() {
                 identifiers.extend(ids.iter().filter_map(|v| v.as_str().map(ToOwned::to_owned)));
             }
@@ -1488,10 +1559,30 @@ async fn bridge_info(room: &matrix_sdk::Room) -> Bridge {
     }
     // A bot may be the only *known* peer in a lazy-loaded room. Only move
     // the room out of Chats when its joined roster accounts for the summary.
-    let bot = !dm && !channel && room.state() == matrix_sdk::RoomState::Joined
+    let bot = classify_roster && !dm && !channel && room.state() == matrix_sdk::RoomState::Joined
         && room.is_state_fully_synced() && own_join && others > 0
         && bots == others && others + 1 == joined && room.invited_members_count() == 0;
-    Bridge { network: network.unwrap_or_else(|| "matrix".to_owned()), dm, channel: channel && !dm, bot, identifiers }
+    let complete = own_join && others + 1 == joined && room.invited_members_count() == 0;
+    let peer = if let Some(user) = &legacy_peer {
+        peers.iter().find(|p| p.user_id.as_str() == user).cloned()
+    } else if peers.len() == 1 && complete { peers.first().cloned() } else { None };
+    if direct.is_none() {
+        if legacy_peer.is_some() { direct = Some(true); }
+        else if legacy_dm { direct = Some(!complete || peers.len() <= 1); }
+    }
+    // An incomplete roster can include several unidentified ghosts. Don't link
+    // those accounts to one contact merely because the portal declares a DM.
+    if bridged && peer.is_none() { identifiers.clear(); }
+    let name = if room.name().is_some() || room.canonical_alias().is_some() { None }
+        else if legacy_peer.is_some() { peer.as_ref().and_then(|p| p.display_name.clone()) }
+        else if bridged && complete && !peers.is_empty() && peers.len() < others as usize {
+            let count = peers.len() as u64 + 1;
+            peers.sort_by(|a, b| a.user_id.cmp(&b.user_id));
+            peers.truncate(5);
+            Some(matrix_sdk_base::Room::compute_display_name_with_fields(None, None, peers, count).to_string())
+        } else { None };
+    Bridge { network: network.unwrap_or_else(|| if bridged { "bridge" } else { "matrix" }.to_owned()),
+        direct, name, peer, excluded, channel: channel && !dm, bot, identifiers }
 }
 
 const FILL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
@@ -1613,7 +1704,7 @@ async fn has_preview(room: &matrix_sdk::Room) -> bool {
     }
 }
 
-async fn summarize(room: &matrix_sdk::Room) -> RoomSummary {
+async fn summarize(room: &matrix_sdk::Room, accounts: &serde_json::Value) -> RoomSummary {
     let name = match room.cached_display_name() {
         Some(n) => n.to_string(),
         None => room.display_name().await.map(|n| n.to_string()).unwrap_or_else(|e| {
@@ -1659,19 +1750,22 @@ async fn summarize(room: &matrix_sdk::Room) -> RoomSummary {
     {
         (last_sender, last_message, last_ts, order) = (sender, Some(text), ts, seq);
     }
-    let bridge = bridge_info(room).await;
+    let bridge = bridge_info(room, accounts).await;
     let is_channel = bridge.channel;
-    let is_direct = bridge.dm || room.is_direct().await.unwrap_or(false);
+    let is_direct = match bridge.direct { Some(value) => value, None => room.is_direct().await.unwrap_or(false) };
     let (network, dm_identifiers) =
         (bridge.network, if is_direct { bridge.identifiers } else { Vec::new() });
     let avatar = match room.avatar_url() {
         Some(u) => Some(u),
-        None if is_direct => dm_avatar(room).await,
+        None if is_direct => match &bridge.peer {
+            Some(p) if p.avatar_url.is_some() => p.avatar_url.clone(),
+            peer => dm_avatar(room, &bridge.excluded, peer.as_ref().map(|p| p.user_id.as_str())).await,
+        },
         None => None,
     };
     RoomSummary {
         id: room.room_id().to_string(),
-        name,
+        name: bridge.name.unwrap_or(name),
         last_sender,
         last_message,
         last_ts,
@@ -1697,8 +1791,12 @@ async fn summarize(room: &matrix_sdk::Room) -> RoomSummary {
 
 /// A DM's partner's avatar: from the room's heroes, else their member
 /// event in the store (bridged DMs often send only that).
-async fn dm_avatar(room: &matrix_sdk::Room) -> Option<matrix_sdk::ruma::OwnedMxcUri> {
-    let heroes = room.heroes().await;
+async fn dm_avatar(room: &matrix_sdk::Room, excluded: &std::collections::HashSet<String>, peer: Option<&str>) -> Option<matrix_sdk::ruma::OwnedMxcUri> {
+    let mut heroes = room.heroes().await;
+    heroes.retain(|h| match peer {
+        Some(id) => h.user_id.as_str() == id,
+        None => !excluded.contains(h.user_id.as_str()),
+    });
     if let Some(u) = heroes.iter().find_map(|h| h.avatar_url.clone()) {
         return Some(u);
     }
@@ -1765,7 +1863,7 @@ mod tests {
                 }
             }).await.unwrap();
             loom.fill_preview(room.room_id().as_str()).await.unwrap();
-            let row = super::summarize(&room).await;
+            let row = super::summarize(&room, &serde_json::Value::Null).await;
             assert_eq!((row.last_message, row.last_ts), (Some(body), Some(ts)));
         }
     }
@@ -1805,8 +1903,75 @@ mod tests {
         for (name, channel, management) in [("management", false, true), ("channel", true, false),
             ("dm", false, false), ("invite", false, false), ("partial", false, false), ("noself", false, false)] {
             let id = RoomId::parse(format!("!{name}:loom.test")).unwrap();
-            let row = super::summarize(&client.get_room(&id).unwrap()).await;
+            let row = super::summarize(&client.get_room(&id).unwrap(), &serde_json::Value::Null).await;
             assert_eq!((row.is_channel, row.is_bridge_bot), (channel, management), "{name}");
+        }
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    #[tokio::test]
+    async fn bridge_portals_keep_remote_peers_not_local_helpers() {
+        use matrix_sdk::{ruma::RoomId, test_utils::mocks::MatrixMockServer};
+        use serde_json::json;
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let mut rooms = json!({});
+        let mut accounts = json!({"bridges": {}});
+        let protocols = ["googlechat", "gmessages-sms", "gmessages-rcs", "gvoice", "discordgo", "instagramgo",
+            "facebookgo", "signal", "slackgo", "telegram", "whatsapp", "linkedin", "twitter", "bluesky", "imessagego",
+            "heisenbridge", "msteams", "groupme", "tumblr", "line", "wechat", "viber"];
+        for p in protocols {
+            let room = format!("!{p}:loom.test");
+            let ns = format!("sh-{p}");
+            let bot = format!("@{ns}bot:beeper.local");
+            let own = format!("@{ns}_11:beeper.local");
+            let remote = format!("@{ns}_22:beeper.local");
+            let member = |id: &str, label: &str| json!({"type": "m.room.member", "sender": id, "state_key": id,
+                "origin_server_ts": 1, "event_id": format!("${p}-{id}"), "content": {"membership": "join", "displayname": label,
+                "avatar_url": format!("mxc://loom.test/{label}"), "com.beeper.bridge.identifiers": [format!("mailto:{label}@example.org")]}});
+            let mut c = json!({"protocol": {"id": p}, "com.beeper.bridge_name": ns, "bridgebot": bot,
+                "creator": bot, "com.beeper.room_type": "dm", "com.beeper.room_type.v2": "dm"});
+            let group = p == "gmessages-rcs";
+            if group { c["com.beeper.room_type.v2"] = json!("group_dm"); }
+            if p == "discordgo" { c["protocol"]["id"] = json!("12345678-1234-1234-1234-123456789abc"); }
+            if p == "googlechat" {
+                c.as_object_mut().unwrap().remove("com.beeper.room_type");
+                c.as_object_mut().unwrap().remove("com.beeper.room_type.v2");
+                c["creator"] = json!(remote);
+                c["channel"] = json!({"id": "dm:example"});
+            }
+            let mut own_member = member(&own, "MyGhost");
+            if p == "gmessages-sms" {
+                c["channel"]["fi.mau.receiver"] = json!("account-77");
+                own_member["content"]["com.beeper.bridge.remote_id"] = json!("account-77");
+            }
+            let mut events = vec![member(client.user_id().unwrap().as_str(), "Me"), member(&bot, "Bot"),
+                own_member, member(&remote, "Remote"), json!({"type": if p == "signal" {"com.beeper.bridge"} else {"m.bridge"},
+                "state_key": ns, "event_id": format!("${p}-portal"), "sender": bot, "origin_server_ts": 1, "content": c})];
+            if group { events.push(member("@weatherbot:beeper.local", "Second")); }
+            if p == "slackgo" {
+                events.push(json!({"type": "io.element.functional_members", "state_key": "", "event_id": "$functional",
+                    "sender": bot, "origin_server_ts": 1, "content": {"service_members": [bot, own]}}));
+            } else if p != "googlechat" && p != "gmessages-sms" {
+                accounts["bridges"][&ns] = json!({"bridgeState": {"bridgeType": p}, "remoteState": {"11": {"remote_id": "11"}}});
+            }
+            rooms[room] = json!({"summary": {"m.joined_member_count": if group {5} else {4}}, "state": {"events": events}});
+        }
+        server.mock_sync().respond_with_code_and_json(200, json!({"next_batch": "s1", "rooms": {"join": rooms}})).mount().await;
+        client.sync_once(Default::default()).await.unwrap();
+        for p in protocols {
+            let room_id = RoomId::parse(format!("!{p}:loom.test")).unwrap();
+            let row = super::summarize(&client.get_room(&room_id).unwrap(), &accounts).await;
+            assert_eq!(row.network, p);
+            if p == "gmessages-rcs" {
+                assert!(!row.is_direct && row.dm_identifiers.is_empty() && row.avatar.is_none());
+                assert_eq!(row.name, "Remote, Second");
+            } else {
+                assert!(row.is_direct, "{p}");
+                assert_eq!(row.name, "Remote", "{p}");
+                assert_eq!(row.dm_identifiers, ["mailto:Remote@example.org"], "{p}");
+                assert!(row.avatar.unwrap().contains("mxc://loom.test/Remote"), "{p}");
+            }
         }
     }
 
@@ -1875,7 +2040,7 @@ mod tests {
         let p = loom.fill_progress();
         assert_eq!((p.done, p.total), (2, 2));
         assert_eq!(p.timed_out, vec!["!slow:loom.test".to_owned()]);
-        let fast = super::summarize(&loom.room("!fast:loom.test").unwrap()).await;
+        let fast = super::summarize(&loom.room("!fast:loom.test").unwrap(), &serde_json::Value::Null).await;
         assert_eq!(fast.last_message.as_deref(), Some("hi"));
     }
 

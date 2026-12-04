@@ -480,13 +480,12 @@ Color ink(Network n) => switch (n) {
   Network.discord => const Color(0xff8c9eff),
   Network.instagram => const Color(0xffe1306c),
   Network.voice => const Color(0xff34a853),
-  Network.bridge => const Color(0xffc4c6cf),
+  _ => const Color(0xffc4c6cf),
 };
 
 /// A network badge: the real app icon in Beeper's rounded-square style
 /// (locked 12-02 18:52 to 18:57; icons from the design lab set, NAS
-/// loom/icons). Google Voice has no mark in the set yet, so it uses Google
-/// Messages'; unknown bridges use the generic bridge mark.
+/// loom/icons). Only unrecognized protocols use the generic bridge mark.
 class Mark extends StatelessWidget {
   const new(this.net, {this.size = 20, this.element = false, super.key});
   final Network net;
@@ -498,15 +497,10 @@ class Mark extends StatelessWidget {
     image: true,
     child: element
         ? SvgPicture.asset("assets/element.svg", width: size, height: size)
+        : net.badge.endsWith(".png")
+        ? Image.asset("assets/badges/${net.badge}", width: size, height: size)
         : SvgPicture.asset(
-            "assets/badges/${switch (net) {
-              Network.matrix => "matrix",
-              Network.chat => "google-chat",
-              Network.discord => "discord",
-              Network.instagram => "instagram",
-              Network.voice => "google-messages",
-              Network.bridge => "generic-matrix-bridge",
-            }}.svg",
+            "assets/badges/${net.badge}",
             width: size,
             height: size,
           ),

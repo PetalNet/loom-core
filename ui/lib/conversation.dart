@@ -1080,7 +1080,8 @@ class _ConversationState extends ConsumerState<Conversation> {
                               }
                               if (typers.isNotEmpty && k == 0) {
                                 return _TypingBubble(
-                                  face: _SenderFace(
+                                  face: !group || list.lastOrNull?.sender == typers.first.userId
+                                      ? null : _SenderFace(
                                     session: widget.session,
                                     name: typers.first.name,
                                     avatar: typers.first.avatar,
@@ -1115,14 +1116,9 @@ class _ConversationState extends ConsumerState<Conversation> {
                               final next = i + 1 < list.length
                                   ? list[i + 1]
                                   : null;
-                              // Every chat, DMs too (Parker's Beeper comparison, 12-03).
-                              final face = !own;
+                              final face = !own && rooms[e.roomId]?.isDirect == false;
                               final firstInRun = !_sameRun(prev, e);
                               final joinsNext = _sameRun(e, next);
-                              final lastInRun =
-                                  !joinsNext &&
-                                  !(next == null &&
-                                      typers.any((t) => t.userId == e.sender));
                               final taps = tapbacksOf(e);
                               final below = footer(e, taps);
                               // Identity still groups names and faces across a footer;
@@ -1201,12 +1197,12 @@ class _ConversationState extends ConsumerState<Conversation> {
                                             dayLabel(e.time, DateTime.now()),
                                           ),
                                         // A 1:1 header already says who it is.
-                                        if (group && face && firstInRun)
+                                        if (face && firstInRun)
                                           _SenderName(e),
                                         _withFace(
                                           session: widget.session,
                                           face: face,
-                                          shown: lastInRun,
+                                          shown: !joinsNext,
                                           e: e,
                                           child: SwipeToReply(
                                             own: own,
