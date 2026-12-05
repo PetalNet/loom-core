@@ -63,12 +63,12 @@ void main() {
       ),
     );
     final list = find.byWidgetPredicate(
-      (w) => w is ListView && w.scrollDirection == Axis.vertical,
+      (w) => w is CustomScrollView && w.reverse,
     );
     expect(t.getRect(top).top, t.getRect(list).top);
     expect(bottom, findsNothing);
 
-    final scroll = t.widget<ListView>(list).controller!;
+    final scroll = t.widget<CustomScrollView>(list).controller!;
     expect(scroll.position.maxScrollExtent, greaterThan(260));
     scroll.jumpTo(260);
     await t.pumpAndSettle();
