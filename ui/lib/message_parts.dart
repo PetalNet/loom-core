@@ -550,7 +550,7 @@ class _ThreadPainter extends CustomPainter {
     final px = rtl ? size.width - x : x;
     final dir = rtl ? -1.0 : 1.0;
     final mid = bubbleCenter?.call() ?? size.height / 2;
-    final r = math.min<double>(12, math.min(mid, size.height - mid));
+    final r = math.min<double>(16, math.min(mid, size.height - mid));
     final paint = Paint()
       ..color = color
       ..strokeWidth = 2.75

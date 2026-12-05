@@ -8,54 +8,46 @@ import "package:loom_ui_shell/providers.dart";
 import "package:loom_ui_shell/style.dart";
 
 void main() {
-  testWidgets("retapping a quote renews its flash, then fades in place", (
-    t,
-  ) async {
+  final session = MockLoom();
+  final person = session.book.contacts.firstWhere((p) => p.id == "ines");
+  final room = person.routes.first.roomId;
+  Event event(String id, {ReplyQuote? reply}) => (
+    id: id,
+    roomId: room,
+    eventId: id,
+    body: id,
+    time: DateTime(2026),
+    delivery: Delivery.received,
+    readAt: null,
+    media: null,
+    geo: null,
+    reply: reply,
+    sender: "@sender:example.org",
+    senderName: null,
+    senderAvatar: null,
+    readers: [],
+    reactions: {},
+    myReactions: {},
+    tapbacks: {},
+    rejected: null,
+  );
+  final reply = event(
+    "reply",
+    reply: const ReplyQuote(eventId: "original", body: "quoted text"),
+  );
+  Future<void> show(WidgetTester t, List<Event> events) async {
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel("com.llfbandit.record/messages"),
       (_) async => null,
-    );
-    final session = MockLoom();
-    final person = session.book.contacts.firstWhere((p) => p.id == "ines");
-    final room = person.routes.first.roomId;
-    Event event(String id, {ReplyQuote? reply}) => (
-      id: id,
-      roomId: room,
-      eventId: id,
-      body: id,
-      time: DateTime(2026),
-      delivery: Delivery.received,
-      readAt: null,
-      media: null,
-      geo: null,
-      reply: reply,
-      sender: "@sender:example.org",
-      senderName: null,
-      senderAvatar: null,
-      readers: [],
-      reactions: {},
-      myReactions: {},
-      tapbacks: {},
-      rejected: null,
     );
     await t.pumpWidget(
       ProviderScope(
         overrides: [
           accountProvider.overrideWithBuild((_, _) => session),
-          mergedConversationProvider(session, person.id).overrideWithValue(
-            AsyncData(
-              [
-                event("original"),
-                event(
-                  "reply",
-                  reply: const ReplyQuote(
-                    eventId: "original",
-                    body: "quoted text",
-                  ),
-                ),
-              ].toIList(),
-            ),
-          ),
+          mergedConversationProvider(
+            session,
+            person.id,
+          ).overrideWithValue(AsyncData(events.toIList())),
         ],
         child: MaterialApp(
           home: Conversation(
@@ -67,6 +59,21 @@ void main() {
         ),
       ),
     );
+  }
+
+  testWidgets("a reply right under its original shows no quote", (t) async {
+    await show(t, [event("original"), reply]);
+    await t.pumpAndSettle();
+    expect(find.text("quoted text"), findsNothing);
+    await show(t, [event("original"), event("between"), reply]);
+    await t.pumpAndSettle();
+    expect(find.text("quoted text"), findsOneWidget);
+  });
+
+  testWidgets("retapping a quote renews its flash, then fades in place", (
+    t,
+  ) async {
+    await show(t, [event("original"), event("between"), reply]);
     await t.pumpAndSettle();
     final row = find
         .ancestor(
