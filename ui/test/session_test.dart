@@ -281,6 +281,42 @@ void main() {
       check(corners(3).topRight.x).equals(r);
     }
   });
+  testWidgets("pins preview only unread messages from others", (tester) async {
+    final session = MockLoom();
+    const milo = "!milo-discord:example.org";
+    const ownMessage = "I'll bring the prints.";
+    const readPreview = "Recorder’s ready.";
+    const unreadPreview = "Found it!";
+
+    // Iris still has an unread when the latest message becomes our own.
+    await session.sendText(
+      roomId: "!iris-discord:example.org",
+      body: ownMessage,
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [accountProvider.overrideWithBuild((_, _) => session)],
+        child: const LoomApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    check(find.text("Milo")).findsOne();
+    check(find.text("Theo")).findsOne();
+    check(find.text("Iris")).findsOne();
+    check(find.text(unreadPreview)).findsOne();
+    check(find.text(readPreview)).findsNothing();
+    check(find.text(ownMessage)).findsNothing();
+
+    await session.markRead(roomId: milo);
+    await tester.pumpAndSettle();
+    check(find.text("Milo")).findsOne();
+    check(find.text(unreadPreview)).findsNothing();
+
+    // Unpinned rows keep their preview line.
+    check(find.text("Here’s the track I meant.")).findsOne();
+  });
+
   testWidgets(
     "last chat clears the floating bar; Low and Archive are in Search",
     (tester) async {

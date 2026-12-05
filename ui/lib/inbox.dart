@@ -367,17 +367,21 @@ class Inbox extends HookConsumerWidget {
                                       ),
                                     ),
                                     const SizedBox(height: 2),
-                                    Text(
-                                      r.latest.body,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      textAlign: TextAlign.center,
-                                      style: type(
-                                        12,
-                                        FontWeight.w400,
-                                        muted(c),
+                                    // Only new messages from others earn a
+                                    // pin a preview line (Parker 12-04).
+                                    if (unread > 0 &&
+                                        r.latest.delivery == Delivery.received)
+                                      Text(
+                                        r.latest.body,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        textAlign: TextAlign.center,
+                                        style: type(
+                                          12,
+                                          FontWeight.w400,
+                                          muted(c),
+                                        ),
                                       ),
-                                    ),
                                   ],
                                 ),
                               ),
