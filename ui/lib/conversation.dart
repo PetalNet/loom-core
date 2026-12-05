@@ -30,6 +30,7 @@ import "message_menu.dart";
 import "message_parts.dart";
 import "photo.dart";
 import "providers.dart";
+import "save_attachment.dart";
 import "saved_identity.dart"
     if (dart.library.js_interop) "saved_identity_web.dart";
 import "select_text.dart";
@@ -675,6 +676,31 @@ class _ConversationState extends ConsumerState<Conversation> {
       saveDraft();
     } else if (_drafts.read(target.roomId).text.trim().isEmpty) {
       _drafts.write(target.roomId, text, reply);
+    }
+  }
+
+  /// Saves a file attachment's original bytes where the user picks (#92).
+  Future<void> download(MediaInfo media) async {
+    setState(() => error = null);
+    // Only the name: a bridged file name may carry a path.
+    final name = media.filename
+        .split(RegExp(r"[/\\]"))
+        .last
+        .replaceAll(RegExp(r"[\x00-\x1f\x7f]"), "")
+        .trim();
+    try {
+      await saveAttachment(
+        bytes: Uint8List.fromList(
+          await widget.session.mediaBytes(source: media.source),
+        ),
+        filename: switch (name) {
+          "" || "." || ".." => "attachment",
+          _ => name,
+        },
+        mimeType: media.mimetype ?? "application/octet-stream",
+      );
+    } on Object {
+      if (mounted) setState(() => error = "File not downloaded.");
     }
   }
 
@@ -2045,7 +2071,9 @@ class _ConversationState extends ConsumerState<Conversation> {
               media: media,
               onOpen: _viewable(media)
                   ? () => unawaited(openLightbox(e))
-                  : null,
+                  : MediaView.isTile(media)
+                  ? null
+                  : () => unawaited(download(media)),
             ),
           ),
           if (media.caption case final cap? when cap.trim().isNotEmpty) ...[

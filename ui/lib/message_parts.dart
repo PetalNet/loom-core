@@ -26,7 +26,8 @@ class MediaView extends HookWidget {
   /// Time and receipt, drawn on the tile's corner as a scrim pill.
   final Widget? corner;
 
-  /// Opens the lightbox; without it a tap opens a plain full-size view.
+  /// Opens the lightbox, or for a file saves it; without it a tap on a photo
+  /// opens a plain full-size view.
   final VoidCallback? onOpen;
 
   @override
@@ -82,15 +83,25 @@ class MediaView extends HookWidget {
     );
     final data = useFuture(bytes, preserveState: false);
     if (!isTile(media)) {
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Symbols.description_rounded, size: 20),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Text(media.filename, overflow: TextOverflow.ellipsis),
+      return Semantics(
+        button: onOpen != null,
+        child: MouseRegion(
+          cursor: onOpen == null ? MouseCursor.defer : SystemMouseCursors.click,
+          child: GestureDetector(
+            onTap: onOpen,
+            behavior: HitTestBehavior.opaque,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Symbols.description_rounded, size: 20),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(media.filename, overflow: TextOverflow.ellipsis),
+                ),
+              ],
+            ),
           ),
-        ],
+        ),
       );
     }
     final tile = SizedBox(
