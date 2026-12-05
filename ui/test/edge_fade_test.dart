@@ -73,6 +73,12 @@ void main() {
     scroll.jumpTo(260);
     await t.pumpAndSettle();
     expect(t.getRect(bottom).bottom, t.getRect(list).bottom);
+    // A short fade, not a band that hides history (Eli 12-05).
+    expect(t.getRect(bottom).height, lessThanOrEqualTo(16));
+    final fade =
+        (t.widget<DecoratedBox>(bottom).decoration as BoxDecoration).gradient!
+            as LinearGradient;
+    expect(fade.stops!.first, 0);
     expect(top, findsOneWidget);
 
     scroll.jumpTo(0);
