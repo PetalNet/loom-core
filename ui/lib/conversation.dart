@@ -328,6 +328,9 @@ class _ConversationState extends ConsumerState<Conversation> {
   final field = FocusNode();
   final emojiMenu = MenuController();
 
+  /// Wide layouts: the attach panel as a popover, open while [attaching].
+  final attachMenu = MenuController();
+
   static final _shortcode = RegExp(
     r"(?:^|\s):([a-z0-9_+\-]+)$",
     caseSensitive: false,
@@ -390,7 +393,8 @@ class _ConversationState extends ConsumerState<Conversation> {
   }
 
   /// The add button opens the attach panel; with the panel open it is the
-  /// keyboard button that closes it (stock2b, 5).
+  /// keyboard button that closes it (stock2b, 5). Wide layouts show the
+  /// panel as a popover over the add button.
   void attach() {
     widget.tick();
     if (attaching) {
@@ -423,7 +427,7 @@ class _ConversationState extends ConsumerState<Conversation> {
 
   Future<void> browse() async {
     try {
-      final files = await ImagePicker().pickMultiImage();
+      final files = await ImagePicker().pickMultipleMedia();
       if (mounted && files.isNotEmpty) addPhotos(files);
     } on Object {
       if (mounted) setState(() => error = "Could not open these photos.");
@@ -848,6 +852,25 @@ class _ConversationState extends ConsumerState<Conversation> {
   Widget build(BuildContext c) {
     final p = widget.person;
     final widePicker = isWide(c);
+    // The attach popover follows [attaching]; MenuController opens and
+    // closes outside build.
+    if ((widePicker && attaching) != attachMenu.isOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (isWide(context) && attaching) {
+          attachMenu.open();
+        } else {
+          attachMenu.close();
+        }
+      });
+    }
+    final attachPanel = AttachPanel(
+      picks: picks,
+      library: library,
+      onToggle: togglePick,
+      onBrowse: () => unawaited(browse()),
+      onAction: (a) => unawaited(attachAction(a)),
+    );
     final s = ref.watch(mergedConversationProvider(widget.session, p.id));
     final list = [
       for (final Event e in s.value?.unlock ?? const <Event>[])
@@ -1538,28 +1561,55 @@ class _ConversationState extends ConsumerState<Conversation> {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    SizedBox(
-                      height: 48,
-                      child: IconButton(
-                        tooltip: attaching ? "Keyboard" : "Attachments",
-                        color: attaching
-                            ? Theme.of(c).colorScheme.primary
-                            : Theme.of(c).colorScheme.onSurfaceVariant,
-                        onPressed:
-                            sending ||
-                                capturing ||
-                                voice != null ||
-                                document != null
-                            ? null
-                            : attach,
-                        icon: Badge.count(
-                          count: picks.length,
-                          isLabelVisible: picks.isNotEmpty,
-                          child: Icon(
-                            attaching
-                                ? Symbols.keyboard_rounded
-                                : Symbols.add_circle_rounded,
-                            size: 24,
+                    MenuAnchor(
+                      controller: attachMenu,
+                      onClose: () {
+                        if (attaching) setState(() => attaching = false);
+                      },
+                      // Above the composer, which grows by the staged row.
+                      alignmentOffset: Offset(
+                        0,
+                        -panelHeight - 56 - (picks.isEmpty ? 0 : stagedHeight),
+                      ),
+                      reservedPadding: const EdgeInsets.all(12),
+                      clipBehavior: Clip.antiAlias,
+                      style: const MenuStyle(
+                        shape: WidgetStatePropertyAll(
+                          RoundedRectangleBorder(
+                            borderRadius: BorderRadius.all(Radius.circular(16)),
+                          ),
+                        ),
+                        padding: WidgetStatePropertyAll(EdgeInsets.zero),
+                      ),
+                      menuChildren: [
+                        if (widePicker)
+                          SizedBox(width: 384, child: attachPanel),
+                      ],
+                      child: SizedBox(
+                        height: 48,
+                        child: IconButton(
+                          tooltip: attaching && !widePicker
+                              ? "Keyboard"
+                              : "Attachments",
+                          color: attaching
+                              ? Theme.of(c).colorScheme.primary
+                              : Theme.of(c).colorScheme.onSurfaceVariant,
+                          onPressed:
+                              sending ||
+                                  capturing ||
+                                  voice != null ||
+                                  document != null
+                              ? null
+                              : attach,
+                          icon: Badge.count(
+                            count: picks.length,
+                            isLabelVisible: picks.isNotEmpty,
+                            child: Icon(
+                              attaching && !widePicker
+                                  ? Symbols.keyboard_rounded
+                                  : Symbols.add_circle_rounded,
+                              size: 24,
+                            ),
                           ),
                         ),
                       ),
@@ -1621,6 +1671,11 @@ class _ConversationState extends ConsumerState<Conversation> {
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
+                              if (picks.isNotEmpty)
+                                StagedPicks(
+                                  picks: picks,
+                                  onRemove: togglePick,
+                                ),
                               if (editing ?? replyTo case final r?)
                                 Padding(
                                   padding: const EdgeInsets.fromLTRB(
@@ -1845,14 +1900,7 @@ class _ConversationState extends ConsumerState<Conversation> {
             ),
             if (panel && !widePicker)
               EmojiPanel(onPick: (e) => unawaited(pickEmoji(e))),
-            if (attaching)
-              AttachPanel(
-                picks: picks,
-                library: library,
-                onToggle: togglePick,
-                onBrowse: () => unawaited(browse()),
-                onAction: (a) => unawaited(attachAction(a)),
-              ),
+            if (attaching && !widePicker) attachPanel,
           ],
         ),
       ),
@@ -2120,6 +2168,7 @@ class _ConversationState extends ConsumerState<Conversation> {
       )
       ..add(DiagnosticsProperty<TextEditingController>("draft", draft))
       ..add(DiagnosticsProperty<MenuController>("emojiMenu", emojiMenu))
+      ..add(DiagnosticsProperty<MenuController>("attachMenu", attachMenu))
       ..add(DiagnosticsProperty<ScrollController>("scroll", scroll))
       ..add(
         DiagnosticsProperty<(String, String)?>("expanded", expanded),

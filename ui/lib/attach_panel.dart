@@ -8,15 +8,110 @@ import "package:photo_manager_image_provider/photo_manager_image_provider.dart";
 import "emoji_panel.dart" show panelHeight;
 import "style.dart";
 
-/// A picked file's thumbnail. On the web an XFile's path is a blob URL.
-Widget pickThumb(XFile x, {double? size}) => kIsWeb
+/// Whether a picked file is a video, by type or, where pickers leave the
+/// type out, by extension.
+bool isVideoPick(XFile x) =>
+    x.mimeType?.startsWith("video/") ??
+    RegExp(r"\.(mp4|m4v|mov|webm|3gp)$", caseSensitive: false).hasMatch(x.name);
+
+/// A picked file's thumbnail. On the web an XFile's path is a blob URL. A
+/// video has no decoded frame here, so it shows a play mark on a dark tile.
+Widget pickThumb(XFile x, {double? size}) => isVideoPick(x)
+    ? Container(
+        width: size,
+        height: size,
+        color: Colors.black87,
+        alignment: Alignment.center,
+        child: const Icon(
+          Symbols.play_circle_rounded,
+          color: Colors.white,
+          size: 28,
+        ),
+      )
+    : kIsWeb
     ? Image.network(x.path, width: size, height: size, fit: BoxFit.cover)
     : Image.file(File(x.path), width: size, height: size, fit: BoxFit.cover);
 
+/// The staged row's height; the wide attach popover clears it.
+const stagedHeight = 76.0;
+
+/// Picked photos and videos waiting in the composer for a caption (stock2b,
+/// 5): rounded thumbnails across the top of the field, each with an × that
+/// drops it.
+class StagedPicks extends StatelessWidget {
+  const new({required this.picks, required this.onRemove, super.key});
+
+  final List<XFile> picks;
+  final ValueChanged<XFile> onRemove;
+
+  @override
+  Widget build(BuildContext c) => SizedBox(
+    height: stagedHeight,
+    child: ListView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+      children: [
+        for (final x in picks)
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: SizedBox.square(
+              dimension: 64,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Semantics(
+                    label: x.name,
+                    image: true,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: pickThumb(x),
+                    ),
+                  ),
+                  Positioned(
+                    top: 3,
+                    right: 3,
+                    child: Material(
+                      color: Colors.black54,
+                      shape: const CircleBorder(),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: () => onRemove(x),
+                        child: Tooltip(
+                          message: "Remove ${x.name}",
+                          child: const Padding(
+                            padding: EdgeInsets.all(3),
+                            child: Icon(
+                              Symbols.close_rounded,
+                              size: 14,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(IterableProperty<XFile>("picks", picks))
+      ..add(ObjectFlagProperty<ValueChanged<XFile>>.has("onRemove", onRemove));
+  }
+}
+
 /// The locked attach panel (stock2b, 5): it takes the keyboard's place like
-/// the emoji panel. A pill row of Camera, File, Location and Contact, then a
-/// three-column photo grid where picks are numbered in order; picked photos
-/// wait in the composer for a caption. Phones show recent photos; the web
+/// the emoji panel, and on wide layouts it opens as a popover from the add
+/// button instead (Eli 12-03). A pill row of Camera, File, Location and Contact, then a
+/// three-column grid where picks are numbered in order; picked photos and
+/// videos wait in the composer for a caption. Phones show recent ones; the web
 /// and desktop have no photo library, so their grid holds the photos
 /// browsed in this chat, behind a Browse tile.
 class AttachPanel extends StatefulWidget {
@@ -69,12 +164,6 @@ class _AttachPanelState extends State<AttachPanel> {
   /// Asset ID to the file path it was picked as, to number its tile.
   final paths = <String, String>{};
   String? error;
-  static const permissions = PermissionRequestOption(
-    androidPermission: AndroidPermission(
-      type: RequestType.image,
-      mediaLocation: false,
-    ),
-  );
 
   @override
   void initState() {
@@ -89,15 +178,14 @@ class _AttachPanelState extends State<AttachPanel> {
     });
     try {
       final perm = request
-          ? await PhotoManager.requestPermissionExtend(
-              requestOption: permissions,
-            )
-          : await PhotoManager.getPermissionState(requestOption: permissions);
+          ? await PhotoManager.requestPermissionExtend()
+          : await PhotoManager.getPermissionState(
+              requestOption: const PermissionRequestOption(),
+            );
       final result = perm.hasAccess
           ? await PhotoManager.getAssetListRange(
               start: 0,
               end: 90,
-              type: RequestType.image,
             )
           : <AssetEntity>[];
       if (mounted) {
@@ -146,6 +234,7 @@ class _AttachPanelState extends State<AttachPanel> {
       required int n,
       required VoidCallback onTap,
       required String label,
+      bool video = false,
     }) => Semantics(
       label: label,
       selected: n > 0,
@@ -156,6 +245,17 @@ class _AttachPanelState extends State<AttachPanel> {
           fit: StackFit.expand,
           children: [
             image,
+            if (video)
+              const Positioned(
+                left: 6,
+                bottom: 6,
+                child: Icon(
+                  Symbols.videocam_rounded,
+                  size: 18,
+                  color: Colors.white,
+                  shadows: [Shadow(blurRadius: 4)],
+                ),
+              ),
             Material(
               type: MaterialType.transparency,
               child: InkWell(onTap: onTap),
@@ -203,24 +303,6 @@ class _AttachPanelState extends State<AttachPanel> {
               padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
               child: Column(
                 children: [
-                  if (widget.picks.isNotEmpty)
-                    SizedBox(
-                      height: 44,
-                      child: ListView(
-                        scrollDirection: Axis.horizontal,
-                        children: [
-                          for (final file in widget.picks)
-                            InputChip(
-                              label: Text(file.name),
-                              avatar:
-                                  file.mimeType?.startsWith("image/") == true
-                                  ? ClipOval(child: pickThumb(file, size: 24))
-                                  : null,
-                              onDeleted: () => widget.onToggle(file),
-                            ),
-                        ],
-                      ),
-                    ),
                   Container(
                     height: 44,
                     decoration: BoxDecoration(
@@ -292,8 +374,12 @@ class _AttachPanelState extends State<AttachPanel> {
                             itemBuilder: (c, i) {
                               if (_recent && i > 0) {
                                 final a = photos[i - 1];
+                                final video = a.type == AssetType.video;
                                 return tile(
-                                  label: "Recent photo $i",
+                                  label: video
+                                      ? "Recent video $i"
+                                      : "Recent photo $i",
+                                  video: video,
                                   n: number(paths[a.id]),
                                   onTap: () => unawaited(toggleAsset(a)),
                                   image: AssetEntityImage(
