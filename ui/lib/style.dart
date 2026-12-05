@@ -46,6 +46,19 @@ bool dark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
 Color muted(BuildContext c) => Theme.of(c).colorScheme.onSurfaceVariant;
 Color plate(BuildContext c) => Theme.of(c).colorScheme.surfaceContainer;
 
+/// A person's colour for their name, quotes and reactions.
+const _nameHues = [
+  Color(0xff8ab4f8),
+  Color(0xfff6ad7b),
+  Color(0xff81c995),
+  Color(0xffc58af9),
+  Color(0xfffdd663),
+  Color(0xff78d9ec),
+];
+Color nameHue(String id) =>
+    _nameHues[id.codeUnits.fold(0, (h, u) => (h * 31 + u) & 0xffff) %
+        _nameHues.length];
+
 /// Blends scrolling content into the scaffold without intercepting input.
 class ScrollEdgeFade extends StatelessWidget {
   const new({required this.extent, this.clearance = 0, super.key});

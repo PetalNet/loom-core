@@ -29,7 +29,7 @@
 
 use crate::api::loom::*;
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, ReadBytesExt, WriteBytesExt};
-use flutter_rust_bridge::for_generated::{transform_result_dco, Lifetimeable, Lockable};
+use flutter_rust_bridge::for_generated::{Lifetimeable, Lockable, transform_result_dco};
 use flutter_rust_bridge::{Handler, IntoIntoDart};
 
 // Section: boilerplate
@@ -2251,18 +2251,18 @@ impl SseDecode for std::collections::HashMap<String, crate::api::loom::BridgeSta
     }
 }
 
-impl SseDecode for std::collections::HashMap<String, crate::api::loom::Tapback> {
+impl SseDecode for std::collections::HashMap<String, Vec<String>> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut inner = <Vec<(String, crate::api::loom::Tapback)>>::sse_decode(deserializer);
+        let mut inner = <Vec<(String, Vec<String>)>>::sse_decode(deserializer);
         return inner.into_iter().collect();
     }
 }
 
-impl SseDecode for std::collections::HashMap<String, u32> {
+impl SseDecode for std::collections::HashMap<String, crate::api::loom::Tapback> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut inner = <Vec<(String, u32)>>::sse_decode(deserializer);
+        let mut inner = <Vec<(String, crate::api::loom::Tapback)>>::sse_decode(deserializer);
         return inner.into_iter().collect();
     }
 }
@@ -2464,6 +2464,18 @@ impl SseDecode for Vec<(String, crate::api::loom::BridgeStatus)> {
     }
 }
 
+impl SseDecode for Vec<(String, Vec<String>)> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<(String, Vec<String>)>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<(String, String)> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -2485,18 +2497,6 @@ impl SseDecode for Vec<(String, crate::api::loom::Tapback)> {
             ans_.push(<(String, crate::api::loom::Tapback)>::sse_decode(
                 deserializer,
             ));
-        }
-        return ans_;
-    }
-}
-
-impl SseDecode for Vec<(String, u32)> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut len_ = <i32>::sse_decode(deserializer);
-        let mut ans_ = Vec::with_capacity(len_ as usize);
-        for idx_ in 0..len_ {
-            ans_.push(<(String, u32)>::sse_decode(deserializer));
         }
         return ans_;
     }
@@ -2720,6 +2720,15 @@ impl SseDecode for (String, crate::api::loom::BridgeStatus) {
     }
 }
 
+impl SseDecode for (String, Vec<String>) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_field0 = <String>::sse_decode(deserializer);
+        let mut var_field1 = <Vec<String>>::sse_decode(deserializer);
+        return (var_field0, var_field1);
+    }
+}
+
 impl SseDecode for (String, String) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -2734,15 +2743,6 @@ impl SseDecode for (String, crate::api::loom::Tapback) {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_field0 = <String>::sse_decode(deserializer);
         let mut var_field1 = <crate::api::loom::Tapback>::sse_decode(deserializer);
-        return (var_field0, var_field1);
-    }
-}
-
-impl SseDecode for (String, u32) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_field0 = <String>::sse_decode(deserializer);
-        let mut var_field1 = <u32>::sse_decode(deserializer);
         return (var_field0, var_field1);
     }
 }
@@ -2892,7 +2892,8 @@ impl SseDecode for crate::api::loom::TimelineEntry {
         let mut var_eventId = <Option<String>>::sse_decode(deserializer);
         let mut var_replyTo = <Option<String>>::sse_decode(deserializer);
         let mut var_edited = <bool>::sse_decode(deserializer);
-        let mut var_reactions = <std::collections::HashMap<String, u32>>::sse_decode(deserializer);
+        let mut var_reactions =
+            <std::collections::HashMap<String, Vec<String>>>::sse_decode(deserializer);
         let mut var_myReactions = <Vec<String>>::sse_decode(deserializer);
         let mut var_reactionStates =
             <std::collections::HashMap<String, String>>::sse_decode(deserializer);
@@ -3615,6 +3616,13 @@ impl SseEncode for std::collections::HashMap<String, crate::api::loom::BridgeSta
     }
 }
 
+impl SseEncode for std::collections::HashMap<String, Vec<String>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<(String, Vec<String>)>>::sse_encode(self.into_iter().collect(), serializer);
+    }
+}
+
 impl SseEncode for std::collections::HashMap<String, crate::api::loom::Tapback> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -3622,13 +3630,6 @@ impl SseEncode for std::collections::HashMap<String, crate::api::loom::Tapback> 
             self.into_iter().collect(),
             serializer,
         );
-    }
-}
-
-impl SseEncode for std::collections::HashMap<String, u32> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <Vec<(String, u32)>>::sse_encode(self.into_iter().collect(), serializer);
     }
 }
 
@@ -3792,6 +3793,16 @@ impl SseEncode for Vec<(String, crate::api::loom::BridgeStatus)> {
     }
 }
 
+impl SseEncode for Vec<(String, Vec<String>)> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <(String, Vec<String>)>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<(String, String)> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -3808,16 +3819,6 @@ impl SseEncode for Vec<(String, crate::api::loom::Tapback)> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <(String, crate::api::loom::Tapback)>::sse_encode(item, serializer);
-        }
-    }
-}
-
-impl SseEncode for Vec<(String, u32)> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <i32>::sse_encode(self.len() as _, serializer);
-        for item in self {
-            <(String, u32)>::sse_encode(item, serializer);
         }
     }
 }
@@ -4004,6 +4005,14 @@ impl SseEncode for (String, crate::api::loom::BridgeStatus) {
     }
 }
 
+impl SseEncode for (String, Vec<String>) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.0, serializer);
+        <Vec<String>>::sse_encode(self.1, serializer);
+    }
+}
+
 impl SseEncode for (String, String) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -4017,14 +4026,6 @@ impl SseEncode for (String, crate::api::loom::Tapback) {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.0, serializer);
         <crate::api::loom::Tapback>::sse_encode(self.1, serializer);
-    }
-}
-
-impl SseEncode for (String, u32) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <String>::sse_encode(self.0, serializer);
-        <u32>::sse_encode(self.1, serializer);
     }
 }
 
@@ -4136,7 +4137,7 @@ impl SseEncode for crate::api::loom::TimelineEntry {
         <Option<String>>::sse_encode(self.event_id, serializer);
         <Option<String>>::sse_encode(self.reply_to, serializer);
         <bool>::sse_encode(self.edited, serializer);
-        <std::collections::HashMap<String, u32>>::sse_encode(self.reactions, serializer);
+        <std::collections::HashMap<String, Vec<String>>>::sse_encode(self.reactions, serializer);
         <Vec<String>>::sse_encode(self.my_reactions, serializer);
         <std::collections::HashMap<String, String>>::sse_encode(self.reaction_states, serializer);
         <std::collections::HashMap<String, crate::api::loom::BridgeStatus>>::sse_encode(
@@ -4253,7 +4254,7 @@ mod io {
     use flutter_rust_bridge::for_generated::byteorder::{
         NativeEndian, ReadBytesExt, WriteBytesExt,
     };
-    use flutter_rust_bridge::for_generated::{transform_result_dco, Lifetimeable, Lockable};
+    use flutter_rust_bridge::for_generated::{Lifetimeable, Lockable, transform_result_dco};
     use flutter_rust_bridge::{Handler, IntoIntoDart};
 
     // Section: boilerplate
@@ -4292,7 +4293,7 @@ mod web {
     };
     use flutter_rust_bridge::for_generated::wasm_bindgen;
     use flutter_rust_bridge::for_generated::wasm_bindgen::prelude::*;
-    use flutter_rust_bridge::for_generated::{transform_result_dco, Lifetimeable, Lockable};
+    use flutter_rust_bridge::for_generated::{Lifetimeable, Lockable, transform_result_dco};
     use flutter_rust_bridge::{Handler, IntoIntoDart};
 
     // Section: boilerplate

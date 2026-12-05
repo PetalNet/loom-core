@@ -2,16 +2,23 @@ import "dart:math" as math;
 
 import "style.dart";
 
-/// One emoji's tapback on a bubble: everyone's count, and your step when
-/// one of them is yours.
-typedef TapbackEntry = ({String key, int count, bool mine, Tapback? step});
+/// One emoji's tapback on a bubble: everyone's count, who reacted first,
+/// and your step when one of them is yours.
+typedef TapbackEntry = ({
+  String key,
+  int count,
+  String first,
+  bool mine,
+  Tapback? step,
+});
 
 /// The tapbacks on [e], oldest first (the newest draws in front).
 List<TapbackEntry> tapbacksOf(Event e) => [
   for (final MapEntry(:key, :value) in e.reactions.entries)
     (
       key: key,
-      count: value,
+      count: value.length,
+      first: value.firstOrNull ?? "",
       mine: e.myReactions.containsKey(key) || e.tapbacks.containsKey(key),
       step:
           e.tapbacks[key] ??
@@ -25,6 +32,16 @@ List<TapbackEntry> tapbacksOf(Event e) => [
           },
     ),
 ];
+
+/// A tapback's colour: yours in your colour, red when it failed for good,
+/// anyone else's in the colour of whoever reacted first (Parker 12-04),
+/// as their name is drawn, whichever bubble it sits on.
+Color tapbackFill(ColorScheme cs, TapbackEntry t) {
+  if (!t.mine) return nameHue(t.first);
+  // Retriable bridge failures stay at Sent until the explicit Retry.
+  final failed = t.step?.step == "failed" && !(t.step?.retry ?? false);
+  return failed ? cs.error : cs.primary;
+}
 
 /// The stack on one bubble, about 26 dp apart, newest in front at the
 /// outer corner. Tapping one toggles yours (adds or removes it).
@@ -101,8 +118,6 @@ class _One extends StatelessWidget {
     final cs = Theme.of(c).colorScheme;
     final s = entry.step?.step;
     final mine = entry.mine;
-    // Retriable bridge failures stay at Sent until the explicit Retry.
-    final failed = mine && s == "failed" && !(entry.step?.retry ?? false);
     final main = tailLeft
         ? const Offset(Tapbacks.box - 14, 14)
         : const Offset(14, 14);
@@ -117,9 +132,7 @@ class _One extends StatelessWidget {
           child: CustomPaint(
             size: const Size.square(Tapbacks.box),
             painter: _Dots(
-              fill: failed
-                  ? cs.error
-                  : (mine ? cs.primary : cs.surfaceContainerHigh),
+              fill: tapbackFill(cs, entry),
               tailLeft: tailLeft,
               // Sending dims the tapback; dots fill as it is delivered/seen.
               dim: mine && s == "sending",

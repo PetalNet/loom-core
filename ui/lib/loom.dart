@@ -192,7 +192,8 @@ typedef Event = ({
   DateTime time,
   Delivery delivery,
   DateTime? readAt,
-  Map<String, int> reactions,
+  /// Who reacted with each key, oldest first.
+  Map<String, List<String>> reactions,
   MediaInfo? media,
   ReplyQuote? reply,
 
@@ -367,7 +368,7 @@ class PeopleBook {
           time: DateTime.fromMillisecondsSinceEpoch(r.lastTs?.toInt() ?? 0),
           delivery: r.lastSender == me ? Delivery.sent : Delivery.received,
           readAt: null,
-          reactions: const <String, int>{},
+          reactions: const <String, List<String>>{},
           media: null,
           reply: null,
           readers: const <ReadReceipt>[],

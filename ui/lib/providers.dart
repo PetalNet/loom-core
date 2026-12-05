@@ -380,7 +380,7 @@ Map<String, Object?> _event(Event e) => {
   "body": e.body,
   "ts": e.time.millisecondsSinceEpoch,
   "d": e.delivery.name,
-  "r": e.reactions,
+  "rs": e.reactions,
   "s": e.sender,
   "sn": e.senderName,
   "sa": e.senderAvatar,
@@ -393,7 +393,12 @@ Event _eventFrom(Map<String, Object?> m) => (
   time: DateTime.fromMillisecondsSinceEpoch(m["ts"]! as int),
   delivery: Delivery.values.byName(m["d"]! as String),
   readAt: null,
-  reactions: (m["r"]! as Map<String, Object?>).cast<String, int>(),
+  // Older caches stored counts under "r"; they reload without reactions.
+  reactions: {
+    for (final MapEntry(:key, :value)
+        in (m["rs"] as Map<String, Object?>? ?? {}).entries)
+      key: (value! as List<Object?>).cast<String>(),
+  },
   media: null,
   reply: null,
   readers: const <ReadReceipt>[],

@@ -113,7 +113,8 @@ pub struct TimelineEntry {
     pub event_id: Option<String>,
     pub reply_to: Option<String>,
     pub edited: bool,
-    pub reactions: std::collections::HashMap<String, u32>,
+    /// Who reacted with each key, oldest reaction first.
+    pub reactions: std::collections::HashMap<String, Vec<String>>,
     pub my_reactions: Vec<String>,
     /// This account's reactions by key; same values as `delivery`.
     pub reaction_states: std::collections::HashMap<String, String>,
