@@ -1,3 +1,4 @@
+import "package:flutter/gestures.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:loom_ui_shell/message_parts.dart";
 import "package:material_ui/material_ui.dart";
@@ -50,6 +51,59 @@ void main() {
       expect(replies, 1);
       expect(parentDrags, 1);
       expect(t.getRect(bubble), rest);
+    });
+
+    testWidgets("own=$own: a sideways scroll replies, a mouse drag never", (
+      t,
+    ) async {
+      var replies = 0;
+      const body = ValueKey("body");
+      await t.pumpWidget(
+        MaterialApp(
+          home: Center(
+            child: SwipeToReply(
+              own: own,
+              onReply: () => replies++,
+              child: const SizedBox(
+                key: body,
+                width: 160,
+                height: 80,
+                child: ColoredBox(color: Colors.blue),
+              ),
+            ),
+          ),
+        ),
+      );
+      final at = t.getCenter(find.byKey(body));
+      final sign = own ? -1.0 : 1.0;
+      await t.dragFrom(
+        at,
+        Offset(sign * 120, 0),
+        kind: PointerDeviceKind.mouse,
+      );
+      await t.pumpAndSettle();
+      expect(replies, 0);
+
+      Future<void> scroll(Offset delta) async {
+        for (var i = 0; i < 4; i++) {
+          await t.sendEventToBinding(
+            PointerScrollEvent(position: at, scrollDelta: delta),
+          );
+          await t.pump(const Duration(milliseconds: 16));
+        }
+        await t.pump(const Duration(milliseconds: 200));
+        await t.pumpAndSettle();
+      }
+
+      // Mostly vertical: the list's scroll, never a reply.
+      await scroll(Offset(-sign * 20, 50));
+      expect(replies, 0);
+      // Away from the reply side does nothing either.
+      await scroll(Offset(sign * 20, 0));
+      expect(replies, 0);
+      // Fingers toward the reply side: the content follows them.
+      await scroll(Offset(-sign * 20, 1));
+      expect(replies, 1);
     });
   }
 }

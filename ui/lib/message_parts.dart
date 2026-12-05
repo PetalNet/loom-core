@@ -294,7 +294,10 @@ class ReplyQuoteView extends StatelessWidget {
 /// Swipe to reply (swipe.png, selfreply.png): theirs slide right, yours
 /// left; a 44 dp outlined circle with the reply arrow fades in beside the
 /// bubble and fills with a haptic tick at the 56 dp threshold, where the
-/// swipe stops. Release past it replies; the bubble springs back.
+/// swipe stops. Release past it replies; the bubble springs back. Touch
+/// drags it; a mouse drag never does (it selects text, and mice reply from
+/// the hover actions). On desktop a sideways trackpad or Shift+wheel scroll
+/// pulls it the same way and lets go when the scroll stops (Eli 12-03).
 class SwipeToReply extends HookWidget {
   const new({
     required this.own,
@@ -333,7 +336,41 @@ class SwipeToReply extends HookWidget {
     final pulled = (dx.value * sign).clamp(0.0, threshold);
     final armed = pulled >= threshold;
     final s = Theme.of(c).colorScheme;
-    return RawGestureDetector(
+    void pull(double by) {
+      final was = (dx.value * sign) >= threshold;
+      dx.value = ((dx.value + by) * sign).clamp(0.0, threshold) * sign;
+      if (!was && (dx.value * sign) >= threshold) {
+        unawaited(HapticFeedback.selectionClick());
+      }
+    }
+
+    void release() {
+      if ((dx.value * sign) >= threshold) onReply();
+      if (dx.value == 0) return;
+      from.value = dx.value;
+      back.forward(from: 0);
+    }
+
+    final scrollEnd = useRef<Timer?>(null);
+    useEffect(() => () => scrollEnd.value?.cancel(), const []);
+    return Listener(
+      onPointerSignal: (e) {
+        if (e is! PointerScrollEvent) return;
+        final d = e.scrollDelta;
+        // Only a clearly sideways scroll; vertical scrolling stays the list's.
+        if (d.dx.abs() <= 2 * d.dy.abs() || d.dx == 0) return;
+        GestureBinding.instance.pointerSignalResolver.register(e, (_) {
+          back.stop();
+          // The content follows the fingers, against the scroll delta.
+          pull(-d.dx);
+          scrollEnd.value?.cancel();
+          scrollEnd.value = Timer(
+            const Duration(milliseconds: 150),
+            release,
+          );
+        });
+      },
+      child: RawGestureDetector(
       gestures: {
         _ReplyDrag: GestureRecognizerFactoryWithHandlers<_ReplyDrag>(
           _ReplyDrag.new,
@@ -341,22 +378,18 @@ class SwipeToReply extends HookWidget {
             drag
               .._sign = sign
               ..gestureSettings = MediaQuery.gestureSettingsOf(c)
+              ..supportedDevices = const {
+                PointerDeviceKind.touch,
+                PointerDeviceKind.stylus,
+                PointerDeviceKind.invertedStylus,
+              }
               ..onlyAcceptDragOnThreshold = true
               ..onStart = (_) { back.stop(); }
                 ..onUpdate = (d) {
-                  final was = (dx.value * sign) >= threshold;
-                  dx.value =
-                      ((dx.value + d.delta.dx) * sign).clamp(0.0, threshold) *
-                      sign;
-                  if (!was && (dx.value * sign) >= threshold) {
-                    unawaited(HapticFeedback.selectionClick());
-                  }
+                  pull(d.delta.dx);
                 }
                 ..onEnd = (_) {
-                  if ((dx.value * sign) >= threshold) onReply();
-                  if (dx.value == 0) return;
-                  from.value = dx.value;
-                  back.forward(from: 0);
+                  release();
                 };
           },
         ),
@@ -395,6 +428,7 @@ class SwipeToReply extends HookWidget {
             ),
           Transform.translate(offset: Offset(dx.value, 0), child: child),
         ],
+      ),
       ),
     );
   }
