@@ -488,6 +488,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text("Discord").last);
     await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), "Same text");
+    await tester.pump();
     s.sent.complete();
     await tester.pumpAndSettle();
     check(

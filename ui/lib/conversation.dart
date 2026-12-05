@@ -589,17 +589,6 @@ class _ConversationState extends ConsumerState<Conversation> {
     setState(() => error = null);
     final target = route;
     final quoted = replyTo;
-    bool sameDraft() {
-      if (mounted && route == target) {
-        return draft.text.trim() == text && replyTo == quoted;
-      }
-      final saved = _drafts.read(target.roomId);
-      if (saved.text.trim() == text && saved.reply?.id == quoted?.id) {
-        _drafts.write(target.roomId, "", null);
-      }
-      return false;
-    }
-
     if (editing case final e?) {
       if (text == e.body) return cancelEdit();
       if (await submitEdit(ref, widget.session, e, text)) {
@@ -609,6 +598,11 @@ class _ConversationState extends ConsumerState<Conversation> {
       }
       return;
     }
+    // The field stays editable during a send (#120): clear it now, so text
+    // typed meanwhile starts the next message, and put it back on failure.
+    setState(() => replyTo = null);
+    draft.clear();
+    saveDraft();
     if (quoted != null) {
       try {
         await widget.session.reply(
@@ -616,19 +610,17 @@ class _ConversationState extends ConsumerState<Conversation> {
           itemId: quoted.id,
           body: text,
         );
-        if (!sameDraft()) return;
-        setState(() => replyTo = null);
-        draft.clear();
-        saveDraft();
       } on Object {
+        putBack(target, text, quoted);
         if (mounted) setState(() => error = "Reply not sent.");
       }
       return;
     }
-    if (await submitText(ref, widget.session, target.roomId, text)) {
-      if (!sameDraft() || !mounted) return;
-      draft.clear();
-      saveDraft();
+    if (!await submitText(ref, widget.session, target.roomId, text)) {
+      putBack(target, text, null);
+      return;
+    }
+    if (mounted && route == target) {
       if (scroll.hasClients) {
         if (MediaQuery.disableAnimationsOf(context)) {
           scroll.jumpTo(0);
@@ -640,6 +632,19 @@ class _ConversationState extends ConsumerState<Conversation> {
           );
         }
       }
+    }
+  }
+
+  /// Restores an unsent draft to [target], unless something new was typed
+  /// there since.
+  void putBack(Endpoint target, String text, Event? reply) {
+    if (mounted && route == target) {
+      if (draft.text.trim().isNotEmpty) return;
+      draft.text = text;
+      setState(() => replyTo = reply);
+      saveDraft();
+    } else if (_drafts.read(target.roomId).text.trim().isEmpty) {
+      _drafts.write(target.roomId, text, reply);
     }
   }
 
@@ -2077,8 +2082,10 @@ class _ConversationState extends ConsumerState<Conversation> {
       uploading = true;
       error = null;
     });
-    final sent = draft.text.trim();
-    var caption = sent;
+    final target = route;
+    var caption = draft.text.trim();
+    draft.clear();
+    saveDraft();
     try {
       for (final x in files) {
         final bytes = await x.readAsBytes();
@@ -2116,7 +2123,7 @@ class _ConversationState extends ConsumerState<Conversation> {
           }
         }
         await widget.session.sendMedia(
-          roomId: route.roomId,
+          roomId: target.roomId,
           bytes: bytes,
           filename: name,
           mimetype: mime,
@@ -2132,13 +2139,12 @@ class _ConversationState extends ConsumerState<Conversation> {
       }
       await clearVoice();
       if (!mounted) return;
-      // The field stays editable while uploading; keep anything typed since.
-      if (draft.text.trim() == sent) draft.clear();
       setState(() {
         document = null;
         attaching = false;
       });
     } on Object {
+      if (caption.isNotEmpty) putBack(target, caption, null);
       if (mounted) setState(() => error = "Attachment not sent.");
     } finally {
       if (mounted) setState(() => uploading = false);
