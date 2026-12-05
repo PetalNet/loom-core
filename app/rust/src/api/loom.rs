@@ -26,8 +26,11 @@ pub struct RoomSummary {
     pub invite: bool,
     /// A space, not a chat; the inbox hides these.
     pub is_space: bool,
-    /// A bridged community channel (Discord guild channel): Channels tab.
+    /// A bridged community channel (Discord guild or Slack workspace
+    /// channel): Channels tab.
     pub is_channel: bool,
+    /// The Discord server or Slack workspace of a channel.
+    pub server: Option<String>,
     /// A bridge bot's management chat; kept out of Chats.
     pub is_bridge_bot: bool,
     /// Tagged `m.favourite` (pinned).
@@ -315,6 +318,7 @@ impl LoomSession {
                             invite: r.invite,
                             is_space: r.is_space,
                             is_channel: r.is_channel,
+                            server: r.server,
                             is_bridge_bot: r.is_bridge_bot,
                             favourite: r.favourite,
                             low_priority: r.low_priority,

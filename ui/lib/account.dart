@@ -140,7 +140,7 @@ class NetworkPage extends ConsumerWidget {
             option(NetworkOption.inAll, "Show in All Chats"),
             option(NetworkOption.icon, "Show network icon"),
             option(NetworkOption.colour, "Colour network icon"),
-            if (network == Network.discord)
+            if (network == Network.discord || network == Network.slack)
               option(
                 NetworkOption.servers,
                 "Show servers",
