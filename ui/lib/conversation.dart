@@ -169,7 +169,9 @@ class _ConversationState extends ConsumerState<Conversation> {
           !atStart) {
         unawaited(older());
       }
-      final up = scroll.hasClients && scroll.offset > 240;
+      final p = scroll.hasClients ? scroll.position : null;
+      _pinned = p == null || p.pixels <= p.minScrollExtent + 1;
+      final up = p != null && p.pixels - p.minScrollExtent > 240;
       if (up != scrolledUp) {
         setState(() {
           scrolledUp = up;
@@ -201,9 +203,11 @@ class _ConversationState extends ConsumerState<Conversation> {
 
   void jumpDown() {
     setState(() => freshBelow = false);
-    if (MediaQuery.disableAnimationsOf(context)) return scroll.jumpTo(0);
+    if (!scroll.hasClients) return;
+    final bottom = scroll.position.minScrollExtent;
+    if (MediaQuery.disableAnimationsOf(context)) return scroll.jumpTo(bottom);
     scroll.animateTo(
-      0,
+      bottom,
       duration: const Duration(milliseconds: 250),
       curve: Curves.easeOut,
     );
@@ -300,6 +304,31 @@ class _ConversationState extends ConsumerState<Conversation> {
   }
 
   int _jumpSeq = 0;
+
+  /// The newest row of the center sliver (see the timeline in build), by key
+  /// and by its index last build, for when that row is replaced.
+  (String, String)? _splitKey;
+  int _splitIndex = -1;
+  final _center = UniqueKey();
+
+  /// At the newest message: content added below follows into view.
+  bool _pinned = true;
+
+  int _splitAt(List<Event> list) {
+    if (list.isEmpty) return _splitIndex = -1;
+    var i = _splitKey == null
+        ? -1
+        : list.indexWhere((e) => (e.roomId, e.id) == _splitKey);
+    if (i < 0) i = _splitIndex < 0 ? list.length - 1 : math.min(_splitIndex, list.length - 1);
+    _splitKey = (list[i].roomId, list[i].id);
+    return _splitIndex = i;
+  }
+
+  void _holdBottom() {
+    if (!_pinned || !scroll.hasClients) return;
+    final p = scroll.position;
+    if ((p.pixels - p.minScrollExtent).abs() > .5) scroll.jumpTo(p.minScrollExtent);
+  }
   (String, String)? _flash;
   Map<(String, String), GlobalKey> _rows = {};
 
@@ -622,11 +651,12 @@ class _ConversationState extends ConsumerState<Conversation> {
     }
     if (mounted && route == target) {
       if (scroll.hasClients) {
+        final bottom = scroll.position.minScrollExtent;
         if (MediaQuery.disableAnimationsOf(context)) {
-          scroll.jumpTo(0);
+          scroll.jumpTo(bottom);
         } else {
           scroll.animateTo(
-            0,
+            bottom,
             duration: const Duration(milliseconds: 150),
             curve: Curves.easeOut,
           );
@@ -1075,49 +1105,13 @@ class _ConversationState extends ConsumerState<Conversation> {
                         }
                         // J2 overlays history. Reserve only the normal inset
                         // below the newest message, not a row for the button.
-                        return RepaintBoundary(
-                          child: ListView.builder(
-                            controller: scroll,
-                            reverse: true,
-                            physics: const BouncingScrollPhysics(),
-                            padding: const EdgeInsets.fromLTRB(
-                              16,
-                              8,
-                              16,
-                              8,
-                            ),
-                            // The oldest slot (top) says where history
-                            // stands: loading more, or the very start.
-                            itemCount:
-                                list.length +
-                                (typers.isEmpty ? 0 : 1) +
-                                (paging || atStart ? 1 : 0),
-                            itemBuilder: (c, k) {
-                              if (k == list.length + (typers.isEmpty ? 0 : 1)) {
-                                return atStart && !paging
-                                    ? const _StartDivider()
-                                    : const Padding(
-                                        padding: EdgeInsets.all(12),
-                                        child: SizedBox.square(
-                                          dimension: 32,
-                                          child: FittedBox(
-                                            child: KnotLoader(),
-                                          ),
-                                        ),
-                                      );
-                              }
-                              if (typers.isNotEmpty && k == 0) {
-                                return _TypingBubble(
-                                  face: !group || list.lastOrNull?.sender == typers.first.userId
-                                      ? null : _SenderFace(
-                                    session: widget.session,
-                                    name: typers.first.name,
-                                    avatar: typers.first.avatar,
-                                  ),
-                                );
-                              }
-                              final j = typers.isEmpty ? k : k - 1;
-                              final i = list.length - j - 1;
+                        // What you are reading holds still (Eli 12-05):
+                        // history up to the split row is the center sliver,
+                        // so older pages add above it, and newer rows and
+                        // the typing bubble sit below it, where growing
+                        // never moves what is on screen.
+                        final split = _splitAt(list);
+                        Widget row(BuildContext c, int i) {
                               final e = list[i];
                               final prev = i > 0 ? list[i - 1] : null;
                               if (e.delivery == Delivery.system) {
@@ -1417,7 +1411,67 @@ class _ConversationState extends ConsumerState<Conversation> {
                                   ),
                                 ),
                               );
+                        }
+                        const edge = EdgeInsets.symmetric(horizontal: 16);
+                        return RepaintBoundary(
+                          child: NotificationListener<ScrollMetricsNotification>(
+                            onNotification: (_) {
+                              _holdBottom();
+                              return false;
                             },
+                            child: CustomScrollView(
+                              controller: scroll,
+                              reverse: true,
+                              physics: const BouncingScrollPhysics(),
+                              center: _center,
+                              slivers: [
+                                const SliverToBoxAdapter(child: SizedBox(height: 8)),
+                                if (typers.isNotEmpty)
+                                  SliverPadding(
+                                    padding: edge,
+                                    sliver: SliverToBoxAdapter(
+                                      child: _TypingBubble(
+                                        face: !group || list.lastOrNull?.sender == typers.first.userId
+                                            ? null : _SenderFace(
+                                          session: widget.session,
+                                          name: typers.first.name,
+                                          avatar: typers.first.avatar,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                SliverPadding(
+                                  padding: edge,
+                                  sliver: SliverList.builder(
+                                    itemCount: list.length - split - 1,
+                                    itemBuilder: (c, k) => row(c, split + 1 + k),
+                                  ),
+                                ),
+                                SliverPadding(
+                                  key: _center,
+                                  padding: edge,
+                                  // The oldest slot (top) says where history
+                                  // stands: loading more, or the very start.
+                                  sliver: SliverList.builder(
+                                    itemCount: split + 1 + (paging || atStart ? 1 : 0),
+                                    itemBuilder: (c, k) => k <= split
+                                        ? row(c, split - k)
+                                        : atStart && !paging
+                                        ? const _StartDivider()
+                                        : const Padding(
+                                            padding: EdgeInsets.all(12),
+                                            child: SizedBox.square(
+                                              dimension: 32,
+                                              child: FittedBox(
+                                                child: KnotLoader(),
+                                              ),
+                                            ),
+                                          ),
+                                  ),
+                                ),
+                                const SliverToBoxAdapter(child: SizedBox(height: 8)),
+                              ],
+                            ),
                           ),
                         );
                       },

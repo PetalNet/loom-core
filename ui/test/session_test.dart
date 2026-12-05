@@ -138,7 +138,7 @@ void main() {
       ));
       await tester.pumpAndSettle();
       final name = find.text("Peer");
-      final face = find.descendant(of: find.byType(ListView), matching: find.byType(MatrixPhoto));
+      final face = find.descendant(of: find.byType(CustomScrollView), matching: find.byType(MatrixPhoto));
       check(find.text("bubble 1")).findsOne();
       check(find.text("bubble 2")).findsOne();
       if (id == "theo") {
