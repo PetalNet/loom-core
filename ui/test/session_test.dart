@@ -103,7 +103,7 @@ class _RunTimeline extends MockLoom {
         id: "run$i", sender: userId(), body: "fixture $i", isOwn: true, kind: "text",
         ts: BigInt.from(DateTime(2026, 12, 3, 23, 59 + i).millisecondsSinceEpoch),
         delivery: i == 4 ? "failed" : "sent", edited: false,
-        reactions: i == 2 || i == 5 ? {"love": 1} : {}, myReactions: const [], reactionStates: const {},
+        reactions: i == 2 || i == 5 ? {"love": ["@peer:example.org"]} : {}, myReactions: const [], reactionStates: const {},
         reactionBridge: const {}, tapbacks: i == 5 ? const {"love": Tapback(step: "failed", retry: true)} : {},
         readBy: const [], readReceipts: i == 2 || i == 7 ? const [ReadReceipt(userId: "@reader:loom.test")] : [],
       ),

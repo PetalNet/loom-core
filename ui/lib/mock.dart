@@ -60,7 +60,7 @@ class MockLoom implements LoomSession, EventAnnotations {
           time: day.add(Duration(minutes: mins)),
           delivery: Delivery.received,
           readAt: null,
-          reactions: const <String, int>{},
+          reactions: const <String, List<String>>{},
           media: null,
           reply: null,
           readers: const <ReadReceipt>[],
@@ -315,7 +315,7 @@ class MockLoom implements LoomSession, EventAnnotations {
           body: photos[photo]!,
           delivery: Delivery.received,
           readAt: null,
-          reactions: const <String, int>{},
+          reactions: const <String, List<String>>{},
           media: MediaInfo(
             source: photo,
             filename: "$photo.jpg",
@@ -344,7 +344,7 @@ class MockLoom implements LoomSession, EventAnnotations {
       body: "Launch reel",
       delivery: Delivery.received,
       readAt: null,
-      reactions: const <String, int>{},
+      reactions: const <String, List<String>>{},
       media: MediaInfo(
         source: "launch.webm",
         thumbnail: "launch",
@@ -387,7 +387,7 @@ class MockLoom implements LoomSession, EventAnnotations {
           body: v.$2.$4,
           delivery: v.$2.$3 ? Delivery.read : Delivery.received,
           readAt: v.$2.$3 ? day.add(Duration(minutes: v.$2.$2 + 1)) : null,
-          reactions: const <String, int>{},
+          reactions: const <String, List<String>>{},
           media: null,
           reply: null,
           readers: const <ReadReceipt>[],
@@ -418,7 +418,7 @@ class MockLoom implements LoomSession, EventAnnotations {
           body: body,
           delivery: who == null ? Delivery.read : Delivery.received,
           readAt: null,
-          reactions: const <String, int>{},
+          reactions: const <String, List<String>>{},
           media: null,
           reply: null,
           readers: const <ReadReceipt>[],
@@ -440,7 +440,7 @@ class MockLoom implements LoomSession, EventAnnotations {
       body: "Meet at the west gate at ten?",
       delivery: last.delivery,
       readAt: null,
-      reactions: const <String, int>{},
+      reactions: const <String, List<String>>{},
       media: null,
       reply: null,
       readers: const <ReadReceipt>[],
@@ -461,7 +461,7 @@ class MockLoom implements LoomSession, EventAnnotations {
       body: "Location: 38.64880, -90.31080",
       delivery: Delivery.received,
       readAt: null,
-      reactions: const <String, int>{},
+      reactions: const <String, List<String>>{},
       media: null,
       reply: null,
       readers: const <ReadReceipt>[],
@@ -501,24 +501,34 @@ class MockLoom implements LoomSession, EventAnnotations {
     ("!ines-chat:example.org", "ines-p4"): "❤️",
   };
 
+  static const _me = "@avery:example.org";
+  static const _ines = "@ines:example.org";
+  static const _theo = "@theo:example.org";
+
   /// Tapback #5 in each state for the preview: everyone's counts, and
   /// this account's tapbacks with their receipt step.
   static const _tapbackDemo =
-      <String, (Map<String, int>, Map<String, Tapback>)>{
-        "ines-p0": ({"❤️": 1}, {}),
+      <String, (Map<String, List<String>>, Map<String, Tapback>)>{
+        "ines-p0": ({"❤️": [_ines]}, {}),
         "ines-p1": (
-          {"👍": 1, "😂": 2},
+          {
+            "👍": [_me],
+            "😂": [_ines, _theo],
+          },
           {"👍": Tapback(step: "seen", retry: false)},
         ),
-        "ines-p2": ({"‼️": 1}, {"‼️": Tapback(step: "sending", retry: false)}),
-        "ines-p3": ({"❓": 1}, {"❓": Tapback(step: "delivered", retry: false)}),
-        "ines-p5": ({"👎": 1}, {"👎": Tapback(step: "failed", retry: false)}),
+        "ines-p2": ({"‼️": [_me]}, {"‼️": Tapback(step: "sending", retry: false)}),
+        "ines-p3": ({"❓": [_me]}, {"❓": Tapback(step: "delivered", retry: false)}),
+        "ines-p5": ({"👎": [_me]}, {"👎": Tapback(step: "failed", retry: false)}),
         "ines-p6": (
-          {"❤️": 1, "👍": 1},
+          {
+            "❤️": [_ines],
+            "👍": [_me],
+          },
           {"👍": Tapback(step: "sent", retry: false)},
         ),
         "ines-p8": (
-          {"❤️": 1},
+          {"❤️": [_me]},
           {"❤️": Tapback(step: "sent", reason: "Bridge busy", retry: true)},
         ),
       };
@@ -647,7 +657,7 @@ class MockLoom implements LoomSession, EventAnnotations {
   }
 
   @override
-  String userId() => "@avery:example.org";
+  String userId() => _me;
   @override
   Stream<String> startSync() async* {
     yield "running";
@@ -712,7 +722,7 @@ class MockLoom implements LoomSession, EventAnnotations {
             readBy: e.readAt == null ? [] : ["@reader:example.org"],
             reactions: {
               ...?_tapbackDemo[e.id]?.$1,
-              ?_reactions[(roomId, e.id)]: 1,
+              ?_reactions[(roomId, e.id)]: [userId()],
             },
             myReactions: [
               ...?_tapbackDemo[e.id]?.$2.keys,
@@ -901,7 +911,7 @@ class MockLoom implements LoomSession, EventAnnotations {
       body: body.trim(),
       delivery: Delivery.sent,
       readAt: null,
-      reactions: const <String, int>{},
+      reactions: const <String, List<String>>{},
       media: null,
       reply: null,
       readers: const <ReadReceipt>[],

@@ -596,7 +596,9 @@ class TimelineEntry {
   final String? eventId;
   final String? replyTo;
   final bool edited;
-  final Map<String, int> reactions;
+
+  /// Who reacted with each key, oldest reaction first.
+  final Map<String, List<String>> reactions;
   final List<String> myReactions;
 
   /// This account's reactions by key; same values as `delivery`.

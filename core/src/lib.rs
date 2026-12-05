@@ -205,7 +205,8 @@ pub struct TimelineEntry {
     pub event_id: Option<String>,
     pub reply_to: Option<String>,
     pub edited: bool,
-    pub reactions: HashMap<String, u32>,
+    /// Who reacted with each key, oldest reaction first.
+    pub reactions: HashMap<String, Vec<String>>,
     /// Reaction keys this account sent, so the UI can show and toggle them.
     pub my_reactions: Vec<String>,
     /// Delivery of each of this account's reactions, by key; same values as
@@ -1375,7 +1376,15 @@ fn entry(item: &Arc<TimelineItem>, me: Option<&matrix_sdk::ruma::UserId>, bridge
         event_id: ev.event_id().map(ToString::to_string),
         reply_to: reply.as_ref().map(|r| r.event_id.clone()),
         edited: ev.content().as_message().is_some_and(|m| m.is_edited()),
-        reactions: ev.reactions().iter().map(|(k, senders)| (k.clone(), senders.len() as u32)).collect(),
+        reactions: ev
+            .reactions()
+            .iter()
+            .map(|(k, by)| {
+                let mut by: Vec<_> = by.iter().collect();
+                by.sort_by_key(|(_, info)| info.timestamp);
+                (k.clone(), by.into_iter().map(|(who, _)| who.to_string()).collect())
+            })
+            .collect(),
         my_reactions,
         reaction_states,
         reaction_bridge,

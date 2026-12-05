@@ -2802,18 +2802,6 @@ String _senderLabel(Event e) =>
 
 /// Sender names take one of a few stable hues, as in the mocks (Eli blue,
 /// Ava orange), picked from the user ID so a person keeps theirs.
-const _nameHues = [
-  Color(0xff8ab4f8),
-  Color(0xfff6ad7b),
-  Color(0xff81c995),
-  Color(0xffc58af9),
-  Color(0xfffdd663),
-  Color(0xff78d9ec),
-];
-Color nameHue(String id) =>
-    _nameHues[id.codeUnits.fold(0, (h, u) => (h * 31 + u) & 0xffff) %
-        _nameHues.length];
-
 class _SenderName extends StatelessWidget {
   const new(this.e);
   final Event e;
