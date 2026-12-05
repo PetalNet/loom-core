@@ -135,7 +135,7 @@ Stream<List<T>> applyEdits<T>(Stream<ListEdit<T>> edits) =>
     });
 
 enum Network {
-  matrix("Matrix", "matrix.svg"),
+  matrix("Matrix", "matrix.svg", darkBadge: "matrix-dark.svg"),
   chat("Google Chat", "google-chat.svg"),
   discord("Discord", "discord.svg"),
   instagram("Instagram", "instagram.svg"),
@@ -169,10 +169,13 @@ enum Network {
   /// A bridge Loom has no mark for yet.
   bridge("Bridge", "generic-matrix-bridge.svg");
 
-  new(this.label, this.badge);
+  new(this.label, this.badge, {this.darkBadge});
 
   final String label;
   final String badge;
+
+  /// The dark theme's variant, for marks that are black on white.
+  final String? darkBadge;
 }
 
 enum Kind { chats, channels, agents }
