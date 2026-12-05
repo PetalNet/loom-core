@@ -1,0 +1,103 @@
+import "dart:convert";
+import "dart:io";
+
+import "package:fast_immutable_collections/fast_immutable_collections.dart";
+import "package:flutter/services.dart";
+import "package:flutter_test/flutter_test.dart";
+import "package:hooks_riverpod/hooks_riverpod.dart";
+import "package:image_picker/image_picker.dart" show XFile;
+import "package:loom_ui_shell/attach_panel.dart";
+import "package:loom_ui_shell/conversation.dart";
+import "package:loom_ui_shell/mock.dart";
+import "package:loom_ui_shell/providers.dart";
+import "package:loom_ui_shell/style.dart";
+
+/// Records media sends instead of refusing them like the preview does.
+class _Sends extends MockLoom {
+  final sent = <(String, String?)>[];
+
+  @override
+  Future<void> sendMedia({
+    required String roomId,
+    required List<int> bytes,
+    required String filename,
+    required String mimetype,
+    String? caption,
+    int? width,
+    int? height,
+    int? durationMs,
+  }) async => sent.add((filename, caption));
+}
+
+/// A real 1×1 PNG, so thumbnails and the send path can decode it.
+final Uint8List _png = base64Decode(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+);
+
+void main() {
+  testWidgets("three picks stage in the composer; one dropped, two sent", (
+    t,
+  ) async {
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel("com.llfbandit.record/messages"),
+      (_) async => null,
+    );
+    final session = _Sends();
+    final person = session.book.contacts.firstWhere((p) => p.id == "ines");
+    final dir = await t.runAsync(() => Directory.systemTemp.createTemp());
+    addTearDown(() => dir!.deleteSync(recursive: true));
+    final files = [
+      for (final name in ["a.png", "b.png", "c.png"])
+        XFile(
+          (File("${dir!.path}/$name")..writeAsBytesSync(_png)).path,
+          name: name,
+          mimeType: "image/png",
+        ),
+    ];
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          accountProvider.overrideWithBuild((_, _) => session),
+          mergedConversationProvider(
+            session,
+            person.id,
+          ).overrideWithValue(const AsyncData(IListConst([]))),
+        ],
+        child: MaterialApp(
+          home: Conversation(
+            session: session,
+            person: person,
+            initialRoom: person.routes.first.roomId,
+            tick: () {},
+          ),
+        ),
+      ),
+    );
+    await t.pump();
+    // The same entry point Browse, the camera, paste and drop use.
+    (t.state(find.byType(Conversation)) as dynamic).addPhotos(files);
+    await t.pump();
+    final staged = find.byType(StagedPicks);
+    expect(staged, findsOneWidget);
+    for (final name in ["a.png", "b.png", "c.png"]) {
+      expect(find.byTooltip("Remove $name"), findsOneWidget);
+    }
+    expect(find.text("Add a caption"), findsOneWidget);
+
+    await t.tap(find.byTooltip("Remove b.png"));
+    await t.pump();
+    expect(find.byTooltip("Remove b.png"), findsNothing);
+    expect(find.byTooltip("Remove a.png"), findsOneWidget);
+    expect(find.byTooltip("Remove c.png"), findsOneWidget);
+
+    await t.enterText(find.byType(TextField), "trip");
+    await t.tap(find.byTooltip("Send message"));
+    for (var i = 0; i < 20 && session.sent.length < 2; i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await t.pump();
+    }
+    // The caption rides on the first photo only.
+    expect(session.sent, [("a.png", "trip"), ("c.png", null)]);
+    expect(staged, findsNothing);
+  });
+}
