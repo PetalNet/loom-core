@@ -369,7 +369,11 @@ class PeopleBook {
           roomId: r.id,
           body: plain(r.lastMessage ?? ""),
           time: DateTime.fromMillisecondsSinceEpoch(r.lastTs?.toInt() ?? 0),
-          delivery: r.lastSender == me ? Delivery.sent : Delivery.received,
+          delivery: r.lastSender != me
+              ? Delivery.received
+              : r.lastRead
+              ? Delivery.read
+              : Delivery.sent,
           readAt: null,
           reactions: const <String, List<String>>{},
           media: null,

@@ -12,9 +12,12 @@ use crate::frb_generated::StreamSink;
 pub struct RoomSummary {
     pub id: String,
     pub name: String,
+    /// The user ID of whoever sent `last_message`.
     pub last_sender: Option<String>,
     pub last_message: Option<String>,
     pub last_ts: Option<u64>,
+    /// Someone else has read `last_message`, which is this account's own.
+    pub last_read: bool,
     pub unread: u64,
     pub encrypted: bool,
     /// `m.bridge` protocol ID (gvoice, instagramgo, googlechat, …) or "matrix".
@@ -310,6 +313,7 @@ impl LoomSession {
                             last_sender: r.last_sender,
                             last_message: r.last_message,
                             last_ts: r.last_ts,
+                            last_read: r.last_read,
                             unread: r.unread,
                             encrypted: r.encrypted,
                             network: r.network,
