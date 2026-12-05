@@ -21,6 +21,7 @@ class ExpandableBody extends StatefulWidget {
 
 class _ExpandableBodyState extends State<ExpandableBody> {
   static const _limit = 15;
+  static const _allowedExtraLines = 2;
   bool _expanded = false;
 
   void toggle() {
@@ -70,7 +71,7 @@ class _ExpandableBodyState extends State<ExpandableBody> {
         textDirection: Directionality.of(c),
         textScaler: MediaQuery.textScalerOf(c),
         locale: Localizations.maybeLocaleOf(c),
-        maxLines: _limit,
+        maxLines: _limit + _allowedExtraLines,
       )..layout(maxWidth: constraints.maxWidth);
       final clipped = measure.didExceedMaxLines;
       measure.dispose();
@@ -86,8 +87,14 @@ class _ExpandableBodyState extends State<ExpandableBody> {
           text,
           TextButton(
             onPressed: toggle,
-            style: TextButton.styleFrom(foregroundColor: widget.actionColor),
-            child: Text(_expanded ? "Show less" : "Show more"),
+            style: TextButton.styleFrom(
+              foregroundColor: widget.actionColor,
+              textStyle: DefaultTextStyle.of(c).style.merge(widget.span.style),
+              padding: EdgeInsets.zero,
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: Text(_expanded ? "Show less" : "Show more", maxLines: 1),
           ),
         ],
       );
