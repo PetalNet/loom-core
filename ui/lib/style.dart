@@ -46,6 +46,48 @@ bool dark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
 Color muted(BuildContext c) => Theme.of(c).colorScheme.onSurfaceVariant;
 Color plate(BuildContext c) => Theme.of(c).colorScheme.surfaceContainer;
 
+/// Blends scrolling content into the scaffold without intercepting input.
+class ScrollEdgeFade extends StatelessWidget {
+  const new({required this.extent, this.clearance = 0, super.key});
+  final double extent;
+  // A nonzero clearance puts the fade at the bottom with a solid band for
+  // floating controls. The extent includes that band.
+  final double clearance;
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(DoubleProperty("extent", extent))
+      ..add(DoubleProperty("clearance", clearance));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final surface = Theme.of(context).scaffoldBackgroundColor;
+    final bottom = clearance > 0;
+    return Positioned(
+      top: bottom ? null : 0,
+      bottom: bottom ? 0 : null,
+      left: 0,
+      right: 0,
+      height: extent,
+      child: IgnorePointer(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: bottom ? Alignment.bottomCenter : Alignment.topCenter,
+              end: bottom ? Alignment.topCenter : Alignment.bottomCenter,
+              colors: [surface, surface.withValues(alpha: 0)],
+              stops: [clearance / extent, 1],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// The Material theme of the locked mocks (Parker 12-02 20:06 and 00:56: M3
 /// roles, not hand-picked colours). Dark is the mocks' tonal scheme from the
 /// Loom blue seed; light is the same seed's M3 light scheme.

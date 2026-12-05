@@ -512,24 +512,15 @@ class Inbox extends HookConsumerWidget {
                   },
                 ),
                 SliverToBoxAdapter(
-                  child: SizedBox(height: search ? 16 : 80),
+                  child: SizedBox(height: search ? 16 : 112),
                 ),
               ],
             ),
             if (!search) ...[
-              // A solid band behind the floating toolbar (mock o.png and
-              // desktop9), so rows never show through under it.
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                height: 88,
-                child: IgnorePointer(
-                  child: ColoredBox(
-                    color: Theme.of(c).scaffoldBackgroundColor,
-                  ),
-                ),
-              ),
+              // Rows fade under both edges; a solid band stays behind the
+              // floating toolbar (mock o.png and desktop9).
+              const ScrollEdgeFade(extent: 16),
+              const ScrollEdgeFade(extent: 112, clearance: 88),
               Positioned(
                 left: 16,
                 right: 16,
