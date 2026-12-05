@@ -340,7 +340,7 @@ class PeopleBook {
 
   List<ThreadRow> inbox(String me, List<RoomSummary> rooms) {
     final byId = {for (final r in rooms) r.id: r};
-    // The core has already interleaved homeserver order with local history.
+    // The core already lists rooms newest message first.
     // Preserve that order when selecting a merged person's preview and route.
     final rank = {for (final (i, r) in rooms.indexed) r.id: i};
     final rows = <ThreadRow>[];

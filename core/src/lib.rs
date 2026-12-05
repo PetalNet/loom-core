@@ -656,18 +656,13 @@ impl LoomClient {
                     }
                     out.push(summarize(&room, &accounts).await);
                 }
-                // Sequence numbers and Unix timestamps are different units.
-                // Keep timestamp-only rooms in their chronological slots;
-                // reorder the remaining rooms by homeserver sequence.
-                out.sort_by(|a, b| b.last_ts.cmp(&a.last_ts).then_with(|| a.id.cmp(&b.id)));
-                let slots: Vec<_> = out.iter().map(|s| s.order.is_some()).collect();
-                let (mut ordered, dated): (Vec<_>, Vec<_>) =
-                    out.into_iter().partition(|s| s.order.is_some());
-                ordered.sort_by_key(|s| std::cmp::Reverse(s.order));
-                let (mut ordered, mut dated) = (ordered.into_iter(), dated.into_iter());
-                let out: Vec<_> = slots.into_iter().filter_map(|has_order| {
-                    if has_order { ordered.next() } else { dated.next() }
-                }).collect();
+                // Newest message first, by the time each row shows. Ranking
+                // by homeserver sequence put rows out of time order wherever
+                // a room's sequence and timestamp disagreed (backfilled or
+                // late-bridged history), so it only breaks ties now.
+                out.sort_by(|a, b| {
+                    b.last_ts.cmp(&a.last_ts).then_with(|| b.order.cmp(&a.order)).then_with(|| a.id.cmp(&b.id))
+                });
                 if first && !out.is_empty() {
                     first = false;
                     info!(rooms = out.len(), ms = started.elapsed().as_millis() as u64, "first room list");
@@ -2172,7 +2167,7 @@ mod tests {
 
     #[cfg(not(target_family = "wasm"))]
     #[tokio::test]
-    async fn subscribed_rooms_follow_message_order_without_moving_timestamp_only_slots() {
+    async fn subscribed_rooms_list_newest_message_first_whatever_their_sequence() {
         use matrix_sdk::{ruma::room_id, test_utils::mocks::MatrixMockServer};
         use wiremock::{Mock, ResponseTemplate, matchers::{method, path_regex}};
         let server = MatrixMockServer::new().await;
@@ -2197,7 +2192,7 @@ mod tests {
         loom.subscribe_rooms(move |rooms| { let _ = tx.send(rooms); }).await.unwrap();
         let rows = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv()).await.unwrap().unwrap();
         assert_eq!(rows.iter().map(|r| (r.id.as_str(), r.order)).collect::<Vec<_>>(),
-            [(older.as_str(), Some(800)), (middle.as_str(), None), (newer.as_str(), Some(100))]);
+            [(newer.as_str(), Some(100)), (middle.as_str(), None), (older.as_str(), Some(800))]);
     }
 
     /// One room whose /messages never answers must not hold up the others:
