@@ -9,6 +9,10 @@ branch=$(git symbolic-ref -q --short HEAD) || refuse 'detached HEAD; check out m
 changes=$(git status --porcelain --untracked-files=all)
 [[ -z $changes ]] || refuse 'main checkout is dirty'
 revision=$(git rev-parse HEAD)
+# The web build and tests (web.yml) gate a deploy; the Android build does not.
+passed=$(gh api "repos/PetalNet/loom-core/actions/workflows/web.yml/runs?head_sha=$revision&event=push&branch=main&status=success" --jq .total_count) ||
+  refuse 'cannot read the Loom Web workflow runs; check gh auth'
+[[ $passed -gt 0 ]] || refuse "the Loom Web workflow has not passed on main for $revision"
 
 # Pin the repository as well as the branch. Build from a fresh checkout so
 # ignored Flutter output or Rust glue from another branch cannot be shipped.

@@ -1,0 +1,65 @@
+name: Loom Web
+
+# The web build checks only what loom-web ships: the UI's analyzer and tests
+# and a release web build. It runs on a GitHub-hosted runner so it never
+# queues behind the self-hosted Android build, which still produces the
+# F-Droid APKs. tool/deploy_web.sh deploys a main commit once this passed.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Prepare Flutter
+        run: |
+          version=3.50.1
+          curl -fsSL "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${version}-stable.tar.xz" | tar -xJ -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+
+      # FRB's build-web runs wasm-pack on nightly with -Z build-std.
+      - name: Prepare Rust for wasm
+        run: |
+          rustup toolchain install nightly --profile minimal --component rust-src --target wasm32-unknown-unknown
+          (cd ../app/rust && rustup show active-toolchain)
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/wasm-pack
+            ~/.cargo/bin/flutter_rust_bridge_codegen
+          key: web-tools-wasm-pack-0.13.1-frb-2.13.0
+
+      - name: Install wasm-pack and the FRB codegen
+        run: |
+          command -v wasm-pack || cargo install --locked wasm-pack --version 0.13.1
+          command -v flutter_rust_bridge_codegen || cargo install --locked flutter_rust_bridge_codegen --version 2.13.0
+
+      - name: Analyze and test the UI
+        run: |
+          flutter config --no-analytics
+          flutter pub get --enforce-lockfile
+          flutter analyze
+          flutter test
+
+      - name: Build the web release
+        run: bash tool/build_web.sh
