@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'loom.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `bridge`, `current`, `on_rt`, `session`
+// These functions are ignored because they are not marked as `pub`: `bridge`, `current`, `init_native_logging`, `on_rt`, `session`
 
 Future<String> beeperRequestCode({required String email}) =>
     RustLib.instance.api.crateApiLoomBeeperRequestCode(email: email);
@@ -427,8 +427,12 @@ class RoomSummary {
   /// A space, not a chat; the inbox hides these.
   final bool isSpace;
 
-  /// A bridged community channel (Discord guild channel): Channels tab.
+  /// A bridged community channel (Discord guild or Slack workspace
+  /// channel): Channels tab.
   final bool isChannel;
+
+  /// The Discord server or Slack workspace of a channel.
+  final String? server;
 
   /// A bridge bot's management chat; kept out of Chats.
   final bool isBridgeBot;
@@ -461,6 +465,7 @@ class RoomSummary {
     required this.invite,
     required this.isSpace,
     required this.isChannel,
+    this.server,
     required this.isBridgeBot,
     required this.favourite,
     required this.lowPriority,
@@ -485,6 +490,7 @@ class RoomSummary {
       invite.hashCode ^
       isSpace.hashCode ^
       isChannel.hashCode ^
+      server.hashCode ^
       isBridgeBot.hashCode ^
       favourite.hashCode ^
       lowPriority.hashCode ^
@@ -511,6 +517,7 @@ class RoomSummary {
           invite == other.invite &&
           isSpace == other.isSpace &&
           isChannel == other.isChannel &&
+          server == other.server &&
           isBridgeBot == other.isBridgeBot &&
           favourite == other.favourite &&
           lowPriority == other.lowPriority &&

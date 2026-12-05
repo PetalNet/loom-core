@@ -133,9 +133,11 @@ pub struct RoomSummary {
     /// A space (`m.room.create` type `m.space`), such as Beeper's
     /// per-account bridge spaces; not a chat.
     pub is_space: bool,
-    /// A bridged community channel (a Discord guild channel): Channels, not
-    /// Chats.
+    /// A bridged community channel (a Discord guild or Slack workspace
+    /// channel): Channels, not Chats.
     pub is_channel: bool,
+    /// The Discord server or Slack workspace a channel belongs to.
+    pub server: Option<String>,
     /// A bridge bot's management chat (Beeper's "Instagram bridge bot").
     pub is_bridge_bot: bool,
     /// Tagged `m.favourite`: Loom shows these as pinned.
@@ -1441,9 +1443,11 @@ struct Bridge {
     name: Option<String>,
     peer: Option<matrix_sdk_base::RoomHero>,
     excluded: std::collections::HashSet<String>,
-    /// A guild channel, not a DM or group DM (mautrix-discord sets the
-    /// guild as `network` and marks DMs and group DMs as room_type dm).
+    /// A guild or workspace channel, not a DM or group DM: Discord and Slack
+    /// set the guild or workspace as `network` and mark DMs and group DMs as
+    /// room_type dm (bridgev2 Slack also gives its DMs the workspace).
     channel: bool,
+    server: Option<String>,
     /// Every other member is a bridge bot: a bridge's management chat.
     bot: bool,
     identifiers: Vec<String>,
@@ -1453,6 +1457,7 @@ async fn bridge_info(room: &matrix_sdk::Room, accounts: &serde_json::Value) -> B
     let mut network = None;
     let mut dm = false;
     let mut channel = false;
+    let mut server = None;
     let mut direct = None;
     let mut legacy_dm = false;
     let mut legacy_peer = None;
@@ -1467,9 +1472,14 @@ async fn bridge_info(room: &matrix_sdk::Room, accounts: &serde_json::Value) -> B
             legacy_dm |= c["com.beeper.room_type"] == "dm";
             if kind != "com.beeper.bridge" {
                 dm |= c["com.beeper.room_type"] == "dm";
-                channel |= c["protocol"]["id"].as_str().is_some_and(|p| p.contains("discord"))
+                if c["protocol"]["id"].as_str().is_some_and(|p| p.contains("discord") || p.starts_with("slack"))
                     && c["network"]["id"].as_str().is_some_and(|g| !g.is_empty())
-                    && c["com.beeper.room_type"] != "dm";
+                    && c["com.beeper.room_type"] != "dm"
+                    && !matches!(c["com.beeper.room_type.v2"].as_str(), Some("dm" | "group_dm" | "space"))
+                {
+                    channel = true;
+                    server = server.or_else(|| c["network"]["displayname"].as_str().filter(|n| !n.is_empty()).map(ToOwned::to_owned));
+                }
             }
             if let Some(t) = c["com.beeper.room_type.v2"].as_str() {
                 direct = Some(t == "dm");
@@ -1587,7 +1597,7 @@ async fn bridge_info(room: &matrix_sdk::Room, accounts: &serde_json::Value) -> B
             Some(matrix_sdk_base::Room::compute_display_name_with_fields(None, None, peers, count).to_string())
         } else { None };
     Bridge { network: network.unwrap_or_else(|| if bridged { "bridge" } else { "matrix" }.to_owned()),
-        direct, name, peer, excluded, channel: channel && !dm, bot, identifiers }
+        direct, name, peer, excluded, channel: channel && !dm, server: server.filter(|_| channel && !dm), bot, identifiers }
 }
 
 const FILL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
@@ -1789,6 +1799,7 @@ async fn summarize(room: &matrix_sdk::Room, accounts: &serde_json::Value) -> Roo
         invite: room.state() == matrix_sdk::RoomState::Invited,
         is_space: room.is_space(),
         is_channel,
+        server: bridge.server,
         is_bridge_bot: bridge.bot,
         favourite: room.is_favourite(),
         low_priority: room.is_low_priority(),
@@ -1967,6 +1978,50 @@ mod tests {
         assert_eq!((stale.name.as_str(), stale.archived), ("Bob", true));
         assert_eq!((never.name.as_str(), never.archived), ("Empty Room", true));
         assert_eq!((peer.name.as_str(), peer.archived), ("carol", false));
+    }
+
+    /// Discord guild and Slack workspace channels go to Channels with their
+    /// server's name; their DMs and group DMs stay in Chats. bridgev2 Slack
+    /// gives every portal, DMs included, the workspace as `network`.
+    #[cfg(not(target_family = "wasm"))]
+    #[tokio::test]
+    async fn server_channels_leave_chats_but_their_dms_stay() {
+        use matrix_sdk::{ruma::RoomId, test_utils::mocks::MatrixMockServer};
+        use serde_json::json;
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let me = client.user_id().unwrap().to_string();
+        let own = json!({"type": "m.room.member", "state_key": me, "sender": me, "event_id": "$own",
+            "origin_server_ts": 1, "content": {"membership": "join"}});
+        // (room, protocol, server, room_type, room_type.v2, is a channel)
+        let cases = [
+            ("discord-channel", "discordgo", Some("Multirotor"), None, None, true),
+            ("discord-dm", "discordgo", None, Some("dm"), Some("dm"), false),
+            ("discord-group", "discordgo", None, Some("dm"), Some("group_dm"), false),
+            ("slack-channel", "slackgo", Some("Petal Lab"), None, Some(""), true),
+            ("slack-dm", "slackgo", Some("Petal Lab"), Some("dm"), Some("dm"), false),
+            ("slack-group", "slackgo", Some("Petal Lab"), Some("dm"), Some("group_dm"), false),
+            // WhatsApp community groups also have a parent; they stay chats.
+            ("whatsapp-community", "whatsapp", Some("Neighbours"), None, Some(""), false),
+        ];
+        let mut rooms = serde_json::Map::new();
+        for (id, protocol, guild, kind, kind2, _) in cases {
+            let mut c = json!({"protocol": {"id": protocol}, "bridgebot": "@bot:loom.test",
+                "channel": {"id": id}});
+            if let Some(guild) = guild { c["network"] = json!({"id": format!("{guild}-id"), "displayname": guild}); }
+            if let Some(kind) = kind { c["com.beeper.room_type"] = json!(kind); }
+            if let Some(kind2) = kind2 { c["com.beeper.room_type.v2"] = json!(kind2); }
+            rooms.insert(format!("!{id}:loom.test"), json!({"state": {"events": [own, {"type": "m.bridge",
+                "state_key": id, "sender": "@bot:loom.test", "event_id": format!("${id}"), "origin_server_ts": 1,
+                "content": c}]}}));
+        }
+        server.mock_sync().respond_with_code_and_json(200, json!({"next_batch": "s1", "rooms": {"join": rooms}})).mount().await;
+        client.sync_once(Default::default()).await.unwrap();
+        for (id, _, guild, _, _, channel) in cases {
+            let room = client.get_room(&RoomId::parse(format!("!{id}:loom.test")).unwrap()).unwrap();
+            let row = super::summarize(&room, &serde_json::Value::Null).await;
+            assert_eq!((row.is_channel, row.server.as_deref()), (channel, guild.filter(|_| channel)), "{id}");
+        }
     }
 
     #[cfg(not(target_family = "wasm"))]

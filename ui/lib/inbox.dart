@@ -90,9 +90,18 @@ class Inbox extends HookConsumerWidget {
         all: !search && filter.value == "Chats",
       ),
     );
-    final showServers = ref
-        .watch(networkOptionsProvider(Network.discord))
-        .contains(NetworkOption.servers);
+    final serverNetworks = {
+      for (final n in [Network.discord, Network.slack])
+        if (ref
+            .watch(networkOptionsProvider(n))
+            .contains(NetworkOption.servers))
+          n,
+    };
+    final rooms = {
+      for (final r
+          in ref.watch(roomListProvider(session)).value ?? <RoomSummary>[])
+        r.id: r,
+    };
     final data = s.value?.unlock ?? <ThreadRow>[];
     final visible = data
         .where(
@@ -427,8 +436,13 @@ class Inbox extends HookConsumerWidget {
                     final unread = read.value.contains(r.contact.id)
                         ? 0
                         : r.unread;
-                    final server = showServers && session is MockLoom
-                        ? MockLoom.servers[r.latest.roomId]
+                    final server =
+                        r.contact.routes.any(
+                          (e) =>
+                              e.roomId == r.latest.roomId &&
+                              serverNetworks.contains(e.network),
+                        )
+                        ? rooms[r.latest.roomId]?.server
                         : null;
                     Widget content({required bool hero}) => Padding(
                       padding: const EdgeInsets.only(left: 16, right: 24),
