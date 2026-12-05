@@ -1748,7 +1748,6 @@ class _ConversationState extends ConsumerState<Conversation> {
                                   panel = false;
                                   attaching = false;
                                 }),
-                                readOnly: sending,
                                 // About six lines, then it scrolls inside.
                                 maxLines: 6,
                                 minLines: 1,
@@ -2078,7 +2077,8 @@ class _ConversationState extends ConsumerState<Conversation> {
       uploading = true;
       error = null;
     });
-    var caption = draft.text.trim();
+    final sent = draft.text.trim();
+    var caption = sent;
     try {
       for (final x in files) {
         final bytes = await x.readAsBytes();
@@ -2132,7 +2132,8 @@ class _ConversationState extends ConsumerState<Conversation> {
       }
       await clearVoice();
       if (!mounted) return;
-      draft.clear();
+      // The field stays editable while uploading; keep anything typed since.
+      if (draft.text.trim() == sent) draft.clear();
       setState(() {
         document = null;
         attaching = false;
