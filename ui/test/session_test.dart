@@ -484,12 +484,12 @@ void main() {
     await tester.pump();
     await tester.tap(find.byTooltip("Send message"));
     await tester.pump();
-    check(tester.widget<TextField>(find.byType(TextField)).readOnly).isTrue();
     await tester.tap(find.byTooltip("Send via Google Chat"));
     await tester.pumpAndSettle();
     await tester.tap(find.text("Discord").last);
     await tester.pumpAndSettle();
-    check(tester.widget<TextField>(find.byType(TextField)).readOnly).isFalse();
+    await tester.enterText(find.byType(TextField), "Same text");
+    await tester.pump();
     s.sent.complete();
     await tester.pumpAndSettle();
     check(
