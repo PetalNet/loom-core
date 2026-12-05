@@ -1425,10 +1425,11 @@ class _ConversationState extends ConsumerState<Conversation> {
                   ),
                   if (s.hasValue && !s.hasError) ...[
                     const ScrollEdgeFade(extent: 20),
-                    // Keep the J2 band clear in history, without covering the
-                    // newest bubble when the list is at the composer.
+                    // In history, messages ease out a few pixels above the
+                    // composer (Eli 12-03): no solid band, and none at rest
+                    // so the newest bubble is never covered.
                     if (scrolledUp)
-                      const ScrollEdgeFade(extent: 68, clearance: 44),
+                      const ScrollEdgeFade(extent: 16, bottom: true),
                   ],
                   // Jump up (jumpdown2, P2): a tonal pill under the header that
                   // jumps to the first unread from when the chat was opened.

@@ -61,24 +61,33 @@ Color nameHue(String id) =>
 
 /// Blends scrolling content into the scaffold without intercepting input.
 class ScrollEdgeFade extends StatelessWidget {
-  const new({required this.extent, this.clearance = 0, super.key});
+  const new({
+    required this.extent,
+    this.clearance = 0,
+    this.bottom = false,
+    super.key,
+  });
   final double extent;
   // A nonzero clearance puts the fade at the bottom with a solid band for
   // floating controls. The extent includes that band.
   final double clearance;
+
+  /// A bottom fade without a solid band.
+  final bool bottom;
 
   @override
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
     super.debugFillProperties(properties);
     properties
       ..add(DoubleProperty("extent", extent))
-      ..add(DoubleProperty("clearance", clearance));
+      ..add(DoubleProperty("clearance", clearance))
+      ..add(DiagnosticsProperty<bool>("bottom", bottom));
   }
 
   @override
   Widget build(BuildContext context) {
     final surface = Theme.of(context).scaffoldBackgroundColor;
-    final bottom = clearance > 0;
+    final bottom = this.bottom || clearance > 0;
     return Positioned(
       top: bottom ? null : 0,
       bottom: bottom ? 0 : null,
