@@ -1452,10 +1452,8 @@ class _ConversationState extends ConsumerState<Conversation> {
                       right: 0,
                       bottom: 12,
                       child: Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(
-                            maxWidth: _messageWidth,
-                          ),
+                        child: SizedBox(
+                          width: double.infinity,
                           child: Padding(
                             padding: const EdgeInsets.only(right: 16),
                             child: Align(
@@ -1558,9 +1556,10 @@ class _ConversationState extends ConsumerState<Conversation> {
             // Composer per the mocks: add_circle, a 48 dp surfaceContainer
             // field with the emoji button, and a separate 48 dp
             // primaryContainer circle (mic when empty on devices that can
-            // record, otherwise send).
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: _messageWidth),
+            // record, otherwise send). It spans the timeline column, like
+            // the message list above it (Eli 12-05).
+            SizedBox(
+              width: double.infinity,
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
                 child: Row(
