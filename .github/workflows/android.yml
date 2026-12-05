@@ -9,8 +9,14 @@ on:
 permissions:
   contents: read
 
-# Do not group queued pushes: Actions replaces intermediate pending runs in a
-# concurrency group. Each validated main push needs its own release artifact.
+# One runner builds for over an hour, so only the newest main commit builds: a
+# push cancels the running and pending runs for the same ref. Skipped commits
+# get no APK or web artifact. The F-Droid importer passes over cancelled runs
+# (version codes are first-parent counts, so a gap is fine), and the web deploy
+# builds from main itself.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   apk:
