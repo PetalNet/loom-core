@@ -1160,7 +1160,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                                   onward: lines[i].onward,
                                   hook: lines[i].hook,
                                   x: 14,
-                                  reach: 18,
+                                  reach: 16,
                                   gap: prev == null
                                       ? 0
                                       : firstInRun
@@ -1309,6 +1309,12 @@ class _ConversationState extends ConsumerState<Conversation> {
                                                                       i,
                                                                 ),
                                                               ),
+                                                              // Right under its original, the
+                                                              // thread line already says what it
+                                                              // answers (threads4).
+                                                              quote:
+                                                                  original != i - 1 ||
+                                                                  !lines[i].into,
                                                             ),
                                                           ),
                                                         ),
@@ -1862,7 +1868,13 @@ class _ConversationState extends ConsumerState<Conversation> {
       e.media != null &&
       MediaView.isTile(e.media!);
 
-  Widget _content(BuildContext c, Event e, bool own, VoidCallback? openQuote) {
+  Widget _content(
+    BuildContext c,
+    Event e,
+    bool own,
+    VoidCallback? openQuote, {
+    bool quote = true,
+  }) {
     final scheme = Theme.of(c).colorScheme;
     final ink = e.delivery == Delivery.failed
         ? scheme.error
@@ -1877,7 +1889,7 @@ class _ConversationState extends ConsumerState<Conversation> {
           : CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (e.reply case final q?)
+        if (e.reply case final q? when quote)
           ReplyQuoteView(
             quote: q,
             color: ink,

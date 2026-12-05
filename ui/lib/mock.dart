@@ -405,11 +405,38 @@ class MockLoom implements LoomSession, EventAnnotations {
     // A group run, so the preview shows names and faces (stock2, 5-7).
     final walk = _people.firstWhere((p) => p.id == "weekenders").routes.first;
     _events["weekenders"]!.insertAll(0, [
-      for (final (n, (who, name, face, mins, body)) in [
-        ("theo", "Theo Ellis", "grass", 462, "Anyone up for the river path?"),
-        ("theo", "Theo Ellis", "grass", 463, "It should be dry by Saturday."),
-        (null, null, null, 466, "I’m in."),
-        ("remy", "Remy Diaz", null, 470, "Same. I’ll bring the thermos."),
+      for (final (n, (who, name, face, mins, body, quote)) in [
+        (
+          "theo",
+          "Theo Ellis",
+          "grass",
+          462,
+          "Anyone up for the river path?",
+          null,
+        ),
+        (
+          "theo",
+          "Theo Ellis",
+          "grass",
+          463,
+          "It should be dry by Saturday.",
+          null,
+        ),
+        // A reply to the message right above it, as bridges send them.
+        (
+          "remy",
+          "Remy Diaz",
+          null,
+          464,
+          "Same. I’ll bring the thermos.",
+          const ReplyQuote(
+            eventId: "walk-1",
+            sender: "@theo:example.org",
+            senderName: "Theo Ellis",
+            body: "It should be dry by Saturday.",
+          ),
+        ),
+        (null, null, null, 466, "I’m in.", null),
       ].indexed)
         (
           id: "walk-$n",
@@ -420,7 +447,7 @@ class MockLoom implements LoomSession, EventAnnotations {
           readAt: null,
           reactions: const <String, List<String>>{},
           media: null,
-          reply: null,
+          reply: quote,
           readers: const <ReadReceipt>[],
           rejected: null,
           myReactions: const <String, String>{},
@@ -762,6 +789,9 @@ class MockLoom implements LoomSession, EventAnnotations {
                       : "image")
                 : "text",
             media: e.media,
+            eventId: e.eventId ?? e.id,
+            replyTo: e.reply?.eventId,
+            reply: e.reply,
             geoUri: e.geo,
             sendState: e.delivery != Delivery.received ? "sent" : null,
           ),
