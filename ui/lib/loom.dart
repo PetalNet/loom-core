@@ -158,6 +158,14 @@ enum Network {
   wechat("WeChat", "wechat.svg"),
   viber("Viber", "viber.svg"),
 
+  // Named bridges without their own mark yet (#99).
+  zulip("Zulip", "generic-matrix-bridge.svg"),
+  twilio("Twilio", "generic-matrix-bridge.svg"),
+  kakaotalk("KakaoTalk", "generic-matrix-bridge.svg"),
+  steam("Steam", "generic-matrix-bridge.svg"),
+  skype("Skype", "generic-matrix-bridge.svg"),
+  tox("Tox", "generic-matrix-bridge.svg"),
+
   /// A bridge Loom has no mark for yet.
   bridge("Bridge", "generic-matrix-bridge.svg");
 
@@ -230,8 +238,13 @@ Network networkOf(String protocol) => switch (protocol.trim().toLowerCase()) {
   "matrix" => Network.matrix,
   "googlechat" || "gchat" => Network.chat,
   "gvoice" || "googlevoice" => Network.voice,
-  "gmessages" || "gmessages-sms" || "gmessages-rcs" || "mautrix-gmessages" ||
-  "googlemessages" || "rcs" || "sms" => Network.messages,
+  "gmessages" ||
+  "gmessages-sms" ||
+  "gmessages-rcs" ||
+  "mautrix-gmessages" ||
+  "googlemessages" ||
+  "rcs" ||
+  "sms" => Network.messages,
   "instagram" || "instagramgo" => Network.instagram,
   "discord" || "discordgo" => Network.discord,
   "facebook" || "facebookgo" || "meta" || "messenger" => Network.messenger,
@@ -250,6 +263,12 @@ Network networkOf(String protocol) => switch (protocol.trim().toLowerCase()) {
   "line" => Network.line,
   "wechat" => Network.wechat,
   "viber" => Network.viber,
+  "zulip" => Network.zulip,
+  "twilio" || "go.mau.fi/mautrix-twilio" => Network.twilio,
+  "kakaotalk" || "github.com/bfdev/mautrix-kakaotalk" => Network.kakaotalk,
+  "steam" => Network.steam,
+  "skype" => Network.skype,
+  "tox" => Network.tox,
   _ => Network.bridge,
 };
 
