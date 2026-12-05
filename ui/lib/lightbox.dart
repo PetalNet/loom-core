@@ -12,7 +12,6 @@ import "ago.dart";
 import "copy_image.dart";
 import "style.dart";
 import "video_source.dart";
-import "zoom.dart";
 
 /// Lightbox A (stock2, 8) with the locked extras (lightbox2): black, the
 /// sender and time up top, swipe between the chat's photos, a thumbnail
@@ -702,16 +701,14 @@ class _Photo extends HookWidget {
                 ..addListener(step)
                 ..forward(from: 0);
             },
-            child: ownPinch(
-              InteractiveViewer(
-                transformationController: ctrl,
-                maxScale: 6,
-                onInteractionUpdate: (_) => report(),
-                onInteractionEnd: (_) => report(),
-                child: SizedBox.fromSize(
-                  size: size,
-                  child: Center(child: image),
-                ),
+            child: InteractiveViewer(
+              transformationController: ctrl,
+              maxScale: 6,
+              onInteractionUpdate: (_) => report(),
+              onInteractionEnd: (_) => report(),
+              child: SizedBox.fromSize(
+                size: size,
+                child: Center(child: image),
               ),
             ),
           );

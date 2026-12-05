@@ -16,7 +16,6 @@ import "push.dart";
 import "shell.dart";
 import "splash.dart";
 import "style.dart";
-import "zoom.dart";
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -71,7 +70,6 @@ class LoomApp extends HookConsumerWidget {
     return MaterialApp.router(
       routerConfig: router,
       debugShowCheckedModeBanner: false,
-      builder: (_, child) => PinchZoom(child: child!),
       title: "Loom",
       theme: theme(night: false),
       darkTheme: theme(night: true),
