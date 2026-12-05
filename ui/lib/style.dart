@@ -547,19 +547,22 @@ class Mark extends StatelessWidget {
   final double size;
   final bool element;
   @override
-  Widget build(BuildContext c) => Semantics(
-    label: element ? "Element" : net.label,
-    image: true,
-    child: element
-        ? SvgPicture.asset("assets/element.svg", width: size, height: size)
-        : net.badge.endsWith(".png")
-        ? Image.asset("assets/badges/${net.badge}", width: size, height: size)
-        : SvgPicture.asset(
-            "assets/badges/${net.badge}",
-            width: size,
-            height: size,
-          ),
-  );
+  Widget build(BuildContext c) {
+    final badge = dark(c) ? net.darkBadge ?? net.badge : net.badge;
+    return Semantics(
+      label: element ? "Element" : net.label,
+      image: true,
+      child: element
+          ? SvgPicture.asset("assets/element.svg", width: size, height: size)
+          : badge.endsWith(".png")
+          ? Image.asset("assets/badges/$badge", width: size, height: size)
+          : SvgPicture.asset(
+              "assets/badges/$badge",
+              width: size,
+              height: size,
+            ),
+    );
+  }
 
   @override
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
