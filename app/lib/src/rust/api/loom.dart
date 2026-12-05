@@ -409,9 +409,14 @@ class ReplyQuote {
 class RoomSummary {
   final String id;
   final String name;
+
+  /// The user ID of whoever sent `last_message`.
   final String? lastSender;
   final String? lastMessage;
   final BigInt? lastTs;
+
+  /// Someone else has read `last_message`, which is this account's own.
+  final bool lastRead;
   final BigInt unread;
   final bool encrypted;
 
@@ -456,6 +461,7 @@ class RoomSummary {
     this.lastSender,
     this.lastMessage,
     this.lastTs,
+    required this.lastRead,
     required this.unread,
     required this.encrypted,
     required this.network,
@@ -481,6 +487,7 @@ class RoomSummary {
       lastSender.hashCode ^
       lastMessage.hashCode ^
       lastTs.hashCode ^
+      lastRead.hashCode ^
       unread.hashCode ^
       encrypted.hashCode ^
       network.hashCode ^
@@ -508,6 +515,7 @@ class RoomSummary {
           lastSender == other.lastSender &&
           lastMessage == other.lastMessage &&
           lastTs == other.lastTs &&
+          lastRead == other.lastRead &&
           unread == other.unread &&
           encrypted == other.encrypted &&
           network == other.network &&

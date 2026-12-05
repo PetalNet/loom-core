@@ -715,6 +715,7 @@ class MockLoom implements LoomSession, EventAnnotations {
             lastTs: e == null
                 ? null
                 : BigInt.from(e.time.millisecondsSinceEpoch),
+            lastRead: e?.delivery == Delivery.read,
             network: "matrix",
             dmIdentifiers: const [],
             isDirect: p.kind == Kind.chats,

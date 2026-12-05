@@ -114,9 +114,13 @@ fn default_store() -> String {
 pub struct RoomSummary {
     pub id: String,
     pub name: String,
+    /// The user ID of whoever sent `last_message`.
     pub last_sender: Option<String>,
     pub last_message: Option<String>,
     pub last_ts: Option<u64>,
+    /// Someone other than this account (and not a bridge bot) has a read
+    /// receipt on `last_message`, which is this account's own.
+    pub last_read: bool,
     pub order: Option<u64>,
     pub unread: u64,
     pub encrypted: bool,
@@ -1745,9 +1749,9 @@ async fn summarize(room: &matrix_sdk::Room, accounts: &serde_json::Value) -> Roo
         {
             (None, None, None)
         }
-        LatestEventValue::Remote { timestamp, sender, profile, content, .. }
-        | LatestEventValue::Local { timestamp, sender, profile, content, .. } => (
-            Some(profile_name(&profile).unwrap_or_else(|| sender.to_string())),
+        LatestEventValue::Remote { timestamp, sender, content, .. }
+        | LatestEventValue::Local { timestamp, sender, content, .. } => (
+            Some(sender.to_string()),
             Some(preview_text(&content)),
             Some(timestamp.0.into()),
         ),
@@ -1788,6 +1792,12 @@ async fn summarize(room: &matrix_sdk::Room, accounts: &serde_json::Value) -> Roo
         },
         None => None,
     };
+    let last_read = match ((**room).latest_event().event_id(), room.client().user_id()) {
+        (Some(id), Some(me)) if last_sender.as_deref() == Some(me.as_str()) => {
+            read_by_others(room, &id, me, &bridge.excluded).await
+        }
+        _ => false,
+    };
     RoomSummary {
         id: room.room_id().to_string(),
         name: match bridge.name {
@@ -1798,6 +1808,7 @@ async fn summarize(room: &matrix_sdk::Room, accounts: &serde_json::Value) -> Roo
         last_sender,
         last_message,
         last_ts,
+        last_read,
         order,
         unread: room.num_unread_messages(),
         encrypted: room.encryption_state().is_encrypted(),
@@ -1827,6 +1838,25 @@ const ALONE_ARCHIVE: u64 = 7 * 24 * 60 * 60 * 1000;
 /// Everyone else left or was never there: the SDK names the room "Empty Room".
 fn is_alone(room: &matrix_sdk::Room) -> bool {
     matches!(room.cached_display_name(), Some(matrix_sdk::RoomDisplayName::Empty | matrix_sdk::RoomDisplayName::EmptyWas(_)))
+}
+
+/// Whether anyone but `me` and the bridge's bots has read up to `event_id`.
+/// Networks without read receipts never send one, so their rows stay sent.
+async fn read_by_others(
+    room: &matrix_sdk::Room,
+    event_id: &matrix_sdk::ruma::EventId,
+    me: &matrix_sdk::ruma::UserId,
+    excluded: &std::collections::HashSet<String>,
+) -> bool {
+    use matrix_sdk::ruma::events::receipt::{ReceiptThread, ReceiptType};
+    for thread in [ReceiptThread::Unthreaded, ReceiptThread::Main] {
+        if let Ok(readers) = room.load_event_receipts(ReceiptType::Read, &thread, event_id).await
+            && readers.iter().any(|(who, _)| who != me && !excluded.contains(who.as_str()))
+        {
+            return true;
+        }
+    }
+    false
 }
 
 /// The people a room was with before they left, by their last display names.

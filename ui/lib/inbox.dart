@@ -315,6 +315,7 @@ class Inbox extends HookConsumerWidget {
                                   time: r.latest.time,
                                   preview: r.latest.body,
                                   unread: unread,
+                                  delivery: r.latest.delivery,
                                 ),
                               ),
                             ],
@@ -472,6 +473,7 @@ class Inbox extends HookConsumerWidget {
                                   ? r.latest.body
                                   : "$server · ${r.latest.body}",
                               unread: unread,
+                              delivery: r.latest.delivery,
                               query: query.value,
                             ),
                           ),
@@ -621,12 +623,17 @@ class _RowText extends StatelessWidget {
     required this.time,
     required this.preview,
     required this.unread,
+    this.delivery = Delivery.received,
     this.query = "",
   });
   final String name;
   final DateTime time;
   final String preview;
   final int unread;
+
+  /// The latest message's state: yours lead with "You:" and a tick, two
+  /// once someone has read it (only networks with receipts send one).
+  final Delivery delivery;
 
   /// Search text: matches in the name and preview are bold, so it is
   /// obvious why a row is listed.
@@ -636,6 +643,8 @@ class _RowText extends StatelessWidget {
   Widget build(BuildContext c) {
     final cs = Theme.of(c).colorScheme;
     final bold = unread > 0;
+    final own = delivery != Delivery.received && delivery != Delivery.system;
+    final shown = own ? "You: $preview" : preview;
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -674,6 +683,19 @@ class _RowText extends StatelessWidget {
         const SizedBox(height: 2),
         Row(
           children: [
+            if (own && preview.trim().isNotEmpty) ...[
+              Icon(
+                delivery == Delivery.read
+                    ? Symbols.done_all_rounded
+                    : Symbols.check_rounded,
+                size: 16,
+                semanticLabel: delivery == Delivery.read ? "Read" : "Sent",
+                color: delivery == Delivery.read
+                    ? cs.primary
+                    : cs.onSurfaceVariant,
+              ),
+              const SizedBox(width: 4),
+            ],
             Expanded(
               // A row still filling its preview gets a skeleton line.
               child: preview.trim().isEmpty
@@ -692,7 +714,7 @@ class _RowText extends StatelessWidget {
                   : Text.rich(
                       query.isEmpty
                           ? bodySpan(
-                              _flat(preview),
+                              _flat(shown),
                               type(
                                 14,
                                 FontWeight.w400,
@@ -701,7 +723,7 @@ class _RowText extends StatelessWidget {
                               link: bold ? cs.onSurface : cs.onSurfaceVariant,
                             )
                           : _hits(
-                              _snippet(_flat(previewOf(preview)), query),
+                              _snippet(_flat(previewOf(shown)), query),
                               query,
                               type(
                                 14,
@@ -732,6 +754,7 @@ class _RowText extends StatelessWidget {
       ..add(DiagnosticsProperty<DateTime>("time", time))
       ..add(StringProperty("preview", preview))
       ..add(IntProperty("unread", unread))
+      ..add(EnumProperty<Delivery>("delivery", delivery))
       ..add(StringProperty("query", query));
   }
 }
