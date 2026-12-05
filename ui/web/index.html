@@ -180,6 +180,26 @@
       setTimeout(() => s.remove(), 220);
     });
   </script>
+  <!-- Pinch zoom is the browser's own (#112). Flutter web turns a trackpad
+       pinch (ctrl+wheel) into a scale event and cancels the browser zoom, and
+       sets touch-action: none on the page. Keep ctrl+wheel away from Flutter
+       without cancelling it, and let touch pinch through to the browser. -->
+  <style>body { touch-action: pinch-zoom !important; }</style>
+  <script>
+    addEventListener("wheel", (e) => { if (e.ctrlKey) e.stopImmediatePropagation(); },
+      { capture: true, passive: true });
+    // Flutter sizes the app to the visual viewport, which would re-lay it
+    // out (phone layout) while pinched in. Report the layout size then, so a
+    // pinch magnifies like any page; at 1x the keyboard insets stay as is.
+    if (window.visualViewport) {
+      for (const [key, layout] of [["width", () => innerWidth], ["height", () => innerHeight]]) {
+        const own = Object.getOwnPropertyDescriptor(VisualViewport.prototype, key);
+        Object.defineProperty(visualViewport, key, {
+          get() { return this.scale > 1.001 ? layout() : own.get.call(this); },
+        });
+      }
+    }
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>
