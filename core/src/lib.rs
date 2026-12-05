@@ -147,7 +147,8 @@ pub struct RoomSummary {
     /// The room's avatar, or for a DM without one its partner's, as the
     /// `MediaSource` JSON `media_bytes` takes.
     pub avatar: Option<String>,
-    /// Archived in Beeper (`com.beeper.inbox.done`) with no activity since.
+    /// Archived in Beeper (`com.beeper.inbox.done`) with no activity since,
+    /// or everyone else left and nothing happened for [`ALONE_ARCHIVE`].
     pub archived: bool,
 }
 
@@ -698,6 +699,10 @@ impl LoomClient {
     /// holds up the rest.
     pub async fn fill_preview(&self, room_id: &str) -> Result<()> {
         let room = self.room(room_id)?;
+        // Lazy loading skips the member events that name who left.
+        if is_alone(&room) && !room.are_members_synced() && room.sync_members().await.is_ok() {
+            self.changes.send_modify(|n| *n += 1);
+        }
         // A latest event timestamp alone is not a preview: rooms whose newest
         // events are state, membership, receipts or unknown types have one and
         // no text.
@@ -778,7 +783,7 @@ impl LoomClient {
             for room in self.client.joined_rooms() {
                 if !room.is_space()
                     && self.fill.lock().unwrap().can_fetch(room.room_id())
-                    && !has_preview(&room).await
+                    && (!has_preview(&room).await || is_alone(&room) && !room.are_members_synced())
                 {
                     todo.push(room.room_id().to_string());
                 }
@@ -1750,6 +1755,7 @@ async fn summarize(room: &matrix_sdk::Room, accounts: &serde_json::Value) -> Roo
     {
         (last_sender, last_message, last_ts, order) = (sender, Some(text), ts, seq);
     }
+    let alone = is_alone(room);
     let bridge = bridge_info(room, accounts).await;
     let is_channel = bridge.channel;
     let is_direct = match bridge.direct { Some(value) => value, None => room.is_direct().await.unwrap_or(false) };
@@ -1765,7 +1771,11 @@ async fn summarize(room: &matrix_sdk::Room, accounts: &serde_json::Value) -> Roo
     };
     RoomSummary {
         id: room.room_id().to_string(),
-        name: bridge.name.unwrap_or(name),
+        name: match bridge.name {
+            Some(name) => name,
+            None if alone => former_members(room, &bridge.excluded).await.unwrap_or(name),
+            None => name,
+        },
         last_sender,
         last_message,
         last_ts,
@@ -1784,9 +1794,38 @@ async fn summarize(room: &matrix_sdk::Room, accounts: &serde_json::Value) -> Roo
         low_priority: room.is_low_priority(),
         muted: room.user_defined_notification_mode().await
             == Some(matrix_sdk::notification_settings::RoomNotificationMode::Mute),
-        archived: archived(room, last_ts).await,
+        archived: archived(room, last_ts).await || alone && last_ts.is_none_or(|t| {
+            u64::from(matrix_sdk::ruma::MilliSecondsSinceUnixEpoch::now().0).saturating_sub(t) > ALONE_ARCHIVE
+        }),
         avatar: avatar.and_then(|u| avatar_source(&u)),
     }
+}
+
+/// How long a room everyone else left stays in Chats after its last activity.
+const ALONE_ARCHIVE: u64 = 7 * 24 * 60 * 60 * 1000;
+
+/// Everyone else left or was never there: the SDK names the room "Empty Room".
+fn is_alone(room: &matrix_sdk::Room) -> bool {
+    matches!(room.cached_display_name(), Some(matrix_sdk::RoomDisplayName::Empty | matrix_sdk::RoomDisplayName::EmptyWas(_)))
+}
+
+/// The people a room was with before they left, by their last display names.
+/// A leave event usually drops the name, so read the one it replaced.
+async fn former_members(room: &matrix_sdk::Room, excluded: &std::collections::HashSet<String>) -> Option<String> {
+    let mut names: Vec<String> = raw_state(room, "m.room.member").await.into_iter().filter_map(|m| {
+        let user = m["state_key"].as_str()?;
+        let prev = &m["unsigned"]["prev_content"];
+        let gone = matches!(m["content"]["membership"].as_str(), Some("leave" | "ban"));
+        if !gone || user == room.own_user_id().as_str() || excluded.contains(user)
+            || prev["com.beeper.bridge.is_bridge_bot"] == true {
+            return None;
+        }
+        let name = m["content"]["displayname"].as_str().or(prev["displayname"].as_str()).filter(|s| !s.is_empty());
+        Some(name.map_or_else(|| user.trim_start_matches('@').split(':').next().unwrap_or(user).to_owned(), ToOwned::to_owned))
+    }).collect();
+    names.sort();
+    names.truncate(5);
+    (!names.is_empty()).then(|| names.join(", "))
 }
 
 /// A DM's partner's avatar: from the room's heroes, else their member
@@ -1866,6 +1905,68 @@ mod tests {
             let row = super::summarize(&room, &serde_json::Value::Null).await;
             assert_eq!((row.last_message, row.last_ts), (Some(body), Some(ts)));
         }
+    }
+
+    /// Rooms everyone else left keep their former members' names; once quiet
+    /// for a week they move to the archive. Lazy loading leaves out the leave
+    /// events, so the fill fetches the full member list for these rooms only.
+    #[cfg(not(target_family = "wasm"))]
+    #[tokio::test]
+    async fn rooms_everyone_left_keep_former_names_and_archive_when_quiet() {
+        use matrix_sdk::test_utils::mocks::MatrixMockServer;
+        use serde_json::json;
+        use wiremock::{Mock, ResponseTemplate, matchers::path_regex};
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let loom = super::LoomClient::new(client.clone(), std::env::temp_dir());
+        let me = client.user_id().unwrap().to_string();
+        let now = u64::from(matrix_sdk::ruma::MilliSecondsSinceUnixEpoch::now().0);
+        let member = |user: &str, membership: &str, prev: Option<serde_json::Value>| {
+            let mut m = json!({"type": "m.room.member", "state_key": user, "sender": user, "origin_server_ts": 1,
+                "event_id": format!("${}-{membership}", &user[1..user.find(':').unwrap()]),
+                "content": {"membership": membership}});
+            if let Some(prev) = prev { m["unsigned"] = json!({"prev_content": prev}); }
+            m
+        };
+        let own = member(&me, "join", None);
+        let gone = |user: &str, name: &str| member(user, "leave", Some(json!({"membership": "join", "displayname": name})));
+        let bot = member("@sh-whatsappbot:beeper.local", "leave",
+            Some(json!({"membership": "join", "displayname": "WhatsApp bridge bot", "com.beeper.bridge.is_bridge_bot": true})));
+        let message = |ts: u64| json!({"type": "m.room.message", "sender": "@alice:loom.test", "event_id": format!("$m{ts}"),
+            "origin_server_ts": ts, "content": {"msgtype": "m.text", "body": "bye"}});
+        let rooms = [
+            ("recent", vec![own.clone(), gone("@alice:loom.test", "Alice Example"), bot], Some(now - 1000)),
+            ("stale", vec![own.clone(), gone("@bob:loom.test", "Bob")], Some(1)),
+            ("never", vec![own.clone()], None),
+        ];
+        let mut joined = serde_json::Map::new();
+        for (id, members, ts) in &rooms {
+            // The sync carries only our own member event, as lazy loading does.
+            joined.insert(format!("!{id}:loom.test"), json!({"state": {"events": [own]},
+                "timeline": {"prev_batch": "older", "events": ts.map(message).into_iter().collect::<Vec<_>>()}}));
+            Mock::given(path_regex(format!(r"/rooms/(?:!|%21){id}(?::|%3A)loom\.test/members$")))
+                // /members returns full client events, with their room ID.
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({"chunk": members.iter().map(|m| {
+                    let mut m = m.clone(); m["room_id"] = json!(format!("!{id}:loom.test")); m }).collect::<Vec<_>>()})))
+                .expect(1).mount(server.server()).await;
+        }
+        joined.insert("!peer:loom.test".into(), json!({"state": {"events": [own,
+            member("@carol:loom.test", "join", None)]}}));
+        Mock::given(path_regex(r"/rooms/(?:!|%21)peer(?::|%3A)loom\.test/members$"))
+            .respond_with(ResponseTemplate::new(500)).expect(0).mount(server.server()).await;
+        Mock::given(path_regex("/messages$"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"start": "t0", "chunk": [], "state": []})))
+            .mount(server.server()).await;
+        server.mock_sync().respond_with_code_and_json(200, json!({"next_batch": "s1", "rooms": {"join": joined}})).mount().await;
+        client.sync_once(Default::default()).await.unwrap();
+        loom.fill_previews().await;
+        let row = |id: &str| { let room = loom.room(&format!("!{id}:loom.test")).unwrap();
+            async move { super::summarize(&room, &serde_json::Value::Null).await } };
+        let (recent, stale, never, peer) = (row("recent").await, row("stale").await, row("never").await, row("peer").await);
+        assert_eq!((recent.name.as_str(), recent.archived), ("Alice Example", false));
+        assert_eq!((stale.name.as_str(), stale.archived), ("Bob", true));
+        assert_eq!((never.name.as_str(), never.archived), ("Empty Room", true));
+        assert_eq!((peer.name.as_str(), peer.archived), ("carol", false));
     }
 
     #[cfg(not(target_family = "wasm"))]
