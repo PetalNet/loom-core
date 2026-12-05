@@ -9,7 +9,6 @@ import "package:flutter_hooks/flutter_hooks.dart";
 
 import "body_text.dart";
 import "style.dart";
-import "zoom.dart";
 
 /// An image or video poster from the timeline, downloaded (and decrypted) by
 /// the core. Files and audio get a plain row with the file name.
@@ -190,11 +189,9 @@ class MediaView extends HookWidget {
           child: FutureBuilder(
             future: session.mediaBytes(source: media.source),
             builder: (c, s) => s.hasData
-                ? ownPinch(
-                    InteractiveViewer(
-                      maxScale: 5,
-                      child: Image.memory(Uint8List.fromList(s.requireData)),
-                    ),
+                ? InteractiveViewer(
+                    maxScale: 5,
+                    child: Image.memory(Uint8List.fromList(s.requireData)),
                   )
                 : s.hasError
                 ? const Text(

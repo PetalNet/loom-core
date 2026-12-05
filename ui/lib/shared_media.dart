@@ -1,6 +1,5 @@
 import "mock.dart";
 import "style.dart";
-import "zoom.dart";
 
 class SharedMediaPage extends StatelessWidget {
   const new(this.person, this.session, {super.key});
@@ -56,10 +55,8 @@ class SharedMediaPage extends StatelessWidget {
                         Scaffold(
                           appBar: AppBar(title: Text(label)),
                           body: Center(
-                            child: ownPinch(
-                              InteractiveViewer(
-                                child: Image.asset(path, semanticLabel: label),
-                              ),
+                            child: InteractiveViewer(
+                              child: Image.asset(path, semanticLabel: label),
                             ),
                           ),
                         ),
