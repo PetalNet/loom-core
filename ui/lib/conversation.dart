@@ -358,6 +358,9 @@ class _ConversationState extends ConsumerState<Conversation> {
   final field = FocusNode();
   final emojiMenu = MenuController();
 
+  /// The emoji popover's focus while open, so Esc reaches it first.
+  final _emojiFocus = FocusNode(debugLabel: "emoji popover");
+
   /// Wide layouts: the attach panel as a popover, open while [attaching].
   final attachMenu = MenuController();
 
@@ -607,6 +610,7 @@ class _ConversationState extends ConsumerState<Conversation> {
     unawaited(recorder.dispose().whenComplete(clearVoice));
     draft.dispose();
     field.dispose();
+    _emojiFocus.dispose();
     _inputState.dispose();
     scroll.dispose();
     super.dispose();
@@ -755,6 +759,11 @@ class _ConversationState extends ConsumerState<Conversation> {
       reactTo = e;
     });
     if (popover) emojiMenu.open();
+    // The composer gives up focus, so the picker takes it and Esc reaches
+    // the picker before the composer's own Esc.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_emojiFocus.context != null) _emojiFocus.requestFocus();
+    });
   }
 
   /// Long-press on a bubble: the locked menu (longpress3). Delete asks first
@@ -1753,7 +1762,21 @@ class _ConversationState extends ConsumerState<Conversation> {
                             const SingleActivator(
                               LogicalKeyboardKey.escape,
                             ): () {
-                              if (editing != null) cancelEdit();
+                              // Esc closes the topmost thing first: a popover
+                              // or panel, then an edit, then the reply. The
+                              // draft and focus stay (Eli 12-05).
+                              if (emojiMenu.isOpen) {
+                                emojiMenu.close();
+                              } else if (panel || attaching) {
+                                setState(() {
+                                  panel = false;
+                                  attaching = false;
+                                });
+                              } else if (editing != null) {
+                                cancelEdit();
+                              } else if (replyTo != null) {
+                                setState(() => replyTo = null);
+                              }
                             },
                           },
                           child: Column(
@@ -1782,23 +1805,27 @@ class _ConversationState extends ConsumerState<Conversation> {
                                         size: 16,
                                         color: muted(c),
                                       ),
-                                      Text(
-                                        editing != null
-                                            ? "Editing"
-                                            : r.delivery == Delivery.received
-                                            ? p.name
-                                            : "You",
-                                        // A1: the sender's name in their hue.
-                                        style: type(
-                                          13,
-                                          FontWeight.w600,
-                                          editing == null &&
-                                                  r.delivery ==
-                                                      Delivery.received
-                                              ? nameHue(r.sender ?? p.name)
-                                              : Theme.of(c).colorScheme.primary,
+                                      // A1: who wrote the message, in their
+                                      // hue, never the chat's name; without
+                                      // a sender, only the preview (Eli 12-05).
+                                      if (editing != null
+                                              ? "Editing"
+                                              : r.delivery != Delivery.received
+                                              ? "You"
+                                              : r.senderName
+                                          case final who?)
+                                        Text(
+                                          who,
+                                          style: type(
+                                            13,
+                                            FontWeight.w600,
+                                            editing == null &&
+                                                    r.delivery ==
+                                                        Delivery.received
+                                                ? nameHue(r.sender ?? who)
+                                                : Theme.of(c).colorScheme.primary,
+                                          ),
                                         ),
-                                      ),
                                       Expanded(
                                         child: Text(
                                           r.media != null
@@ -1896,12 +1923,24 @@ class _ConversationState extends ConsumerState<Conversation> {
                                       ),
                                     ),
                                     menuChildren: [
-                                      SizedBox(
-                                        width: emojiPopoverSize.width,
-                                        child: EmojiPanel(
-                                          popover: true,
-                                          onPick: (e) =>
-                                              unawaited(pickEmoji(e)),
+                                      // Esc closes the picker first; see
+                                      // openEmoji.
+                                      CallbackShortcuts(
+                                        bindings: {
+                                          const SingleActivator(
+                                            LogicalKeyboardKey.escape,
+                                          ): emoji,
+                                        },
+                                        child: Focus(
+                                          focusNode: _emojiFocus,
+                                          child: SizedBox(
+                                            width: emojiPopoverSize.width,
+                                            child: EmojiPanel(
+                                              popover: true,
+                                              onPick: (e) =>
+                                                  unawaited(pickEmoji(e)),
+                                            ),
+                                          ),
                                         ),
                                       ),
                                     ],
@@ -1986,7 +2025,15 @@ class _ConversationState extends ConsumerState<Conversation> {
               ),
             ),
             if (panel && !widePicker)
-              EmojiPanel(onPick: (e) => unawaited(pickEmoji(e))),
+              CallbackShortcuts(
+                bindings: {
+                  const SingleActivator(LogicalKeyboardKey.escape): emoji,
+                },
+                child: Focus(
+                  focusNode: _emojiFocus,
+                  child: EmojiPanel(onPick: (e) => unawaited(pickEmoji(e))),
+                ),
+              ),
             if (attaching && !widePicker) attachPanel,
           ],
         ),
