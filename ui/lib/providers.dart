@@ -262,6 +262,7 @@ Map<String, Object?> _room(RoomSummary r) => {
   "low": r.lowPriority,
   "mute": r.muted,
   "arch": r.archived,
+  "local": r.localBridge,
   "av": r.avatar,
 };
 
@@ -290,6 +291,7 @@ RoomSummary _roomFrom(Map<String, Object?> m) => RoomSummary(
   lowPriority: m["low"] as bool? ?? false,
   muted: m["mute"] as bool? ?? false,
   archived: m["arch"] as bool? ?? false,
+  localBridge: m["local"] as String?,
   avatar: m["av"] as String?,
 );
 

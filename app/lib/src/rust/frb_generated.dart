@@ -2235,8 +2235,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   RoomSummary dco_decode_room_summary(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 22)
-      throw Exception('unexpected arr length: expect 22 but see ${arr.length}');
+    if (arr.length != 23)
+      throw Exception('unexpected arr length: expect 23 but see ${arr.length}');
     return RoomSummary(
       id: dco_decode_String(arr[0]),
       name: dco_decode_String(arr[1]),
@@ -2259,7 +2259,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       lowPriority: dco_decode_bool(arr[18]),
       muted: dco_decode_bool(arr[19]),
       archived: dco_decode_bool(arr[20]),
-      avatar: dco_decode_opt_String(arr[21]),
+      localBridge: dco_decode_opt_String(arr[21]),
+      avatar: dco_decode_opt_String(arr[22]),
     );
   }
 
@@ -3038,6 +3039,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_lowPriority = sse_decode_bool(deserializer);
     var var_muted = sse_decode_bool(deserializer);
     var var_archived = sse_decode_bool(deserializer);
+    var var_localBridge = sse_decode_opt_String(deserializer);
     var var_avatar = sse_decode_opt_String(deserializer);
     return RoomSummary(
       id: var_id,
@@ -3061,6 +3063,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       lowPriority: var_lowPriority,
       muted: var_muted,
       archived: var_archived,
+      localBridge: var_localBridge,
       avatar: var_avatar,
     );
   }
@@ -3888,6 +3891,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self.lowPriority, serializer);
     sse_encode_bool(self.muted, serializer);
     sse_encode_bool(self.archived, serializer);
+    sse_encode_opt_String(self.localBridge, serializer);
     sse_encode_opt_String(self.avatar, serializer);
   }
 

@@ -276,6 +276,10 @@ Network networkOf(String protocol) => switch (protocol.trim().toLowerCase()) {
   _ => Network.bridge,
 };
 
+/// A Beeper on-device bridge's room: the server has no timeline (#146).
+String onAnotherDevice(String network) =>
+    "${networkOf(network).label} messages are on another device";
+
 /// The identity a handle merges on: exact phone (`tel:`) or email
 /// (`mailto:`) only, never usernames.
 String? mergeKey(String handle) {
@@ -367,7 +371,11 @@ class PeopleBook {
         latest: (
           id: r.id,
           roomId: r.id,
-          body: plain(r.lastMessage ?? ""),
+          body: switch ((r.lastMessage, r.localBridge)) {
+            (final text?, _) => plain(text),
+            (null, final local?) => onAnotherDevice(local),
+            _ => "",
+          },
           time: DateTime.fromMillisecondsSinceEpoch(r.lastTs?.toInt() ?? 0),
           delivery: r.lastSender != me
               ? Delivery.received

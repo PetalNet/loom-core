@@ -924,6 +924,7 @@ class _ConversationState extends ConsumerState<Conversation> {
               const <RoomSummary>[])
         r.id: r,
     };
+    final local = rooms[route.roomId]?.localBridge;
     // Faces only make sense with more than one other reader possible.
     final group = p.routes.any((r) => rooms[r.roomId]?.isDirect == false);
     final direct = p.routes.every((r) => rooms[r.roomId]?.isDirect == true);
@@ -1453,9 +1454,11 @@ class _ConversationState extends ConsumerState<Conversation> {
                                   // The oldest slot (top) says where history
                                   // stands: loading more, or the very start.
                                   sliver: SliverList.builder(
-                                    itemCount: split + 1 + (paging || atStart ? 1 : 0),
+                                    itemCount: split + 1 + (paging || atStart || local != null ? 1 : 0),
                                     itemBuilder: (c, k) => k <= split
                                         ? row(c, split - k)
+                                        : local != null && !paging
+                                        ? _StartDivider(onAnotherDevice(local))
                                         : atStart && !paging
                                         ? const _StartDivider()
                                         : const Padding(
@@ -2981,7 +2984,14 @@ bool _viewable(MediaInfo? m) =>
 
 /// The top of a chat's history, once back-pagination reaches it.
 class _StartDivider extends StatelessWidget {
-  const new();
+  const new([this.label = "Start of conversation"]);
+  final String label;
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties.add(StringProperty("label", label));
+  }
   @override
   Widget build(BuildContext c) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 16),
@@ -2990,7 +3000,7 @@ class _StartDivider extends StatelessWidget {
       children: [
         const Expanded(child: Divider()),
         Text(
-          "Start of conversation",
+          label,
           style: type(12, FontWeight.w500, muted(c)),
         ),
         const Expanded(child: Divider()),

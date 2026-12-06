@@ -1,5 +1,6 @@
 import "package:flutter_test/flutter_test.dart";
 import "package:loom_ui_shell/loom.dart";
+import "package:loom_ui_shell/style.dart";
 
 void main() {
   // m.bridge protocol IDs as the bridges write them: bridgev2's
@@ -47,5 +48,42 @@ void main() {
   test("only an unknown bridge is called Bridge", () {
     expect(networkOf("beeper.com/dummy"), Network.bridge);
     expect(networkOf("bridge"), Network.bridge);
+  });
+
+  // #146: an on-device bridge's room has no timeline on the server.
+  test("a local bridge room says where its messages are", () {
+    RoomSummary room(String id, {String? last, String? local}) => RoomSummary(
+      id: id,
+      name: id,
+      lastMessage: last,
+      lastRead: false,
+      unread: BigInt.zero,
+      encrypted: true,
+      network: local ?? "matrix",
+      dmIdentifiers: const [],
+      isDirect: true,
+      markedUnread: false,
+      invite: false,
+      isSpace: false,
+      isChannel: false,
+      isBridgeBot: false,
+      favourite: false,
+      lowPriority: false,
+      muted: false,
+      archived: false,
+      localBridge: local,
+    );
+    final rows = PeopleBook([], {}, {}, fromRooms: true).inbox("@me:x", [
+      room("!a:ba_1.local-gvoice.localhost", local: "gvoice"),
+      room("!b:ba_1.local-gvoice.localhost", last: "hi", local: "gvoice"),
+      room("!c:beeper.local"),
+    ]);
+    final body = {for (final r in rows) r.latest.roomId: r.latest.body};
+    expect(body, {
+      "!a:ba_1.local-gvoice.localhost":
+          "Google Voice messages are on another device",
+      "!b:ba_1.local-gvoice.localhost": "hi",
+      "!c:beeper.local": "",
+    });
   });
 }
