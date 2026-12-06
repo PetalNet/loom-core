@@ -711,7 +711,7 @@ impl LoomClient {
         // A latest event timestamp alone is not a preview: rooms whose newest
         // events are state, membership, receipts or unknown types have one and
         // no text.
-        if has_preview(&room).await {
+        if local_bridge(room.room_id()).is_some() || has_preview(&room).await {
             return Ok(());
         }
         {
@@ -786,10 +786,12 @@ impl LoomClient {
         loop {
             let mut todo = Vec::new();
             for room in self.client.joined_rooms() {
+                // A local bridge's room has no timeline to fetch, but its
+                // members still name it.
                 if !room.is_space()
-                    && local_bridge(room.room_id()).is_none()
                     && self.fill.lock().unwrap().can_fetch(room.room_id())
-                    && (!has_preview(&room).await || is_alone(&room) && !room.are_members_synced())
+                    && (local_bridge(room.room_id()).is_none() && !has_preview(&room).await
+                        || is_alone(&room) && !room.are_members_synced())
                 {
                     todo.push(room.room_id().to_string());
                 }
@@ -1828,7 +1830,9 @@ async fn summarize(room: &matrix_sdk::Room, accounts: &serde_json::Value) -> Roo
         low_priority: room.is_low_priority(),
         muted: room.user_defined_notification_mode().await
             == Some(matrix_sdk::notification_settings::RoomNotificationMode::Mute),
-        archived: archived(room, last_ts).await || alone && last_ts.is_none_or(|t| {
+        // A local bridge's room never has a timeline here; it is not dead
+        // (#146). A pinned room stays where the user pinned it.
+        archived: archived(room, last_ts).await || alone && local_bridge.is_none() && !room.is_favourite() && last_ts.is_none_or(|t| {
             u64::from(matrix_sdk::ruma::MilliSecondsSinceUnixEpoch::now().0).saturating_sub(t) > ALONE_ARCHIVE
         }),
         avatar: avatar.and_then(|u| avatar_source(&u)),
@@ -2257,6 +2261,43 @@ mod tests {
         assert_eq!(p.timed_out, vec!["!slow:loom.test".to_owned()]);
         let fast = super::summarize(&loom.room("!fast:loom.test").unwrap(), &serde_json::Value::Null).await;
         assert_eq!(fast.last_message.as_deref(), Some("hi"));
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    #[tokio::test]
+    /// A local bridge's room has no events on the server. It must stay in
+    /// Chats, not be archived as a room everyone left (#114), and a pinned
+    /// room with no events stays pinned in Chats whatever its network.
+    async fn local_bridge_and_pinned_rooms_reach_the_inbox() {
+        use matrix_sdk::test_utils::mocks::MatrixMockServer;
+        use serde_json::json;
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let loom = super::LoomClient::new(client.clone(), std::env::temp_dir());
+        let me = client.user_id().unwrap().to_string();
+        let own = json!({"type": "m.room.member", "state_key": me, "sender": me, "event_id": "$own",
+            "origin_server_ts": 1, "content": {"membership": "join"}});
+        let pin = json!({"events": [{"type": "m.tag", "content": {"tags": {"m.favourite": {}}}}]});
+        server.mock_sync().respond_with_code_and_json(200, json!({"next_batch": "s1", "rooms": {"join": {
+            "!x:ba_test.local-gvoice.localhost": {"state": {"events": [own]}},
+            "!pinned:ba_test.local-gvoice.localhost": {"state": {"events": [own]}, "account_data": pin},
+            "!pinned:loom.test": {"state": {"events": [own]}, "account_data": pin},
+            "!junk:loom.test": {"state": {"events": [own]}},
+        }}})).mount().await;
+        client.sync_once(Default::default()).await.unwrap();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        loom.subscribe_rooms(move |rooms| { let _ = tx.send(rooms); }).await.unwrap();
+        let rows = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv()).await.unwrap().unwrap();
+        let row = |id: &str| {
+            let r = rows.iter().find(|r| r.id == id).unwrap_or_else(|| panic!("{id} missing: {rows:?}"));
+            (r.local_bridge.as_deref(), r.favourite, r.archived)
+        };
+        assert_eq!(rows.len(), 4);
+        assert_eq!(row("!x:ba_test.local-gvoice.localhost"), (Some("gvoice"), false, false));
+        assert_eq!(row("!pinned:ba_test.local-gvoice.localhost"), (Some("gvoice"), true, false));
+        assert_eq!(row("!pinned:loom.test"), (None, true, false));
+        // An unpinned room everyone left with nothing in it is still junk.
+        assert_eq!(row("!junk:loom.test"), (None, false, true));
     }
 
     #[test]

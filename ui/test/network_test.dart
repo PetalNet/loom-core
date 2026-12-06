@@ -52,7 +52,12 @@ void main() {
 
   // #146: an on-device bridge's room has no timeline on the server.
   test("a local bridge room says where its messages are", () {
-    RoomSummary room(String id, {String? last, String? local}) => RoomSummary(
+    RoomSummary room(
+      String id, {
+      String? last,
+      String? local,
+      bool pinned = false,
+    }) => RoomSummary(
       id: id,
       name: id,
       lastMessage: last,
@@ -67,7 +72,7 @@ void main() {
       isSpace: false,
       isChannel: false,
       isBridgeBot: false,
-      favourite: false,
+      favourite: pinned,
       lowPriority: false,
       muted: false,
       archived: false,
@@ -77,6 +82,7 @@ void main() {
       room("!a:ba_1.local-gvoice.localhost", local: "gvoice"),
       room("!b:ba_1.local-gvoice.localhost", last: "hi", local: "gvoice"),
       room("!c:beeper.local"),
+      room("!d:ba_1.local-gvoice.localhost", local: "gvoice", pinned: true),
     ]);
     final body = {for (final r in rows) r.latest.roomId: r.latest.body};
     expect(body, {
@@ -84,6 +90,15 @@ void main() {
           "Google Voice messages are on another device",
       "!b:ba_1.local-gvoice.localhost": "hi",
       "!c:beeper.local": "",
+      "!d:ba_1.local-gvoice.localhost":
+          "Google Voice messages are on another device",
     });
+    // The pins grid shows pinned Chats rows; a pinned local room is one.
+    final pinned = rows.singleWhere((r) => r.pinned);
+    expect(
+      (pinned.latest.roomId, pinned.folder),
+      ("!d:ba_1.local-gvoice.localhost", Folder.inbox),
+    );
+    expect(rows.every((r) => r.folder == Folder.inbox), isTrue);
   });
 }
