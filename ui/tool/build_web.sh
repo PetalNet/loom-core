@@ -2,23 +2,34 @@
 # Package both halves of the bridge under a URL tied to their exact bytes.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-stage=$(mktemp -d)
-trap 'rm -rf "$stage"' EXIT
-export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
-(
-  cd ../app
-  flutter_rust_bridge_codegen build-web --release --output "$stage" \
-    --wasm-pack-rustflags '-C target-feature=+bulk-memory,+mutable-globals'
-)
 stem=rust_lib_loom_spike
 files=("$stem.js" "${stem}_bg.wasm")
-revision=$(cd "$stage/pkg" && sha256sum "${files[@]}" | sha256sum | cut -d' ' -f1)
+# LOOM_CORE_PKG names a directory for the core's wasm pair. CI restores it
+# from cache when nothing the core builds from has changed, and then nothing
+# here compiles Rust; otherwise the pair is built and left there for caching.
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+pkg=${LOOM_CORE_PKG:-$stage/out}
+if [[ -s $pkg/${files[0]} && -s $pkg/${files[1]} ]]; then
+  echo "Reusing the core's wasm from $pkg"
+else
+  export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
+  (
+    cd ../app
+    flutter_rust_bridge_codegen build-web --release --output "$stage" \
+      --wasm-pack-rustup-toolchain "${LOOM_WASM_TOOLCHAIN:-nightly}" \
+      --wasm-pack-rustflags '-C target-feature=+bulk-memory,+mutable-globals'
+  )
+  mkdir -p "$pkg"
+  for file in "${files[@]}"; do cp "$stage/pkg/$file" "$pkg/"; done
+fi
+revision=$(cd "$pkg" && sha256sum "${files[@]}" | sha256sum | cut -d' ' -f1)
 flutter build web --release --wasm --dart-define="LOOM_CORE_REV=$revision"
 # Flutter also copies any old local web/pkg. Never ship that accidental pair.
 rm -rf build/web/pkg
 mkdir -p "build/web/pkg/$revision"
 for file in "${files[@]}"; do
-  cp "$stage/pkg/$file" "build/web/pkg/$revision/$file"
+  cp "$pkg/$file" "build/web/pkg/$revision/$file"
 done
 
 # Both renderers must resolve their entrypoint from the same Flutter build.
