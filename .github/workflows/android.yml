@@ -1,6 +1,8 @@
 name: Loom Core Android
 
-# Only trusted revisions may execute on the shared builder or use the signing key.
+# The APKs build on a GitHub-hosted runner, which needs no secrets, so any
+# ref may dispatch it. Only signing runs on the self-hosted builder, and only
+# for main: the release keystore never reaches a hosted job or another ref.
 on:
   push:
     branches: [main]
@@ -9,68 +11,56 @@ on:
 permissions:
   contents: read
 
-# One runner builds for over an hour, so only the newest main commit builds: a
-# push cancels the running and pending runs for the same ref. Skipped commits
-# get no APK or web artifact. The F-Droid importer passes over cancelled runs
-# (version codes are first-parent counts, so a gap is fine), and the web deploy
-# builds from main itself.
+# Only the newest main commit builds: a push cancels the running and pending
+# runs for the same ref. Skipped commits get no APK. The F-Droid importer
+# passes over cancelled runs (version codes are first-parent counts, so a gap
+# is fine).
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  apk:
-    if: github.ref == 'refs/heads/main'
-    runs-on: [self-hosted, petalnet, worker]
-    timeout-minutes: 240
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
     defaults:
       run:
         shell: bash -eo pipefail {0}
         working-directory: app
     env:
-      # Rust and Gradle share the runner's 8 GiB limit.
-      CARGO_BUILD_JOBS: 1
-      GRADLE_OPTS: -Dorg.gradle.workers.max=1 -Dorg.gradle.jvmargs=-Xmx1536m -Dorg.gradle.daemon=false
+      CARGO_BUILD_JOBS: 3
+      GRADLE_OPTS: -Dorg.gradle.workers.max=2 -Dorg.gradle.jvmargs=-Xmx3g -Dorg.gradle.daemon=false
     steps:
-      # v7's conditional gitdir credentials miss the DynamicUser cache's real path.
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
           fetch-depth: 0 # The public version is the first-parent count at this SHA.
 
-      - name: Prepare Flutter and Android SDKs
-        env:
-          HOST_CC_BIN: ${{ vars.LOOM_HOST_CC_BIN }}
+      # The NDK, two Rust targets and Gradle outgrow the runner's free space.
+      - name: Free disk space
+        working-directory: .
         run: |
-          tools="$RUNNER_TOOL_CACHE/loom"
-          export ANDROID_HOME="$tools/android-sdk"
-          manager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /usr/local/share/boost "$AGENT_TOOLSDIRECTORY/CodeQL"
+          df -h /
+
+      # AGP 9.3's lint needs JDK 21 (see ui/tool/build_apk.sh).
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Prepare Flutter, the Android SDK and Rust
+        run: |
           version=3.50.1
-          mkdir -p "$tools"
-          if [[ $(cat "$tools/flutter.version" 2>/dev/null) != "$version" ]]; then
-            rm -rf "$tools/flutter"
-            curl -fsSL "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${version}-stable.tar.xz" | tar -xJ -C "$tools"
-            echo "$version" > "$tools/flutter.version"
-          fi
-          if [[ ! -x "$manager" ]]; then
-            curl -fsSL -o "$RUNNER_TEMP/clt.zip" https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip
-            unzip -q "$RUNNER_TEMP/clt.zip" -d "$RUNNER_TEMP/clt"
-            mkdir -p "$ANDROID_HOME/cmdline-tools"
-            mv "$RUNNER_TEMP/clt/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
-          fi
-          export PATH="$PATH:/run/current-system/sw/bin"
-          # DynamicUser's passwd home isn't the writable HOME provided by the unit.
-          export JAVA_TOOL_OPTIONS="-Duser.home=$HOME -Djava.net.preferIPv4Stack=true"
-          echo "JAVA_TOOL_OPTIONS=$JAVA_TOOL_OPTIONS" >> "$GITHUB_ENV"
+          curl -fsSL "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${version}-stable.tar.xz" | tar -xJ -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          manager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$manager" --licenses >/dev/null || test "${PIPESTATUS[1]}" = 0
-          "$manager" --verbose 'platform-tools' 'platforms;android-37.0' 'build-tools;36.1.0' 'ndk;28.2.13676358'
-          (cd rust && rustup show active-toolchain)
+          "$manager" 'platform-tools' 'platforms;android-37.0' 'build-tools;36.1.0' 'ndk;28.2.13676358' >/dev/null
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          (cd rust && rustup show active-toolchain)
           # Reuse host build dependencies between ABI hooks within this job.
           echo "CARGO_TARGET_DIR=$RUNNER_TEMP/loom-rust-target" >> "$GITHUB_ENV"
-          test -x "$HOST_CC_BIN/cc"
-          printf '%s\n' "$tools/flutter/bin" "$HOST_CC_BIN" /run/current-system/sw/bin >> "$GITHUB_PATH"
-          printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\nFLUTTER_ROOT=%s\n' "$ANDROID_HOME" "$ANDROID_HOME" "$tools/flutter" >> "$GITHUB_ENV"
 
       - name: Build spike for emulator and phone
         run: |
@@ -78,8 +68,72 @@ jobs:
           flutter pub get --enforce-lockfile
           flutter analyze lib hook
           flutter build apk --release --split-per-abi --target-platform android-x64,android-arm64 --build-number "$((10000 + GITHUB_RUN_NUMBER))"
+          mkdir -p "$RUNNER_TEMP/unsigned"
+          for abi in x86_64 arm64-v8a; do
+            cp "build/app/outputs/flutter-apk/app-$abi-release.apk" "$RUNNER_TEMP/unsigned/loom-spike-$abi.apk"
+          done
 
-      - name: Sign and verify both APKs
+      - name: Validate and build public UI for arm64
+        working-directory: ui
+        run: |
+          n=$(git rev-list --first-parent --count "$GITHUB_SHA")
+          python3 -B -m unittest discover -s ../tool/fdroid
+          flutter pub get --enforce-lockfile
+          flutter analyze
+          flutter test --concurrency=1
+          bash tool/build_apk.sh android-arm64 --split-per-abi --build-name "0.1.$n" --build-number "$n"
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "$RUNNER_TEMP/unsigned/loom-ui-arm64-v8a.apk"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-apks
+          path: ${{ runner.temp }}/unsigned/*.apk
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  sign:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, petalnet, worker]
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    steps:
+      # v7's conditional gitdir credentials miss the DynamicUser cache's real path.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # The release identity check counts first parents.
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: unsigned-apks
+          path: ${{ runner.temp }}/unsigned
+
+      - name: Prepare apksigner
+        run: |
+          export ANDROID_HOME="$RUNNER_TOOL_CACHE/loom/android-sdk"
+          manager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          export PATH="$PATH:/run/current-system/sw/bin"
+          # DynamicUser's passwd home isn't the writable HOME provided by the unit.
+          export JAVA_TOOL_OPTIONS="-Duser.home=$HOME -Djava.net.preferIPv4Stack=true"
+          echo "JAVA_TOOL_OPTIONS=$JAVA_TOOL_OPTIONS" >> "$GITHUB_ENV"
+          if [[ ! -x "$manager" ]]; then
+            curl -fsSL -o "$RUNNER_TEMP/clt.zip" https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip
+            unzip -q "$RUNNER_TEMP/clt.zip" -d "$RUNNER_TEMP/clt"
+            mkdir -p "$ANDROID_HOME/cmdline-tools"
+            mv "$RUNNER_TEMP/clt/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+          fi
+          if [[ ! -f "$ANDROID_HOME/build-tools/36.1.0/lib/apksigner.jar" ]]; then
+            yes | "$manager" --licenses >/dev/null || test "${PIPESTATUS[1]}" = 0
+            "$manager" 'build-tools;36.1.0'
+          fi
+          echo /run/current-system/sw/bin >> "$GITHUB_PATH"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+
+      - name: Sign and verify both spike APKs
         env:
           KEYSTORE: ${{ secrets.LOOM_KEYSTORE_B64 }}
           PASSWORD: ${{ secrets.LOOM_KEYSTORE_PASSWORD }}
@@ -92,28 +146,16 @@ jobs:
           mkdir -p dist
           for abi in x86_64 arm64-v8a; do
             out="dist/loom-spike-$abi.apk"
-            "${signer[@]}" sign --ks "$key" --ks-key-alias loom --ks-pass env:PASSWORD --out "$out" "build/app/outputs/flutter-apk/app-$abi-release.apk"
+            "${signer[@]}" sign --ks "$key" --ks-key-alias loom --ks-pass env:PASSWORD --out "$out" "$RUNNER_TEMP/unsigned/loom-spike-$abi.apk"
             "${signer[@]}" verify --print-certs "$out" | grep -Fx 'Signer #1 certificate SHA-256 digest: 0b8713556240e67f618d1b3fb260ea21e7061c82c95a1f874891e4c591def87c'
           done
 
       - uses: actions/upload-artifact@v7
         with:
           name: loom-spike-apks
-          path: app/dist/*.apk
+          path: dist/*.apk
           if-no-files-found: error
           overwrite: true
-
-      - name: Validate and build public UI for arm64
-        working-directory: ui
-        env:
-          LOOM_JDK21: ${{ vars.LOOM_JDK21 }}
-        run: |
-          n=$(git rev-list --first-parent --count "$GITHUB_SHA")
-          python3 -B -m unittest discover -s ../tool/fdroid
-          flutter pub get --enforce-lockfile
-          flutter analyze
-          flutter test --concurrency=1
-          bash tool/build_apk.sh android-arm64 --split-per-abi --build-name "0.1.$n" --build-number "$n"
 
       - name: Sign public UI and check release identity
         working-directory: ui
@@ -126,9 +168,10 @@ jobs:
           trap 'rm -f "$key"' EXIT
           printf '%s' "$KEYSTORE" | base64 -d > "$key"
           tools="$ANDROID_HOME/build-tools/36.1.0"
-          apk=build/loom-ui-arm64-v8a.apk
-          java -Xmx256m -jar "$tools/lib/apksigner.jar" sign --ks "$key" --ks-key-alias loom --ks-pass env:PASSWORD --out "$apk" build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          apk="$RUNNER_TEMP/loom-ui-arm64-v8a.apk"
+          java -Xmx256m -jar "$tools/lib/apksigner.jar" sign --ks "$key" --ks-key-alias loom --ks-pass env:PASSWORD --out "$apk" "$RUNNER_TEMP/unsigned/loom-ui-arm64-v8a.apk"
           python3 ../tool/fdroid/import_loom.py verify "$apk" "$tools" "$(git rev-list --first-parent --count "$GITHUB_SHA")"
+          mkdir -p build && mv "$apk" build/loom-ui-arm64-v8a.apk
 
       - uses: actions/upload-artifact@v7
         with:
