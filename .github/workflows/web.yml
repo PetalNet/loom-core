@@ -85,7 +85,7 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             app/rust/target
-          key: core-wasm-${{ env.LOOM_WASM_TOOLCHAIN }}-${{ hashFiles('app/rust/Cargo.lock') }}-${{ hashFiles('core/**', 'app/rust/**') }}
+          key: core-wasm-${{ env.LOOM_WASM_TOOLCHAIN }}-${{ hashFiles('app/rust/Cargo.lock') }}-${{ hashFiles('core/**', 'app/rust/**', 'ui/tool/build_web.sh') }}
           restore-keys: |
             core-wasm-${{ env.LOOM_WASM_TOOLCHAIN }}-${{ hashFiles('app/rust/Cargo.lock') }}-
             core-wasm-${{ env.LOOM_WASM_TOOLCHAIN }}-

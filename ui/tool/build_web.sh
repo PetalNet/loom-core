@@ -14,6 +14,10 @@ if [[ -s $pkg/${files[0]} && -s $pkg/${files[1]} ]]; then
   echo "Reusing the core's wasm from $pkg"
 else
   export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
+  # Thin LTO makes the wasm both slower to build and larger to download (on
+  # an M-series Mac: core rebuild 59 s vs 33 s, gzip 10.6 MB vs 9.1 MB after
+  # wasm-opt -O1). Android's .so keeps the release profile in Cargo.toml.
+  export CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
   (
     cd ../app
     flutter_rust_bridge_codegen build-web --release --output "$stage" \
