@@ -27,6 +27,9 @@ jobs:
       # day. FRB's build-web needs a nightly for -Z build-std.
       LOOM_WASM_TOOLCHAIN: nightly-2026-12-06
       LOOM_CORE_PKG: ${{ github.workspace }}/.core-pkg
+      # build_web.sh defaults to 2 jobs for the shared lab host's memory; the
+      # hosted runner has 4 vCPUs and 16 GB.
+      CARGO_BUILD_JOBS: 4
     defaults:
       run:
         shell: bash -eo pipefail {0}
