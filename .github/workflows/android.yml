@@ -11,13 +11,15 @@ on:
 permissions:
   contents: read
 
-# Only the newest main commit builds: a push cancels the running and pending
-# runs for the same ref. Skipped commits get no APK. The F-Droid importer
-# passes over cancelled runs (version codes are first-parent counts, so a gap
-# is fine).
+# A main run that has started always finishes: the build takes about 45
+# minutes, and cancelling it for the next merge left main without APKs while
+# merges kept coming. GitHub keeps one pending run per group, so a burst of
+# merges still builds only the newest; skipped commits get no APK. The F-Droid
+# importer passes over them (version codes are first-parent counts, so a gap
+# is fine). Dispatches on other refs still cancel their superseded runs.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   build:
