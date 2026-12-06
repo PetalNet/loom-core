@@ -359,7 +359,7 @@ class _ConversationState extends ConsumerState<Conversation> {
   final emojiMenu = MenuController();
 
   /// The emoji popover's focus while open, so Esc reaches it first.
-  final emojiFocus = FocusNode(debugLabel: "emoji popover");
+  final _emojiFocus = FocusNode(debugLabel: "emoji popover");
 
   /// Wide layouts: the attach panel as a popover, open while [attaching].
   final attachMenu = MenuController();
@@ -610,7 +610,7 @@ class _ConversationState extends ConsumerState<Conversation> {
     unawaited(recorder.dispose().whenComplete(clearVoice));
     draft.dispose();
     field.dispose();
-    emojiFocus.dispose();
+    _emojiFocus.dispose();
     _inputState.dispose();
     scroll.dispose();
     super.dispose();
@@ -762,7 +762,7 @@ class _ConversationState extends ConsumerState<Conversation> {
     // The composer gives up focus, so the picker takes it and Esc reaches
     // the picker before the composer's own Esc.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (emojiFocus.context != null) emojiFocus.requestFocus();
+      if (_emojiFocus.context != null) _emojiFocus.requestFocus();
     });
   }
 
@@ -1929,7 +1929,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                                           ): emoji,
                                         },
                                         child: Focus(
-                                          focusNode: emojiFocus,
+                                          focusNode: _emojiFocus,
                                           child: SizedBox(
                                             width: emojiPopoverSize.width,
                                             child: EmojiPanel(
@@ -2027,7 +2027,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                   const SingleActivator(LogicalKeyboardKey.escape): emoji,
                 },
                 child: Focus(
-                  focusNode: emojiFocus,
+                  focusNode: _emojiFocus,
                   child: EmojiPanel(onPick: (e) => unawaited(pickEmoji(e))),
                 ),
               ),
