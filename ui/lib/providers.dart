@@ -164,6 +164,20 @@ class Preferences extends _$Preferences {
   }
 }
 
+/// Browser notifications for new messages while the tab is in the
+/// background (#95). Off until the user turns them on in Settings, which
+/// asks the browser; saved on this device.
+@Riverpod(keepAlive: true)
+class WebNotifications extends _$WebNotifications {
+  static const _key = "notify.web";
+  @override
+  bool build() => ref.watch(deviceSettingsProvider)?.getBool(_key) ?? false;
+  Future<void> change({required bool enabled}) async {
+    state = enabled;
+    await ref.read(deviceSettingsProvider)?.setBool(_key, enabled);
+  }
+}
+
 /// The conversation open in the detail pane on wide windows. Narrow windows
 /// push routes instead and leave this empty.
 typedef Selection = ({String personId, String? roomId});

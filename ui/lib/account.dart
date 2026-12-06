@@ -12,6 +12,7 @@ import "providers.dart";
 import "splash.dart" show Knot;
 import "style.dart";
 import "verify_sheet.dart";
+import "web_notify.dart";
 
 class SettingsPage extends ConsumerWidget {
   const new({super.key, required this.session});
@@ -67,6 +68,28 @@ class SettingsPage extends ConsumerWidget {
                     ..tick();
                 },
               ),
+              // #95: the browser asks only when the user turns this on.
+              if (kIsWeb && session is LiveSession)
+                if (notifyPermission() case final permission?)
+                  SettingsRow(
+                    "Notifications",
+                    detail: permission == "denied"
+                        ? "Blocked in this browser's site settings"
+                        : "New messages while Loom is in the background",
+                    value:
+                        permission != "denied" &&
+                        ref.watch(webNotificationsProvider),
+                    onChanged: permission == "denied"
+                        ? null
+                        : (v) async {
+                            final notify = ref.read(
+                              webNotificationsProvider.notifier,
+                            );
+                            if (!v) return await notify.change(enabled: false);
+                            final now = await requestNotifyPermission();
+                            await notify.change(enabled: now == "granted");
+                          },
+                  ),
             ]),
             SettingsGroup(
               session is LiveSession ? "Networks" : "Preview networks",

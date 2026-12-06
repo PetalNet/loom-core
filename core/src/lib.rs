@@ -2300,6 +2300,52 @@ mod tests {
         assert_eq!(row("!junk:loom.test"), (None, false, true));
     }
 
+    #[cfg(not(target_family = "wasm"))]
+    #[tokio::test]
+    /// Web notifications (#95) follow the account's push rules: a muted
+    /// room, this account's own messages and history from before the
+    /// subscription stay quiet.
+    async fn in_app_notifications_follow_push_rules() {
+        use matrix_sdk::test_utils::mocks::MatrixMockServer;
+        use serde_json::json;
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let loom = super::LoomClient::new(client.clone(), std::env::temp_dir());
+        let me = client.user_id().unwrap().to_string();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        loom.subscribe_notifications(move |room, r| { let _ = tx.send((room, r)); }).await;
+        let now = u64::from(matrix_sdk::ruma::MilliSecondsSinceUnixEpoch::now().0);
+        let msg = |id: &str, sender: &str, ts: u64| json!({"type": "m.room.message", "event_id": id, "sender": sender,
+            "origin_server_ts": ts, "content": {"msgtype": "m.text", "body": id}});
+        let own = json!({"type": "m.room.member", "state_key": me, "sender": me, "event_id": "$own",
+            "origin_server_ts": 1, "content": {"membership": "join"}});
+        let rules = json!({"type": "m.push_rules", "content": {"global": {
+            "override": [{"rule_id": "mute", "default": false, "enabled": true, "actions": [],
+                "conditions": [{"kind": "event_match", "key": "room_id", "pattern": "!muted:loom.test"}]}],
+            "underride": [{"rule_id": ".m.rule.message", "default": true, "enabled": true, "actions": ["notify"],
+                "conditions": [{"kind": "event_match", "key": "type", "pattern": "m.room.message"}]}],
+        }}});
+        server.mock_sync().respond_with_code_and_json(200, json!({"next_batch": "s1",
+            "account_data": {"events": [rules]},
+            "rooms": {"join": {
+                "!open:loom.test": {"state": {"events": [own]}, "timeline": {"events": [
+                    msg("$old", "@eli:loom.test", now - 60_000),
+                    msg("$mine", &me, now + 1000),
+                    msg("$new", "@eli:loom.test", now + 2000),
+                ]}},
+                "!muted:loom.test": {"state": {"events": [own]}, "timeline": {"events": [
+                    msg("$quiet", "@eli:loom.test", now + 3000),
+                ]}},
+            }}})).mount().await;
+        client.sync_once(Default::default()).await.unwrap();
+        let mut got = Vec::new();
+        while let Ok(Some((room, r))) = tokio::time::timeout(std::time::Duration::from_millis(500), rx.recv()).await {
+            let super::actions::PushResult::Message { body, .. } = r else { unreachable!() };
+            got.push((room, body));
+        }
+        assert_eq!(got, vec![("!open:loom.test".to_owned(), Some("$new".to_owned()))]);
+    }
+
     #[test]
     fn local_bridge_rooms_are_named_by_their_server() {
         use matrix_sdk::ruma::RoomId;

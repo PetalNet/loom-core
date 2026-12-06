@@ -452,18 +452,22 @@ impl LoomSession {
     }
 
     pub async fn resolve_notification(&self, room_id: String, event_id: String) -> Result<PushPreview> {
-        use loom_core::actions::PushResult as P;
         let c = self.inner.clone();
-        Ok(
-            match on_rt(async move { c.notification(&room_id, &event_id).await }).await? {
-                P::Message { room, sender, sender_id, sender_avatar, room_avatar, body, image, is_direct, ts } => {
-                    PushPreview::Message { room, sender, sender_id, sender_avatar, room_avatar, body, image, is_direct, ts }
-                }
-                P::Filtered => PushPreview::Filtered,
-                P::Redacted => PushPreview::Redacted,
-                P::NotFound => PushPreview::NotFound,
-            },
-        )
+        Ok(preview(on_rt(async move { c.notification(&room_id, &event_id).await }).await?))
+    }
+
+    /// New messages the account's push rules say should notify, while the
+    /// app is open (web notifications, #95). Subscribe once per session.
+    pub async fn notifications(&self, sink: StreamSink<InAppNotice>) -> Result<()> {
+        let c = self.inner.clone();
+        on_rt(async move {
+            c.subscribe_notifications(move |room_id, r| {
+                let _ = sink.add(InAppNotice { room_id, preview: preview(r) });
+            })
+            .await;
+            Ok(())
+        })
+        .await
     }
 
     /// Pin (`m.favourite`), Low (`m.lowpriority`), Mute and Mark unread
@@ -673,6 +677,24 @@ pub enum TimelineAction {
     RetryRedaction,
     Redact { reason: Option<String> },
 }
+fn preview(r: loom_core::actions::PushResult) -> PushPreview {
+    use loom_core::actions::PushResult as P;
+    match r {
+        P::Message { room, sender, sender_id, sender_avatar, room_avatar, body, image, is_direct, ts } => {
+            PushPreview::Message { room, sender, sender_id, sender_avatar, room_avatar, body, image, is_direct, ts }
+        }
+        P::Filtered => PushPreview::Filtered,
+        P::Redacted => PushPreview::Redacted,
+        P::NotFound => PushPreview::NotFound,
+    }
+}
+
+/// A message to notify about in the open app, from `notifications`.
+pub struct InAppNotice {
+    pub room_id: String,
+    pub preview: PushPreview,
+}
+
 pub enum PushPreview {
     Message {
         room: String,

@@ -293,6 +293,12 @@ class LiveSession implements LoomSession {
     deviceName: kIsWeb ? "Loom (web)" : "Loom",
   );
 
+  /// Messages to notify about while the app is open (#95). The core
+  /// subscribes once per session; every listener shares it.
+  late final Stream<rust.InAppNotice> notices = (() async* {
+    yield* (await ready).notifications();
+  })().asBroadcastStream();
+
   Future<rust.PushPreview> resolveNotification({
     required String roomId,
     required String eventId,

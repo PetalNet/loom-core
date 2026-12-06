@@ -445,7 +445,6 @@ impl LoomClient {
     /// Fetches and decrypts a pushed event for a notification. With no sync
     /// loop running (app closed), first syncs once so room keys arrive.
     pub async fn notification(&self, room_id: &str, event_id: &str) -> Result<PushResult> {
-        use matrix_sdk::ruma::events::{AnySyncMessageLikeEvent as M, AnySyncTimelineEvent as T};
         self.catch_up().await?;
         let event = EventId::parse(event_id)?;
         let room = self.room(RoomId::parse(room_id)?.as_str())?;
@@ -460,11 +459,48 @@ impl LoomClient {
         if Some(parsed.sender()) == self.client().user_id() {
             return Ok(PushResult::Filtered);
         }
+        Ok(push_result(&room, &parsed).await)
+    }
+
+    /// While the app is open (web, #95): each event synced from now on that
+    /// the account's push rules say should notify, so mutes and mention
+    /// rules apply, except this account's own. Call once per session.
+    pub async fn subscribe_notifications(
+        &self,
+        on: impl Fn(String, PushResult) + matrix_sdk_common::SendOutsideWasm + matrix_sdk_common::SyncOutsideWasm + 'static,
+    ) {
+        let since = u64::from(matrix_sdk::ruma::MilliSecondsSinceUnixEpoch::now().0);
+        let on = std::sync::Arc::new(on);
+        self.client()
+            .register_notification_handler(move |n, room, client| {
+                let on = on.clone();
+                async move {
+                    use matrix_sdk::deserialized_responses::RawAnySyncOrStrippedTimelineEvent as E;
+                    // Invites arrive stripped; only timeline messages notify here.
+                    let E::Sync(raw) = n.event else { return };
+                    let Ok(parsed) = raw.deserialize() else { return };
+                    // The first sync after opening brings back what arrived
+                    // while the app was closed; that is not new.
+                    if Some(parsed.sender()) == client.user_id() || u64::from(parsed.origin_server_ts().0) < since {
+                        return;
+                    }
+                    if let r @ PushResult::Message { .. } = push_result(&room, &parsed).await {
+                        on(room.room_id().to_string(), r);
+                    }
+                }
+            })
+            .await;
+    }
+}
+
+/// A notification's text, sender and media for a fetched or synced event.
+async fn push_result(room: &matrix_sdk::Room, parsed: &matrix_sdk::ruma::events::AnySyncTimelineEvent) -> PushResult {
+        use matrix_sdk::ruma::events::{AnySyncMessageLikeEvent as M, AnySyncTimelineEvent as T};
         use matrix_sdk::ruma::events::room::message::MessageType;
         let mut image = None;
-        let body = match &parsed {
+        let body = match parsed {
             T::MessageLike(M::RoomMessage(m)) => match m.as_original() {
-                None => return Ok(PushResult::Redacted),
+                None => return PushResult::Redacted,
                 Some(m) => Some(match &m.content.msgtype {
                     MessageType::Image(i) => {
                         let source = i.info.as_ref().and_then(|i| i.thumbnail_source.as_ref()).unwrap_or(&i.source);
@@ -487,7 +523,7 @@ impl LoomClient {
             T::MessageLike(M::Reaction(r)) => r
                 .as_original()
                 .map(|r| format!("Reacted {}", r.content.relates_to.key)),
-            _ => return Ok(PushResult::Filtered),
+            _ => return PushResult::Filtered,
         };
         let (sender, sender_avatar) = match room.get_member_no_sync(parsed.sender()).await {
             Ok(Some(m)) => (m.name().to_owned(), m.avatar_url().and_then(crate::avatar_source)),
@@ -497,7 +533,7 @@ impl LoomClient {
             Some(n) => n.to_string(),
             None => room.display_name().await.map(|n| n.to_string()).unwrap_or_default(),
         };
-        Ok(PushResult::Message {
+        PushResult::Message {
             room: name,
             sender,
             sender_id: parsed.sender().to_string(),
@@ -507,8 +543,10 @@ impl LoomClient {
             image,
             is_direct: room.is_direct().await.unwrap_or(false),
             ts: parsed.origin_server_ts().0.into(),
-        })
-    }
+        }
+}
+
+impl LoomClient {
 
     /// Asks all of this account's other devices to verify this one (the
     /// own identity's request goes to every device; the first to accept

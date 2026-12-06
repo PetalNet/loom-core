@@ -144,6 +144,13 @@ Future<void> _onMessage(Uint8List content) async {
   }
 }
 
+/// A notification's title and text, on Android and the web: a DM is titled
+/// by its sender, a group by the room with the sender before the message.
+(String, String) noticeText(rust.PushPreview_Message m) {
+  final body = m.body ?? "New message";
+  return m.isDirect ? (m.sender, body) : (m.room, "${m.sender}: $body");
+}
+
 int _id(String roomId) => roomId.hashCode & 0x7fffffff;
 
 AndroidNotificationDetails _details({
@@ -290,8 +297,8 @@ Future<void> _showMessage(
       : await _cache(session, m.roomAvatar, size: 96);
   await _notes.show(
     id: _id(roomId),
-    title: m.isDirect ? m.sender : m.room,
-    body: m.isDirect ? m.body : "${m.sender}: ${m.body ?? "New message"}",
+    title: noticeText(m).$1,
+    body: noticeText(m).$2,
     notificationDetails: NotificationDetails(
       android: _details(
         style: MessagingStyleInformation(
