@@ -153,6 +153,9 @@ pub struct RoomSummary {
     /// The room's avatar, or for a DM without one its partner's, as the
     /// `MediaSource` JSON `media_bytes` takes.
     pub avatar: Option<String>,
+    /// A Beeper on-device bridge's network (`gvoice`): the messages live on
+    /// another device and the server serves no timeline (#146).
+    pub local_bridge: Option<String>,
     /// Archived in Beeper (`com.beeper.inbox.done`) with no activity since,
     /// or everyone else left and nothing happened for [`ALONE_ARCHIVE`].
     pub archived: bool,
@@ -784,6 +787,7 @@ impl LoomClient {
             let mut todo = Vec::new();
             for room in self.client.joined_rooms() {
                 if !room.is_space()
+                    && local_bridge(room.room_id()).is_none()
                     && self.fill.lock().unwrap().can_fetch(room.room_id())
                     && (!has_preview(&room).await || is_alone(&room) && !room.are_members_synced())
                 {
@@ -1777,8 +1781,12 @@ async fn summarize(room: &matrix_sdk::Room, accounts: &serde_json::Value) -> Roo
     let bridge = bridge_info(room, accounts).await;
     let is_channel = bridge.channel;
     let is_direct = match bridge.direct { Some(value) => value, None => room.is_direct().await.unwrap_or(false) };
-    let (network, dm_identifiers) =
-        (bridge.network, if is_direct { bridge.identifiers } else { Vec::new() });
+    let local_bridge = local_bridge(room.room_id()).map(ToOwned::to_owned);
+    let network = match &local_bridge {
+        Some(local) if bridge.network == "matrix" || bridge.network == "bridge" => local.clone(),
+        _ => bridge.network,
+    };
+    let dm_identifiers = if is_direct { bridge.identifiers } else { Vec::new() };
     let avatar = match room.avatar_url() {
         Some(u) => Some(u),
         None if is_direct => match &bridge.peer {
@@ -1824,7 +1832,24 @@ async fn summarize(room: &matrix_sdk::Room, accounts: &serde_json::Value) -> Roo
             u64::from(matrix_sdk::ruma::MilliSecondsSinceUnixEpoch::now().0).saturating_sub(t) > ALONE_ARCHIVE
         }),
         avatar: avatar.and_then(|u| avatar_source(&u)),
+        local_bridge,
     }
+}
+
+/// The network of a room from a Beeper on-device (local) bridge, such as
+/// `gvoice`. Its messages stay on the device running the bridge; the server
+/// has the room but no timeline. Room IDs are opaque by spec, so this relies
+/// on Beeper's local-bridge naming as seen on 2026-12-05:
+/// `!<opaque>:ba_<account>.local-<network>.localhost`.
+fn local_bridge(room_id: &matrix_sdk::ruma::RoomId) -> Option<&str> {
+    // Not `server_name()`: `_` is not valid in a server name, so ruma
+    // returns None for these.
+    let (_, server) = room_id.as_str().split_once(':')?;
+    let (account, rest) = server.strip_prefix("ba_")?.split_once('.')?;
+    let network = rest.strip_prefix("local-")?.strip_suffix(".localhost")?;
+    let valid = |s: &str, extra: &[char]| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || extra.contains(&c));
+    (valid(account, &['_', '-']) && valid(network, &[]) && network.bytes().all(|b| !b.is_ascii_uppercase()))
+        .then_some(network)
 }
 
 /// How long a room everyone else left stays in Chats after its last activity.
@@ -2232,6 +2257,20 @@ mod tests {
         assert_eq!(p.timed_out, vec!["!slow:loom.test".to_owned()]);
         let fast = super::summarize(&loom.room("!fast:loom.test").unwrap(), &serde_json::Value::Null).await;
         assert_eq!(fast.last_message.as_deref(), Some("hi"));
+    }
+
+    #[test]
+    fn local_bridge_rooms_are_named_by_their_server() {
+        use matrix_sdk::ruma::RoomId;
+        let local = |id: &str| super::local_bridge(&RoomId::parse(id).unwrap()).map(ToOwned::to_owned);
+        assert_eq!(local("!aB3x:ba_8f2e19c.local-gvoice.localhost").as_deref(), Some("gvoice"));
+        assert_eq!(local("!aB3x:ba_8f2e19c.local-whatsapp.localhost").as_deref(), Some("whatsapp"));
+        // Cloud bridges, normal servers and near misses are not local.
+        for id in ["!aB3x:beeper.local", "!aB3x:beeper.com", "!aB3x:mx.petalcat.dev", "!aB3x:local-gvoice.localhost",
+            "!aB3x:ba_8f2e19c.local-gvoice.localhost.evil.org", "!aB3x:ba_.local-gvoice.localhost",
+            "!aB3x:ba_8f2e19c.local-.localhost", "!aB3x:ba_8f2e19c.cloud-gvoice.localhost"] {
+            assert_eq!(local(id), None, "{id}");
+        }
     }
 
     #[test]

@@ -43,6 +43,8 @@ pub struct RoomSummary {
     pub muted: bool,
     /// Archived in Beeper, with no activity since.
     pub archived: bool,
+    /// A Beeper on-device bridge's network: its messages are on another device.
+    pub local_bridge: Option<String>,
     /// The room's (or DM partner's) avatar, a source for `media_bytes`.
     pub avatar: Option<String>,
 }
@@ -329,6 +331,7 @@ impl LoomSession {
                             low_priority: r.low_priority,
                             muted: r.muted,
                             archived: r.archived,
+                            local_bridge: r.local_bridge,
                             avatar: r.avatar,
                         })
                         .collect(),
