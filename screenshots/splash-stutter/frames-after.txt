@@ -1,0 +1,420 @@
+87 playing intro
+95 vframe intro 0.000 1
+95 vframe loop 0.000 1
+145 vframe intro 0.067 2
+165 vframe intro 0.100 3
+195 vframe intro 0.133 4
+228 vframe intro 0.167 5
+261 vframe intro 0.200 6
+295 vframe intro 0.233 7
+328 vframe intro 0.267 8
+362 vframe intro 0.300 9
+395 vframe intro 0.333 10
+428 vframe intro 0.367 11
+487 vframe intro 0.400 12
+495 vframe intro 0.433 13
+528 vframe intro 0.467 14
+533 quality intro 19 1 0.45
+533 quality loop 4 0 0.00
+561 vframe intro 0.500 15
+595 vframe intro 0.533 16
+628 vframe intro 0.567 17
+678 vframe intro 0.600 18
+712 vframe intro 0.633 19
+731 vframe intro 0.667 20
+762 vframe intro 0.700 21
+796 vframe intro 0.733 22
+829 vframe intro 0.767 23
+862 vframe intro 0.800 24
+898 vframe intro 0.833 25
+929 vframe intro 0.867 26
+962 vframe intro 0.900 27
+995 vframe intro 0.933 28
+1029 vframe intro 0.967 29
+1033 quality intro 34 1 0.95
+1034 quality loop 4 0 0.00
+1062 vframe intro 1.000 30
+1095 vframe intro 1.033 31
+1129 vframe intro 1.067 32
+1162 vframe intro 1.100 33
+1195 vframe intro 1.133 34
+1228 vframe intro 1.167 35
+1262 vframe intro 1.200 36
+1295 vframe intro 1.233 37
+1328 vframe intro 1.267 38
+1362 vframe intro 1.300 39
+1395 vframe intro 1.333 40
+1429 vframe intro 1.367 41
+1463 vframe intro 1.400 42
+1495 vframe intro 1.433 43
+1529 vframe intro 1.467 44
+1533 quality intro 49 1 1.45
+1533 quality loop 4 0 0.00
+1563 vframe intro 1.500 45
+1595 vframe intro 1.533 46
+1629 vframe intro 1.567 47
+1666 vframe intro 1.600 48
+1697 vframe intro 1.633 49
+1730 vframe intro 1.667 50
+1764 vframe intro 1.700 51
+1797 vframe intro 1.733 52
+1830 vframe intro 1.767 53
+1862 vframe intro 1.800 54
+1896 vframe intro 1.833 55
+1929 vframe intro 1.867 56
+1962 vframe intro 1.900 57
+1996 vframe intro 1.933 58
+2029 vframe intro 1.967 59
+2033 quality intro 64 1 1.95
+2033 quality loop 4 0 0.00
+2062 vframe intro 2.000 60
+2096 vframe intro 2.033 61
+2129 vframe intro 2.067 62
+2163 vframe intro 2.100 63
+2195 vframe intro 2.133 64
+2229 vframe intro 2.167 65
+2262 vframe intro 2.200 66
+2295 vframe intro 2.233 67
+2329 vframe intro 2.267 68
+2377 vframe intro 2.300 69
+2395 vframe intro 2.333 70
+2429 vframe intro 2.367 71
+2462 vframe intro 2.400 72
+2495 vframe intro 2.433 73
+2557 vframe intro 2.467 74
+2622 quality intro 81 1 2.54
+2622 quality loop 4 0 0.00
+2622 vframe intro 2.533 76
+2688 longtask 55 @2558
+2688 longtask 65 @2622
+2689 vframe intro 2.600 78
+2689 flutter-first-frame
+2721 vframe intro 2.633 79
+2737 vframe intro 2.667 80
+2764 vframe intro 2.700 81
+2796 vframe intro 2.733 82
+2829 vframe intro 2.767 83
+2862 vframe intro 2.800 84
+2895 vframe intro 2.833 85
+2929 vframe intro 2.867 86
+2962 vframe intro 2.900 87
+2995 vframe intro 2.933 88
+3028 vframe intro 2.967 89
+3033 quality intro 94 1 2.95
+3033 quality loop 4 0 0.00
+3062 vframe intro 3.000 90
+3095 vframe intro 3.033 91
+3129 vframe intro 3.067 92
+3162 vframe intro 3.100 93
+3195 vframe intro 3.133 94
+3229 vframe intro 3.167 95
+3262 vframe intro 3.200 96
+3295 vframe intro 3.233 97
+3328 vframe intro 3.267 98
+3362 vframe intro 3.300 99
+3395 vframe intro 3.333 100
+3430 vframe intro 3.367 101
+3462 vframe intro 3.400 102
+3495 vframe intro 3.433 103
+3528 vframe intro 3.467 104
+3533 quality intro 109 1 3.45
+3533 quality loop 4 0 0.00
+3562 vframe intro 3.500 105
+3595 vframe intro 3.533 106
+3628 vframe intro 3.567 107
+3663 vframe intro 3.600 108
+3696 vframe intro 3.633 109
+3729 vframe intro 3.667 110
+3764 vframe intro 3.700 111
+3796 vframe intro 3.733 112
+3829 vframe intro 3.767 113
+3862 vframe intro 3.800 114
+3895 vframe intro 3.833 115
+3929 vframe intro 3.867 116
+3962 vframe intro 3.900 117
+3995 vframe intro 3.933 118
+4029 vframe intro 3.967 119
+4033 quality intro 124 1 3.95
+4033 quality loop 4 0 0.00
+4062 vframe intro 4.000 120
+4096 vframe intro 4.033 121
+4128 vframe intro 4.067 122
+4162 vframe intro 4.100 123
+4195 vframe intro 4.133 124
+4228 vframe intro 4.167 125
+4262 vframe intro 4.200 126
+4295 vframe intro 4.233 127
+4329 vframe intro 4.267 128
+4362 vframe intro 4.300 129
+4395 vframe intro 4.333 130
+4428 vframe intro 4.367 131
+4462 vframe intro 4.400 132
+4495 vframe intro 4.433 133
+4528 vframe intro 4.467 134
+4533 quality intro 139 1 4.45
+4533 quality loop 4 0 0.00
+4562 vframe intro 4.500 135
+4595 vframe intro 4.533 136
+4628 vframe intro 4.567 137
+4663 vframe intro 4.600 138
+4697 vframe intro 4.633 139
+4732 vframe intro 4.667 140
+4762 vframe intro 4.700 141
+4795 vframe intro 4.733 142
+4829 vframe intro 4.767 143
+4862 vframe intro 4.800 144
+4895 vframe intro 4.833 145
+4928 vframe intro 4.867 146
+4962 vframe intro 4.900 147
+4995 vframe intro 4.933 148
+5028 vframe intro 4.967 149
+5033 quality intro 154 1 4.95
+5033 quality loop 4 0 0.00
+5062 vframe intro 5.000 150
+5095 vframe intro 5.033 151
+5128 vframe intro 5.067 152
+5162 vframe intro 5.100 153
+5195 vframe intro 5.133 154
+5229 vframe intro 5.167 155
+5262 vframe intro 5.200 156
+5295 vframe intro 5.233 157
+5328 vframe intro 5.267 158
+5362 vframe intro 5.300 159
+5395 vframe intro 5.333 160
+5429 vframe intro 5.367 161
+5462 vframe intro 5.400 162
+5495 vframe intro 5.433 163
+5529 vframe intro 5.467 164
+5533 quality intro 169 1 5.45
+5533 quality loop 4 0 0.00
+5562 vframe intro 5.500 165
+5595 vframe intro 5.533 166
+5629 vframe intro 5.567 167
+5662 vframe intro 5.600 168
+5695 vframe intro 5.633 169
+5731 vframe intro 5.667 170
+5762 vframe intro 5.700 171
+5795 vframe intro 5.733 172
+5828 vframe intro 5.767 173
+5862 vframe intro 5.800 174
+5896 vframe intro 5.833 175
+5928 vframe intro 5.867 176
+5962 vframe intro 5.900 177
+5995 vframe intro 5.933 178
+6028 vframe intro 5.967 179
+6033 quality intro 184 1 5.95
+6033 quality loop 4 0 0.00
+6063 vframe intro 6.000 180
+6095 vframe intro 6.033 181
+6129 vframe intro 6.067 182
+6162 vframe intro 6.100 183
+6195 vframe intro 6.133 184
+6228 vframe intro 6.167 185
+6262 vframe intro 6.200 186
+6295 vframe intro 6.233 187
+6328 vframe intro 6.267 188
+6362 vframe intro 6.300 189
+6395 vframe intro 6.333 190
+6428 vframe intro 6.367 191
+6462 vframe intro 6.400 192
+6495 vframe intro 6.433 193
+6528 vframe intro 6.467 194
+6533 quality intro 199 1 6.45
+6533 quality loop 4 0 0.00
+6562 vframe intro 6.500 195
+6595 vframe intro 6.533 196
+6628 vframe intro 6.567 197
+6663 vframe intro 6.600 198
+6697 vframe intro 6.633 199
+6729 vframe intro 6.667 200
+6762 vframe intro 6.700 201
+7189 vframe intro 7.100 213
+7202 longtask 424 @6764
+7202 quality intro 219 1 7.12
+7202 quality loop 4 0 0.00
+7202 vframe intro 7.133 214
+7228 vframe intro 7.167 215
+7262 vframe intro 7.200 216
+7295 vframe intro 7.233 217
+7328 vframe intro 7.267 218
+7362 vframe intro 7.300 219
+7395 vframe intro 7.333 220
+7429 vframe intro 7.367 221
+7462 vframe intro 7.400 222
+7495 vframe intro 7.433 223
+7529 vframe intro 7.467 224
+7533 quality intro 229 1 7.45
+7533 quality loop 4 0 0.00
+7562 vframe intro 7.500 225
+7595 vframe intro 7.533 226
+7628 vframe intro 7.567 227
+7662 vframe intro 7.600 228
+7695 vframe intro 7.633 229
+7729 vframe intro 7.667 230
+7762 vframe intro 7.700 231
+7795 vframe intro 7.733 232
+7829 vframe intro 7.767 233
+7862 vframe intro 7.800 234
+7895 vframe intro 7.833 235
+7929 vframe intro 7.867 236
+7962 vframe intro 7.900 237
+7995 vframe intro 7.933 238
+8028 vframe intro 7.967 239
+8033 quality intro 244 1 7.95
+8033 quality loop 4 0 0.00
+8062 vframe intro 8.000 240
+8095 vframe intro 8.033 241
+8129 vframe intro 8.067 242
+8162 vframe intro 8.100 243
+8195 vframe intro 8.133 244
+8228 vframe intro 8.167 245
+8262 vframe intro 8.200 246
+8295 vframe intro 8.233 247
+8328 vframe intro 8.267 248
+8362 vframe intro 8.300 249
+8395 vframe intro 8.333 250
+8428 vframe intro 8.367 251
+8462 vframe intro 8.400 252
+8495 vframe intro 8.433 253
+8529 vframe intro 8.467 254
+8533 quality intro 259 1 8.45
+8533 quality loop 4 0 0.00
+8562 vframe intro 8.500 255
+8595 vframe intro 8.533 256
+8629 vframe intro 8.567 257
+8663 vframe intro 8.600 258
+8696 vframe intro 8.633 259
+8731 vframe intro 8.667 260
+8762 vframe intro 8.700 261
+8795 vframe intro 8.733 262
+8829 vframe intro 8.767 263
+8862 vframe intro 8.800 264
+8895 vframe intro 8.833 265
+8929 vframe intro 8.867 266
+8962 vframe intro 8.900 267
+8995 vframe intro 8.933 268
+9028 vframe intro 8.967 269
+9033 quality intro 274 1 8.95
+9033 quality loop 4 0 0.00
+9062 vframe intro 9.000 270
+9095 vframe intro 9.033 271
+9128 vframe intro 9.067 272
+9162 vframe intro 9.100 273
+9195 vframe intro 9.133 274
+9229 vframe intro 9.167 275
+9262 vframe intro 9.200 276
+9295 vframe intro 9.233 277
+9328 vframe intro 9.267 278
+9362 vframe intro 9.300 279
+9395 vframe intro 9.333 280
+9428 vframe intro 9.367 281
+9462 vframe intro 9.400 282
+9495 vframe intro 9.433 283
+9528 vframe intro 9.467 284
+9533 quality intro 289 1 9.45
+9533 quality loop 4 0 0.00
+12033 busy done
+12034 vframe intro 11.967 359
+12034 longtask 2500 @9533
+12035 quality intro 364 1 11.95
+12035 quality loop 4 0 0.00
+12062 vframe intro 12.000 360
+12095 vframe intro 12.033 361
+12128 vframe intro 12.067 362
+12162 vframe intro 12.100 363
+12195 vframe intro 12.133 364
+12228 vframe intro 12.167 365
+12262 vframe intro 12.200 366
+12295 vframe intro 12.233 367
+12328 vframe intro 12.267 368
+12362 vframe intro 12.300 369
+12395 vframe intro 12.333 370
+12428 vframe intro 12.367 371
+12462 vframe intro 12.400 372
+12495 vframe intro 12.433 373
+12528 vframe intro 12.467 374
+12533 quality intro 379 1 12.45
+12533 quality loop 4 0 0.00
+12562 vframe intro 12.500 375
+12595 vframe intro 12.533 376
+12628 vframe intro 12.567 377
+12662 vframe intro 12.600 378
+12696 vframe intro 12.633 379
+12729 vframe intro 12.667 380
+12761 vframe intro 12.700 381
+12795 vframe intro 12.733 382
+12828 vframe intro 12.767 383
+12861 vframe intro 12.800 384
+12895 vframe intro 12.833 385
+12928 vframe intro 12.867 386
+12962 vframe intro 12.900 387
+12995 vframe intro 12.933 388
+13028 vframe intro 12.967 389
+13033 quality intro 394 1 12.95
+13033 quality loop 4 0 0.00
+13062 vframe intro 13.000 390
+13095 vframe intro 13.033 391
+13128 vframe intro 13.067 392
+13162 vframe intro 13.100 393
+13195 vframe intro 13.133 394
+13228 vframe intro 13.167 395
+13262 vframe intro 13.200 396
+13295 vframe intro 13.233 397
+13328 vframe intro 13.267 398
+13361 vframe intro 13.300 399
+13395 vframe intro 13.333 400
+13428 vframe intro 13.367 401
+13461 vframe intro 13.400 402
+13495 vframe intro 13.433 403
+13528 vframe intro 13.467 404
+13533 quality intro 409 1 13.45
+13533 quality loop 4 0 0.00
+13562 vframe intro 13.500 405
+13595 vframe intro 13.533 406
+13628 vframe intro 13.567 407
+13662 vframe intro 13.600 408
+13695 vframe intro 13.633 409
+13730 vframe intro 13.667 410
+13761 vframe intro 13.700 411
+13795 vframe intro 13.733 412
+13828 vframe intro 13.767 413
+13862 vframe intro 13.800 414
+13895 vframe intro 13.833 415
+13928 vframe intro 13.867 416
+13961 vframe intro 13.900 417
+13995 vframe intro 13.933 418
+14028 vframe intro 13.967 419
+14033 quality intro 424 1 13.95
+14033 quality loop 4 0 0.00
+14062 vframe intro 14.000 420
+14096 vframe intro 14.033 421
+14129 vframe intro 14.067 422
+14162 vframe intro 14.100 423
+14195 vframe intro 14.133 424
+14228 vframe intro 14.167 425
+14262 vframe intro 14.200 426
+14295 vframe intro 14.233 427
+14329 vframe intro 14.267 428
+14362 vframe intro 14.300 429
+14395 vframe intro 14.333 430
+14428 vframe intro 14.367 431
+14462 vframe intro 14.400 432
+14495 vframe intro 14.433 433
+14528 vframe intro 14.467 434
+14533 quality intro 439 1 14.45
+14533 quality loop 4 0 0.00
+14562 vframe intro 14.500 435
+14595 vframe intro 14.533 436
+14628 vframe intro 14.567 437
+14662 vframe intro 14.600 438
+14695 vframe intro 14.633 439
+14730 vframe intro 14.667 440
+14762 vframe intro 14.700 441
+14795 vframe intro 14.733 442
+14828 vframe intro 14.767 443
+14862 vframe intro 14.800 444
+14895 vframe intro 14.833 445
+14928 vframe intro 14.867 446
+14962 vframe intro 14.900 447
+14995 vframe intro 14.933 448
+15028 vframe intro 14.967 449
