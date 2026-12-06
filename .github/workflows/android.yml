@@ -86,10 +86,11 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: unsigned-apks-attempt-${{ github.run_attempt }}
+          name: unsigned-apks
           path: ${{ runner.temp }}/unsigned/*.apk
           if-no-files-found: error
           retention-days: 1
+          overwrite: true
 
   sign:
     needs: build
@@ -108,7 +109,7 @@ jobs:
 
       - uses: actions/download-artifact@v7
         with:
-          name: unsigned-apks-attempt-${{ github.run_attempt }}
+          name: unsigned-apks
           path: ${{ runner.temp }}/unsigned
 
       - name: Prepare apksigner
