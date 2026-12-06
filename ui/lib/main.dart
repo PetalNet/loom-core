@@ -36,6 +36,7 @@ Future<void> main(List<String> args) async {
       child: const LoomApp(),
     ),
   );
+  Splash.watchPageSplash();
 }
 
 class LoomApp extends HookConsumerWidget {

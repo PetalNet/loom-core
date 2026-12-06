@@ -10,10 +10,13 @@ import "style.dart";
 /// The splash: Parker's logo formation from his motion lab (`knot/`, the
 /// locked knot animation): open strands wave, join and feed into the knot,
 /// then colour circulates until Loom is ready, over a faint glow with the
-/// name and a pulsing status line. `web/index.html` plays the same formation
-/// as video before Flutter starts and hands over its timeline
-/// ([formationEpochStart]), so this splash continues mid-animation instead of
-/// restarting.
+/// name and a pulsing status line.
+///
+/// On web, `web/index.html` carries the first splash on its own: it plays the
+/// same formation as video from the first paint, above Flutter, and shows
+/// this splash's status. It fades only once the app's first real screen is
+/// up ([watchPageSplash]), so there is no hand-off between two renderers.
+/// Until then this splash draws only the ground.
 class Splash extends HookWidget {
   const new({this.status = "Starting…", super.key});
   final String status;
@@ -26,52 +29,72 @@ class Splash extends HookWidget {
 
   static const _ground = Color(0xff0a0a0a);
 
-  /// The page's video gives way after this many frames in a row arrive
-  /// within [_steadyGap] of the last, or after [_liveBy] regardless.
-  static const _steadyFrames = 8;
-  static const _steadyGap = Duration(milliseconds: 34);
-  static const _liveBy = Duration(seconds: 2);
-
   /// Epoch ms the formation began. Read once, on the first splash, so the
   /// splashes main.dart shows in turn continue one timeline.
   static final double _formationStart = formationEpochStart();
 
+  /// Splashes on screen now.
+  static var _shown = 0;
+
+  /// Whether [watchPageSplash] is counting frames toward the page's fade.
+  static var _watching = false;
+
+  /// On web, fades `web/index.html`'s splash once no [Splash] is left on
+  /// screen and Flutter has drawn eight frames in a row about one vsync
+  /// apart. Right after a new screen builds, Flutter is still catching up
+  /// and shows frames late, so fading at once would flash a half-drawn
+  /// frame. Call once after `runApp`; each splash that goes calls it again.
+  static void watchPageSplash() {
+    if (_watching || !pageSplashUp()) return;
+    _watching = true;
+    Duration? last;
+    var steady = 0;
+    void frame(Duration at) {
+      if (_shown > 0) {
+        _watching = false;
+        return;
+      }
+      final gap = last == null ? null : at - last!;
+      last = at;
+      steady = gap != null && gap < const Duration(milliseconds: 34)
+          ? steady + 1
+          : 0;
+      if (steady >= 8) return pageSplashDone();
+      WidgetsBinding.instance
+        ..addPostFrameCallback(frame)
+        ..scheduleFrame();
+    }
+
+    WidgetsBinding.instance
+      ..addPostFrameCallback(frame)
+      ..scheduleFrame();
+  }
+
   @override
   Widget build(BuildContext context) {
+    final page = useMemoized(pageSplashUp);
+    useEffect(() {
+      _shown++;
+      return () {
+        _shown--;
+        watchPageSplash();
+      };
+    }, const []);
+    useEffect(() {
+      if (page) pageSplashStatus(status);
+      return null;
+    }, [status]);
     final still = MediaQuery.disableAnimationsOf(context);
     final clock = useAnimationController(
       duration: const Duration(milliseconds: _cycleMs),
     );
     useEffect(() {
-      if (!still) clock.repeat();
+      if (!still && !page) clock.repeat();
       return null;
     }, [still]);
-    useEffect(() {
-      // The page's video gives way once frames come steadily: right after
-      // the first, Flutter is still catching up and shows them late (see
-      // formationLive).
-      Duration? first;
-      Duration? last;
-      var steady = 0;
-      void count(Duration at) {
-        final gap = last == null ? null : at - last!;
-        first ??= at;
-        last = at;
-        steady = gap != null && gap < _steadyGap ? steady + 1 : 0;
-        if (steady >= _steadyFrames || at - first! > _liveBy) {
-          return formationLive();
-        }
-        WidgetsBinding.instance
-          ..addPostFrameCallback(count)
-          ..scheduleFrame();
-      }
-
-      WidgetsBinding.instance.addPostFrameCallback(count);
-      return null;
-    }, const []);
+    if (page) return const ColoredBox(color: _ground);
     // The clock only schedules frames; each phase comes from the wall clock
-    // on every frame, as the CSS in web/index.html computes it, so the
-    // hand-off cannot jump.
+    // on every frame, as the CSS in web/index.html computes it.
     double phase(int period) =>
         still ? 0 : DateTime.now().millisecondsSinceEpoch % period / period;
     double seconds() => math.max(

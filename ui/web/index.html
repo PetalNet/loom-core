@@ -16,20 +16,19 @@
   <title>Loom</title>
   <link rel="manifest" href="manifest.json">
   <!-- The splash is Parker's logo formation from his motion lab (the locked
-       knot animation, ported to lib/knot/ and drawn by lib/splash.dart). Until
-       Flutter runs, this page plays the same formation, rendered by
-       tool/render_formation_frames.dart: its first frame inline, then
+       knot animation, ported to lib/knot/). On web this page carries the
+       whole first splash: the formation rendered from that port by
+       tool/render_formation_frames.dart, its first frame inline, then
        splash/intro.webm (0 to 9.8 s) and splash/loop.webm (the colour
-       circulating, 6.4 s, seamless). The layout matches lib/splash.dart and
-       the page hands Flutter its timeline (window.loomFormationStart), so the
-       knot carries on where the video is. -->
+       circulating, 6.4 s, seamless). It covers Flutter until the app's first
+       real screen is up; lib/splash.dart keeps drawing later splashes. -->
   <style>
     @font-face { font-family: "Schibsted Grotesk"; font-weight: 700; font-display: block;
       src: url("assets/assets/SchibstedGrotesk-Bold.ttf") format("truetype"); }
     @font-face { font-family: "Schibsted Grotesk"; font-weight: 400; font-display: block;
       src: url("assets/assets/SchibstedGrotesk-Regular.ttf") format("truetype"); }
     html, body { margin: 0; height: 100%; background: #0a0a0a; }
-    #splash { position: fixed; inset: 0; z-index: 1; display: flex; align-items: center; justify-content: center;
+    #splash { position: fixed; inset: 0; z-index: 1; background: #0a0a0a; display: flex; align-items: center; justify-content: center;
       overflow: hidden; font-family: "Schibsted Grotesk", system-ui, sans-serif; transition: opacity .2s; }
     #splash .glow { position: absolute; width: 300px; height: 300px; border-radius: 50%;
       background: radial-gradient(circle, rgba(45,108,246,.08) 0%, transparent 70%); }
@@ -78,24 +77,14 @@
       }
       await window.wasm_bindgen({module_or_path: root + '_bg.wasm'});
     };
-    // The formation's timeline: t = 0 when the strands start, as in
-    // lib/knot/formation.dart. lib/splash.dart reads loomFormationStart once,
-    // when it first builds, and carries on from there.
+    // The formation: intro.webm once, then loop.webm, which picks up where
+    // the intro ends and repeats the circulation.
     (() => {
       const s = document.getElementById("splash");
       const intro = s.querySelector(".intro"), loop = s.querySelector(".loop");
-      const introEnd = 9.8; // where loop.webm starts
-      let at = () => 0;
-      const sync = () => {
-        window.loomFormationStart = Date.now() - at() * 1000;
-        if (s.isConnected) requestAnimationFrame(sync);
-      };
-      sync();
       if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-      intro.addEventListener("playing", () => { at = () => intro.currentTime; }, { once: true });
       intro.addEventListener("ended", () => {
         loop.addEventListener("playing", () => {
-          at = () => introEnd + loop.currentTime;
           loop.style.visibility = "visible";
           intro.style.visibility = "hidden";
         }, { once: true });
@@ -105,18 +94,14 @@
     })();
     // The status line pulses on the wall clock, as lib/splash.dart's does.
     document.querySelector("#splash .status").style.animationDelay = -(Date.now() % 2000) + "ms";
-    // The splash stays above Flutter (z-index) until lib/splash.dart says it
-    // is drawing live: Flutter's first frames show late, with the time they
-    // were built at, so the formation would step back. Any other first screen
-    // takes over a moment after its first frame.
-    const fade = () => {
+    // The splash covers Flutter until the app's first real screen is up and
+    // drawing steadily (Splash.watchPageSplash in lib/splash.dart), then
+    // fades: no blank or half-drawn frame shows through.
+    window.addEventListener("loom-app-ready", () => {
       const s = document.getElementById("splash");
-      if (!s || s.style.opacity === "0") return;
       s.style.opacity = 0;
       setTimeout(() => s.remove(), 220);
-    };
-    window.addEventListener("loom-formation-live", fade, { once: true });
-    window.addEventListener("flutter-first-frame", () => setTimeout(fade, 1000), { once: true });
+    }, { once: true });
   </script>
   <!-- Pinch zoom is the browser's own (#112). Flutter web turns a trackpad
        pinch (ctrl+wheel) into a scale event and cancels the browser zoom, and

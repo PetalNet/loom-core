@@ -1,23 +1,18 @@
-import "dart:js_interop";
-
 import "package:web/web.dart" as web;
 
-@JS("loomFormationStart")
-external JSNumber? get _handedOver;
+/// Milliseconds since the epoch at which the formation timeline began: the
+/// page's navigation, when `web/index.html` starts the same formation, so a
+/// later Flutter splash runs on the page's timeline.
+double formationEpochStart() => web.window.performance.timeOrigin;
 
-/// Milliseconds since the epoch at which the formation timeline began.
-///
-/// `web/index.html` hands it over by setting `window.loomFormationStart`
-/// (epoch ms, e.g. `Date.now() - video.currentTime * 1000` while its video
-/// plays), so Flutter continues mid-timeline where the page's video is.
-/// Without it, the timeline starts at the page's navigation,
-/// `performance.timeOrigin`.
-double formationEpochStart() =>
-    _handedOver?.toDartDouble ?? web.window.performance.timeOrigin;
+/// Whether `web/index.html`'s splash is still up. On web it carries the
+/// first splash on its own: Flutter's splash draws only the ground under it.
+bool pageSplashUp() => web.document.getElementById("splash") != null;
 
-/// Tells `web/index.html` the splash is drawing the formation live, so it
-/// can fade its video out. Flutter's first frames show late, with the time
-/// they were built at, so the page waits for this rather than for
-/// `flutter-first-frame`.
-void formationLive() =>
-    web.window.dispatchEvent(web.Event("loom-formation-live"));
+/// Shows [status] on the page splash's status line.
+void pageSplashStatus(String status) =>
+    web.document.querySelector("#splash .status")?.textContent = status;
+
+/// Tells the page that the app's first screen is up, so its splash fades.
+void pageSplashDone() =>
+    web.window.dispatchEvent(web.Event("loom-app-ready"));
