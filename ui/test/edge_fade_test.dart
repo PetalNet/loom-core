@@ -66,24 +66,38 @@ void main() {
       (w) => w is CustomScrollView && w.reverse,
     );
     expect(t.getRect(top).top, t.getRect(list).top);
-    expect(bottom, findsNothing);
+
+    // History runs on under the composer (Eli 12-05, #155), and the edge is
+    // there at rest, not only once scrolled up: nothing pops in.
+    final composer = t.getRect(find.byType(TextField));
+    expect(t.getRect(list).bottom, greaterThan(composer.bottom));
+    final rest = t.getRect(bottom);
+    expect(rest.bottom, t.getRect(list).bottom);
+    // At rest the newest message sits clear of the fade.
+    final newest = find
+        .descendant(of: list, matching: find.byType(RichText))
+        .evaluate()
+        .map((e) => t.getRect(find.byWidget(e.widget)).bottom)
+        .where((y) => y < composer.top)
+        .reduce((a, b) => a > b ? a : b);
+    expect(newest, lessThanOrEqualTo(rest.top));
+    // An eased ramp, not a linear two-stop fade that ends in a hard edge.
+    final fade =
+        (t.widget<DecoratedBox>(bottom).decoration as BoxDecoration).gradient!
+            as LinearGradient;
+    expect(fade.colors.length, greaterThan(2));
+    expect(fade.colors.last.a, 0);
 
     final scroll = t.widget<CustomScrollView>(list).controller!;
     expect(scroll.position.maxScrollExtent, greaterThan(260));
     scroll.jumpTo(260);
     await t.pumpAndSettle();
-    expect(t.getRect(bottom).bottom, t.getRect(list).bottom);
-    // A short fade, not a band that hides history (Eli 12-05).
-    expect(t.getRect(bottom).height, lessThanOrEqualTo(16));
-    final fade =
-        (t.widget<DecoratedBox>(bottom).decoration as BoxDecoration).gradient!
-            as LinearGradient;
-    expect(fade.stops!.first, 0);
+    expect(t.getRect(bottom), rest);
     expect(top, findsOneWidget);
 
     scroll.jumpTo(0);
     await t.pumpAndSettle();
     expect(top, findsOneWidget);
-    expect(bottom, findsNothing);
+    expect(t.getRect(bottom), rest);
   });
 }

@@ -523,10 +523,12 @@ class Inbox extends HookConsumerWidget {
               ],
             ),
             if (!search) ...[
-              // Rows fade under both edges; a solid band stays behind the
-              // floating toolbar (mock o.png and desktop9).
+              // Rows fade under both edges and scroll on under the floating
+              // toolbar and FAB, which keep their elevation (M3 FAB and
+              // floating toolbar guidelines; Eli 12-05, #155): no solid band
+              // hides them above it.
               const ScrollEdgeFade(extent: 16),
-              const ScrollEdgeFade(extent: 112, clearance: 88),
+              const ScrollEdgeFade(extent: 48, bottom: true),
               Positioned(
                 left: 16,
                 right: 16,

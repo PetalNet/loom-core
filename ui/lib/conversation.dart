@@ -125,6 +125,27 @@ class _ConversationState extends ConsumerState<Conversation> {
   bool scrolledUp = false;
   bool freshBelow = false;
 
+  /// Height of the controls under the timeline (composer, reply bar, drafts,
+  /// panels). History scrolls on under them and eases out above them (#155,
+  /// Beeper), so the list reaches past its own box by this much.
+  double _under = 0;
+  final GlobalKey _body = GlobalKey();
+  final GlobalKey _timelineArea = GlobalKey();
+
+  /// The eased edge above the controls, which the newest message clears.
+  static const _edge = 24.0;
+
+  void _measureUnder() {
+    final body = _body.currentContext?.findRenderObject() as RenderBox?;
+    final area = _timelineArea.currentContext?.findRenderObject() as RenderBox?;
+    if (!mounted || body == null || area == null || !body.hasSize || !area.hasSize) {
+      return;
+    }
+    final bottom = body.globalToLocal(area.localToGlobal(Offset(0, area.size.height))).dy;
+    final under = body.size.height - bottom;
+    if ((under - _under).abs() > .5) setState(() => _under = under);
+  }
+
   /// Newest event seen; only a newer one (not older history) lights the dot.
   String? seen;
 
@@ -920,6 +941,8 @@ class _ConversationState extends ConsumerState<Conversation> {
 
   @override
   Widget build(BuildContext c) {
+    // Whatever this build changes under the timeline is measured once laid out.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measureUnder());
     final p = widget.person;
     final widePicker = isWide(c);
     // The attach popover follows [attaching]; MenuController opens and
@@ -1114,6 +1137,7 @@ class _ConversationState extends ConsumerState<Conversation> {
       body: SafeArea(
         top: false,
         child: Column(
+          key: _body,
           children: [
             if (p.routes.length > 1)
               _NetworkChips(
@@ -1124,9 +1148,24 @@ class _ConversationState extends ConsumerState<Conversation> {
             else
               const SizedBox(height: 4),
             Expanded(
+              // The controls below grow and shrink (reply bar, drafts, a
+              // multi-line draft); each change re-measures what's under them.
+              child: NotificationListener<SizeChangedLayoutNotification>(
+                onNotification: (_) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) => _measureUnder());
+                  return true;
+                },
+                child: SizeChangedLayoutNotifier(
               child: Stack(
+                key: _timelineArea,
+                // History paints on under the controls, which paint after it.
+                clipBehavior: Clip.none,
                 children: [
-                  Positioned.fill(
+                  Positioned(
+                    left: 0,
+                    top: 0,
+                    right: 0,
+                    bottom: -_under,
                     child: Builder(
                       builder: (c) {
                         if (!s.hasValue || s.hasError) {
@@ -1461,7 +1500,9 @@ class _ConversationState extends ConsumerState<Conversation> {
                               physics: const BouncingScrollPhysics(),
                               center: _center,
                               slivers: [
-                                const SliverToBoxAdapter(child: SizedBox(height: 8)),
+                                // The newest message sits clear of the controls and
+                                // of the eased edge above them.
+                                SliverToBoxAdapter(child: SizedBox(height: _under + _edge)),
                                 if (typers.isNotEmpty)
                                   SliverPadding(
                                     padding: edge,
@@ -1517,11 +1558,19 @@ class _ConversationState extends ConsumerState<Conversation> {
                   ),
                   if (s.hasValue && !s.hasError) ...[
                     const ScrollEdgeFade(extent: 20),
-                    // In history, messages ease out a few pixels above the
-                    // composer (Eli 12-03): no solid band, and none at rest
-                    // so the newest bubble is never covered.
-                    if (scrolledUp)
-                      const ScrollEdgeFade(extent: 16, bottom: true),
+                    // History eases out above the controls and on under them,
+                    // always, with no threshold to pop in at (Eli 12-05,
+                    // #155; Beeper). At rest it lies over empty background,
+                    // so the newest message is never covered.
+                    // The ramp runs on 12 px under the controls' top edge, so
+                    // history meets the composer half-faded, as in Beeper,
+                    // rather than stopping short of it.
+                    ScrollEdgeFade(
+                      extent: _under + _edge,
+                      clearance: math.max(0, _under - 12),
+                      overhang: _under,
+                      bottom: true,
+                    ),
                   ],
                   // Jump up (jumpdown2, P2): a tonal pill under the header that
                   // jumps to the first unread from when the chat was opened.
@@ -1537,30 +1586,34 @@ class _ConversationState extends ConsumerState<Conversation> {
                         ),
                       ),
                     ),
-                  // Jump down: a 40 dp circle centred over the send button,
-                  // only while scrolled up, with a dot when new messages came.
-                  if (scrolledUp)
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 12,
-                      child: Center(
-                        child: SizedBox(
-                          width: double.infinity,
-                          child: Padding(
-                            padding: const EdgeInsets.only(right: 16),
-                            child: Align(
-                              alignment: Alignment.centerRight,
-                              child: _JumpDown(
-                                fresh: freshBelow || _forceDot,
-                                onTap: jumpDown,
-                              ),
-                            ),
+                  // Jump down (P2): a 40 dp circle over the send button,
+                  // floating over history while scrolled up, with a dot when
+                  // new messages came. It fades in and out quickly, as
+                  // Beeper's does, rather than popping.
+                  Positioned(
+                    right: 16,
+                    bottom: 12,
+                    child: IgnorePointer(
+                      ignoring: !scrolledUp,
+                      child: ExcludeSemantics(
+                        excluding: !scrolledUp,
+                        child: AnimatedOpacity(
+                          opacity: scrolledUp ? 1 : 0,
+                          duration: MediaQuery.disableAnimationsOf(context)
+                              ? Duration.zero
+                              : const Duration(milliseconds: 150),
+                          curve: Curves.easeOut,
+                          child: _JumpDown(
+                            fresh: freshBelow || _forceDot,
+                            onTap: jumpDown,
                           ),
                         ),
                       ),
                     ),
+                  ),
                 ],
+              ),
+                ),
               ),
             ),
             if (error != null || command is MutationError)
@@ -2398,10 +2451,11 @@ class _JumpDown extends StatelessWidget {
       child: Stack(
         clipBehavior: Clip.none,
         children: [
+          // M3 FAB elevation, level 3 (6 dp), over the history it floats on.
           Material(
             color: s.surfaceContainerHigh,
             shape: const CircleBorder(),
-            elevation: 1,
+            elevation: 6,
             shadowColor: Colors.black,
             child: InkWell(
               customBorder: const CircleBorder(),
