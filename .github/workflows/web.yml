@@ -1,9 +1,10 @@
 name: Loom Web
 
 # The web build checks only what loom-web ships: the UI's analyzer and tests
-# and a release web build. It runs on a GitHub-hosted runner so it never
-# queues behind the self-hosted Android build, which still produces the
-# F-Droid APKs. tool/deploy_web.sh deploys a main commit once this passed.
+# and a release web build. On main it uploads the built site as the loom-web
+# artifact, stamped with its commit; dot14 pulls the newest successful one and
+# deploys it (PetalNet/petalnet-infra scripts/loom-web-deploy). Nothing here
+# reaches into the lab. tool/deploy_web.sh remains a manual fallback.
 on:
   push:
     branches: [main]
@@ -63,3 +64,15 @@ jobs:
 
       - name: Build the web release
         run: bash tool/build_web.sh
+
+      - name: Stamp the site with its commit
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: printf '%s\n' "$GITHUB_SHA" > build/web/loom-web-revision
+
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: loom-web
+          path: ui/build/web
+          if-no-files-found: error
+          retention-days: 14
