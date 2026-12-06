@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'loom.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `bridge`, `current`, `init_native_logging`, `on_rt`, `session`
+// These functions are ignored because they are not marked as `pub`: `bridge`, `current`, `init_native_logging`, `on_rt`, `preview`, `session`
 
 Future<String> beeperRequestCode({required String email}) =>
     RustLib.instance.api.crateApiLoomBeeperRequestCode(email: email);
@@ -86,6 +86,10 @@ abstract class LoomSession implements RustOpaqueInterface {
     int? width,
     int? height,
   });
+
+  /// New messages the account's push rules say should notify, while the
+  /// app is open (web notifications, #95). Subscribe once per session.
+  Stream<InAppNotice> notifications();
 
   /// This account's avatar, a source for `media_bytes`.
   Future<String?> ownAvatar();
@@ -265,6 +269,25 @@ class FillProgress {
           ms == other.ms &&
           stale == other.stale &&
           timedOut == other.timedOut;
+}
+
+/// A message to notify about in the open app, from `notifications`.
+class InAppNotice {
+  final String roomId;
+  final PushPreview preview;
+
+  const InAppNotice({required this.roomId, required this.preview});
+
+  @override
+  int get hashCode => roomId.hashCode ^ preview.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is InAppNotice &&
+          runtimeType == other.runtimeType &&
+          roomId == other.roomId &&
+          preview == other.preview;
 }
 
 /// Where a sign-in goes. See `loom_core::discover_login`.

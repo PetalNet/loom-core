@@ -7,6 +7,9 @@ import "package:flutter_local_notifications/flutter_local_notifications.dart";
 import "package:flutter_web_plugins/url_strategy.dart";
 import "package:go_router/go_router.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
+// The FRB types live under the bridge package src, as in push.dart.
+// ignore: implementation_imports
+import "package:loom_spike/src/rust/api/loom.dart" as rust;
 import "package:shared_preferences/shared_preferences.dart";
 
 import "account.dart";
@@ -17,6 +20,7 @@ import "push.dart";
 import "shell.dart";
 import "splash.dart";
 import "style.dart";
+import "web_notify.dart";
 
 /// Android runs notification actions in a background isolate from here.
 @pragma("vm:entry-point")
@@ -152,6 +156,43 @@ class _Started extends HookConsumerWidget {
       }
       return null;
     }, [missing, room]);
+    // Browser notifications (#95): only while the tab is in the background,
+    // and only for networks whose Notifications switch is on.
+    final notify = ref.watch(webNotificationsProvider);
+    useEffect(() {
+      final s = session;
+      if (!kIsWeb || !notify || s is! LiveSession) return null;
+      final sub = s.notices.listen((n) {
+        if (n.preview case final rust.PushPreview_Message m
+            when tabInBackground) {
+          final room = ref
+              .read(roomListProvider(session))
+              .value
+              ?.where((r) => r.id == n.roomId)
+              .firstOrNull;
+          if (room != null &&
+              !ref
+                  .read(networkOptionsProvider(networkOf(room.network)))
+                  .contains(NetworkOption.notifications)) {
+            return;
+          }
+          final (title, body) = noticeText(m);
+          showNotice(
+            title: title,
+            body: body,
+            tag: n.roomId,
+            onClick: () {
+              if (c.mounted) {
+                GoRouter.of(
+                  c,
+                ).go(Uri(pathSegments: ["", "room", n.roomId]).toString());
+              }
+            },
+          );
+        }
+      });
+      return sub.cancel;
+    }, [notify, session]);
     final failed =
         status.hasError || (status.value?.startsWith("error") ?? false);
     // An empty list before the first sync is not "No chats yet"; once the

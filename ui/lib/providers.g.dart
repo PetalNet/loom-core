@@ -229,7 +229,7 @@ final class AccountProvider
   Account create() => Account();
 }
 
-String _$accountHash() => r'59e14712081b7b0b1c8da69a71dfda9458e9e5e2';
+String _$accountHash() => r'991c221c975812a5db17f4be5047424a0f17781b';
 
 abstract class _$Account extends $AsyncNotifier<LoomSession?> {
   FutureOr<LoomSession?> build();
@@ -299,6 +299,72 @@ abstract class _$Preferences extends $Notifier<({bool haptics, bool night})> {
                 ({bool haptics, bool night})
               >,
               ({bool haptics, bool night}),
+              Object?,
+              Object?
+            >;
+    return element.handleCreate(ref, build);
+  }
+}
+
+/// Browser notifications for new messages while the tab is in the
+/// background (#95). Off until the user turns them on in Settings, which
+/// asks the browser; saved on this device.
+
+@ProviderFor(WebNotifications)
+final webNotificationsProvider = WebNotificationsProvider._();
+
+/// Browser notifications for new messages while the tab is in the
+/// background (#95). Off until the user turns them on in Settings, which
+/// asks the browser; saved on this device.
+final class WebNotificationsProvider
+    extends $NotifierProvider<WebNotifications, bool> {
+  /// Browser notifications for new messages while the tab is in the
+  /// background (#95). Off until the user turns them on in Settings, which
+  /// asks the browser; saved on this device.
+  WebNotificationsProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'webNotificationsProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$webNotificationsHash();
+
+  @$internal
+  @override
+  WebNotifications create() => WebNotifications();
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(bool value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<bool>(value),
+    );
+  }
+}
+
+String _$webNotificationsHash() => r'6eb23671913102d3f0bbf3d355c3275dc72d9e6e';
+
+/// Browser notifications for new messages while the tab is in the
+/// background (#95). Off until the user turns them on in Settings, which
+/// asks the browser; saved on this device.
+
+abstract class _$WebNotifications extends $Notifier<bool> {
+  bool build();
+  @$mustCallSuper
+  @override
+  WhenComplete runBuild() {
+    final ref = this.ref as $Ref<bool, bool>;
+    final element =
+        ref.element
+            as $ClassProviderElement<
+              AnyNotifier<bool, bool>,
+              bool,
               Object?,
               Object?
             >;
@@ -561,7 +627,7 @@ final class RoomListProvider
   }
 }
 
-String _$roomListHash() => r'20c26282605d88c143d8f0bcfe1f31a17475a953';
+String _$roomListHash() => r'7c49f0a8d39533b40ee88468f6508b9fd15d7bc2';
 
 /// The room list, cached on the device so the inbox paints before sync.
 
@@ -679,7 +745,7 @@ final class InboxRowsProvider
   }
 }
 
-String _$inboxRowsHash() => r'e56df94569d06d86e13d330705dc4d3955670679';
+String _$inboxRowsHash() => r'd8fc58b65a191c7e72386463548f3d45262a71bc';
 
 final class InboxRowsFamily extends $Family
     with
@@ -944,7 +1010,7 @@ final class MergedConversationProvider
 }
 
 String _$mergedConversationHash() =>
-    r'fc0c883622cf3ce3e2919eb8f9672ddcfc026fcd';
+    r'6db917ccfe09d9034177e29e12e0887dfd2add59';
 
 final class MergedConversationFamily extends $Family
     with
