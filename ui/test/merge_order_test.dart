@@ -1,0 +1,42 @@
+import "package:flutter_test/flutter_test.dart";
+import "package:loom_ui_shell/loom.dart";
+
+void main() {
+  Event e(String room, String id, int minute) => (
+    id: id,
+    roomId: room,
+    body: id,
+    time: DateTime.utc(2026, 12, 6, 0, minute),
+    delivery: Delivery.received,
+    readAt: null,
+    reactions: const {},
+    media: null,
+    reply: null,
+    readers: const [],
+    rejected: null,
+    myReactions: const {},
+    tapbacks: const {},
+    eventId: null,
+    geo: null,
+    sender: null,
+    senderName: null,
+    senderAvatar: null,
+  );
+
+  // #100: a merged person's rooms interleave by time without a full sort.
+  test("a person's rooms merge oldest first, earlier rooms first on a tie", () {
+    final merged = byTime([
+      [e("a", "a1", 1), e("a", "a3", 3), e("a", "a5", 5)],
+      [e("b", "b2", 2), e("b", "b3", 3), e("b", "b6", 6)],
+    ]);
+    expect(merged.map((m) => m.id), ["a1", "b2", "a3", "b3", "a5", "b6"]);
+  });
+
+  test("a room that arrives out of time order is still ordered", () {
+    final merged = byTime([
+      [e("a", "a4", 4), e("a", "a1", 1), e("a", "a1b", 1)],
+      [e("b", "b2", 2)],
+    ]);
+    expect(merged.map((m) => m.id), ["a1", "a1b", "b2", "a4"]);
+  });
+}

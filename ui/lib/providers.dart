@@ -487,10 +487,7 @@ AsyncValue<IList<Event>> mergedConversation(
   final loaded = parts.where((p) => p.hasValue);
   if (loaded.isEmpty && parts.isNotEmpty) return parts.first;
   return AsyncData(
-    loaded
-        .expand((p) => p.requireValue)
-        .toIList()
-        .sort((a, b) => a.time.compareTo(b.time)),
+    byTime([for (final p in loaded) p.requireValue.unlockView]).lock,
   );
 }
 
