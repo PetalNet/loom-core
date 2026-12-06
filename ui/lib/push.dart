@@ -4,12 +4,15 @@
 // Rust core fetches and decrypts the event for the notification text.
 import "dart:async";
 import "dart:convert";
+import "dart:io";
+import "dart:ui";
 
 import "package:flutter/foundation.dart";
 import "package:flutter_local_notifications/flutter_local_notifications.dart";
 // The FRB types live under the bridge package src; live.dart does the same.
 // ignore: implementation_imports
 import "package:loom_spike/src/rust/api/loom.dart" as rust;
+import "package:path_provider/path_provider.dart";
 import "package:shared_preferences/shared_preferences.dart";
 import "package:unifiedpush/unifiedpush.dart";
 
@@ -20,21 +23,41 @@ bool get pushSupported =>
     !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
 final _notes = FlutterLocalNotificationsPlugin();
-const _channel = AndroidNotificationDetails(
-  "messages",
-  "Messages",
-  importance: Importance.high,
-  priority: Priority.high,
-  category: AndroidNotificationCategory.message,
-);
+
+/// Reply inline, Mark as read and Mute (#123). They run without opening the
+/// app; the system may add smart replies to the inline reply.
+const _actions = [
+  AndroidNotificationAction(
+    "reply",
+    "Reply",
+    inputs: [AndroidNotificationActionInput(label: "Message")],
+    allowGeneratedReplies: true,
+    semanticAction: SemanticAction.reply,
+  ),
+  AndroidNotificationAction(
+    "read",
+    "Mark as read",
+    semanticAction: SemanticAction.markAsRead,
+  ),
+  AndroidNotificationAction(
+    "mute",
+    "Mute",
+    semanticAction: SemanticAction.mute,
+  ),
+];
 
 /// Called from `main` in both the app and UnifiedPush's background start.
-Future<void> initPush() async {
+/// [onAction] runs a notification action; see [notificationAction].
+Future<void> initPush(
+  void Function(NotificationResponse) onAction,
+) async {
   if (!pushSupported) return;
   await _notes.initialize(
     settings: const InitializationSettings(
       android: AndroidInitializationSettings("@drawable/loom_icon"),
     ),
+    onDidReceiveNotificationResponse: onAction,
+    onDidReceiveBackgroundNotificationResponse: onAction,
   );
   await UnifiedPush.initialize(
     onNewEndpoint: (endpoint, _) => unawaited(_register(endpoint.url)),
@@ -70,9 +93,9 @@ const _endpointKey = "push.endpoint";
 Future<void> _register(String endpoint) async {
   final session = await LiveSession.restore();
   if (session == null) return;
-  final gateway = Uri.parse(
-    endpoint,
-  ).replace(path: "/_matrix/push/v1/notify", query: "").toString();
+  final gateway = Uri.parse(endpoint)
+      .replace(path: "/_matrix/push/v1/notify", query: "")
+      .toString();
   await session.setPusher(
     pushkey: endpoint,
     gateway: gateway.endsWith("?")
@@ -105,31 +128,231 @@ Future<void> _onMessage(Uint8List content) async {
   final preview = await session
       .resolveNotification(roomId: roomId, eventId: eventId)
       .catchError((Object _) => const rust.PushPreview.notFound());
-  final (title, text) = switch (preview) {
-    rust.PushPreview_Message(
-      :final room,
-      :final sender,
-      :final body,
-      :final isDirect,
-    ) =>
-      (
-        isDirect ? sender : room,
-        isDirect
-            ? (body ?? "New message")
-            : "$sender: ${body ?? "New message"}",
-      ),
+  switch (preview) {
+    case rust.PushPreview_Message():
+      await _showMessage(session, roomId, preview);
     // Unknown or undecryptable: still tell the user something arrived.
-    rust.PushPreview_NotFound() => ("Loom", "New message"),
-    _ => (null, null),
-  };
-  if (title == null) return;
+    case rust.PushPreview_NotFound():
+      await _notes.show(
+        id: _id(roomId),
+        title: "Loom",
+        body: "New message",
+        notificationDetails: NotificationDetails(android: _details()),
+        payload: roomId,
+      );
+    case rust.PushPreview_Filtered() || rust.PushPreview_Redacted():
+  }
+}
+
+int _id(String roomId) => roomId.hashCode & 0x7fffffff;
+
+AndroidNotificationDetails _details({
+  StyleInformation? style,
+  AndroidBitmap<Object>? largeIcon,
+  List<AndroidNotificationAction>? actions,
+}) => AndroidNotificationDetails(
+  "messages",
+  "Messages",
+  importance: Importance.high,
+  priority: Priority.high,
+  category: AndroidNotificationCategory.message,
+  styleInformation: style,
+  largeIcon: largeIcon,
+  actions: actions,
+);
+
+/// One message as the room's notification shows it.
+typedef Stacked = ({
+  String sender,
+  String senderId,
+  String? avatar,
+  String text,
+  int ts,
+  String? image,
+});
+
+/// The room's notification lists its newest [stackLimit] unread messages,
+/// like Beeper's; later pushes add to it instead of replacing it.
+const stackLimit = 6;
+
+List<Stacked> stack(List<Stacked> before, Stacked next) =>
+    [
+          ...before.where(
+            (m) => m.ts != next.ts || m.senderId != next.senderId,
+          ),
+          next,
+        ]
+        .skip(
+          before.length + 1 > stackLimit ? before.length + 1 - stackLimit : 0,
+        )
+        .toList();
+
+String _stackKey(String roomId) => "push.stack.$roomId";
+
+Future<List<Stacked>> _recallStack(String roomId) async {
+  final raw = (await SharedPreferences.getInstance()).getString(
+    _stackKey(roomId),
+  );
+  if (raw == null) return [];
+  return [
+    for (final m in jsonDecode(raw) as List<Object?>)
+      if (m case {
+        "sender": final String sender,
+        "senderId": final String senderId,
+        "text": final String text,
+        "ts": final int ts,
+      })
+        (
+          sender: sender,
+          senderId: senderId,
+          avatar: (m as Map)["avatar"] as String?,
+          text: text,
+          ts: ts,
+          image: m["image"] as String?,
+        ),
+  ];
+}
+
+Future<void> _saveStack(String roomId, List<Stacked> messages) async {
+  final prefs = await SharedPreferences.getInstance();
+  if (messages.isEmpty) {
+    await prefs.remove(_stackKey(roomId));
+    return;
+  }
+  await prefs.setString(
+    _stackKey(roomId),
+    jsonEncode([
+      for (final m in messages)
+        {
+          "sender": m.sender,
+          "senderId": m.senderId,
+          "avatar": m.avatar,
+          "text": m.text,
+          "ts": m.ts,
+          "image": m.image,
+        },
+    ]),
+  );
+}
+
+/// Media for the shade goes in the app cache's `notify/` folder, which the
+/// FileProvider in AndroidManifest.xml serves to the system UI.
+Future<String?> _cache(LiveSession session, String? source, {int? size}) async {
+  if (source == null) return null;
+  try {
+    final dir = Directory("${(await getTemporaryDirectory()).path}/notify");
+    await dir.create(recursive: true);
+    final name =
+        "${source.hashCode & 0x7fffffff}${size == null ? "" : "_$size"}";
+    final file = File("${dir.path}/$name");
+    if (!file.existsSync()) {
+      final bytes = await session.mediaBytes(
+        source: source,
+        width: size,
+        height: size,
+      );
+      await file.writeAsBytes(bytes, flush: true);
+    }
+    return file.path;
+  } on Object catch (e) {
+    trace("notification media: $e");
+    return null;
+  }
+}
+
+String _contentUri(String path) =>
+    "content://dev.petalnet.loom_ui_shell.notify/notify/${path.split("/").last}";
+
+/// A conversation notification (MessagingStyle): a Person with an avatar per
+/// sender, the room as the title of a group, and a photo's preview with its
+/// caption as the text (#123).
+Future<void> _showMessage(
+  LiveSession session,
+  String roomId,
+  rust.PushPreview_Message m,
+) async {
+  // Stack onto the room's notification only while it is still showing: one
+  // dismissed or opened is read.
+  final showing = (await _notes.getActiveNotifications()).any(
+    (n) => n.id == _id(roomId),
+  );
+  final messages = stack(showing ? await _recallStack(roomId) : [], (
+    sender: m.sender,
+    senderId: m.senderId,
+    avatar: await _cache(session, m.senderAvatar, size: 96),
+    text: m.body ?? "New message",
+    ts: m.ts.toInt(),
+    image: await _cache(session, m.image),
+  ));
+  await _saveStack(roomId, messages);
+  final roomAvatar = m.isDirect
+      ? null
+      : await _cache(session, m.roomAvatar, size: 96);
   await _notes.show(
-    id: roomId.hashCode & 0x7fffffff,
-    title: title,
-    body: text,
-    notificationDetails: const NotificationDetails(android: _channel),
+    id: _id(roomId),
+    title: m.isDirect ? m.sender : m.room,
+    body: m.isDirect ? m.body : "${m.sender}: ${m.body ?? "New message"}",
+    notificationDetails: NotificationDetails(
+      android: _details(
+        style: MessagingStyleInformation(
+          const Person(name: "You", key: "me"),
+          conversationTitle: m.isDirect ? null : m.room,
+          groupConversation: !m.isDirect,
+          messages: [
+            for (final s in messages)
+              Message(
+                s.text,
+                DateTime.fromMillisecondsSinceEpoch(s.ts),
+                Person(
+                  key: s.senderId,
+                  name: s.sender,
+                  icon: s.avatar == null
+                      ? null
+                      : BitmapFilePathAndroidIcon(s.avatar!),
+                ),
+                dataMimeType: s.image == null ? null : "image/jpeg",
+                dataUri: s.image == null ? null : _contentUri(s.image!),
+              ),
+          ],
+        ),
+        largeIcon: roomAvatar == null
+            ? null
+            : FilePathAndroidBitmap(roomAvatar),
+        actions: _actions,
+      ),
+    ),
     payload: roomId,
   );
+}
+
+/// Reply, Mark as read or Mute from a notification. Runs in a background
+/// isolate when the app is closed, from an entry point in main.dart.
+Future<void> notificationAction(NotificationResponse r) async {
+  final roomId = r.payload;
+  if (roomId == null || r.actionId == null) return;
+  DartPluginRegistrant.ensureInitialized();
+  final session = await LiveSession.restore();
+  if (session == null) return;
+  try {
+    switch (r.actionId) {
+      case "reply":
+        final text = r.input?.trim() ?? "";
+        if (text.isEmpty) return;
+        await session.sendText(roomId: roomId, body: text);
+        await session.markRead(roomId: roomId);
+      case "read":
+        await session.markRead(roomId: roomId);
+      case "mute":
+        await session.setMuted(roomId: roomId, on: true);
+      default:
+        return;
+    }
+  } on Object catch (e) {
+    trace("notification action ${r.actionId}: $e");
+    return;
+  }
+  await _saveStack(roomId, []);
+  await _notes.cancel(id: _id(roomId));
 }
 
 /// The endpoint is needed to remove the pusher later.

@@ -2151,8 +2151,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         return PushPreview_Message(
           room: dco_decode_String(raw[1]),
           sender: dco_decode_String(raw[2]),
-          body: dco_decode_opt_String(raw[3]),
-          isDirect: dco_decode_bool(raw[4]),
+          senderId: dco_decode_String(raw[3]),
+          senderAvatar: dco_decode_opt_String(raw[4]),
+          roomAvatar: dco_decode_opt_String(raw[5]),
+          body: dco_decode_opt_String(raw[6]),
+          image: dco_decode_opt_String(raw[7]),
+          isDirect: dco_decode_bool(raw[8]),
+          ts: dco_decode_u_64(raw[9]),
         );
       case 1:
         return PushPreview_Filtered();
@@ -2933,13 +2938,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 0:
         var var_room = sse_decode_String(deserializer);
         var var_sender = sse_decode_String(deserializer);
+        var var_senderId = sse_decode_String(deserializer);
+        var var_senderAvatar = sse_decode_opt_String(deserializer);
+        var var_roomAvatar = sse_decode_opt_String(deserializer);
         var var_body = sse_decode_opt_String(deserializer);
+        var var_image = sse_decode_opt_String(deserializer);
         var var_isDirect = sse_decode_bool(deserializer);
+        var var_ts = sse_decode_u_64(deserializer);
         return PushPreview_Message(
           room: var_room,
           sender: var_sender,
+          senderId: var_senderId,
+          senderAvatar: var_senderAvatar,
+          roomAvatar: var_roomAvatar,
           body: var_body,
+          image: var_image,
           isDirect: var_isDirect,
+          ts: var_ts,
         );
       case 1:
         return PushPreview_Filtered();
@@ -3794,14 +3809,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case PushPreview_Message(
         room: final room,
         sender: final sender,
+        senderId: final senderId,
+        senderAvatar: final senderAvatar,
+        roomAvatar: final roomAvatar,
         body: final body,
+        image: final image,
         isDirect: final isDirect,
+        ts: final ts,
       ):
         sse_encode_i_32(0, serializer);
         sse_encode_String(room, serializer);
         sse_encode_String(sender, serializer);
+        sse_encode_String(senderId, serializer);
+        sse_encode_opt_String(senderAvatar, serializer);
+        sse_encode_opt_String(roomAvatar, serializer);
         sse_encode_opt_String(body, serializer);
+        sse_encode_opt_String(image, serializer);
         sse_encode_bool(isDirect, serializer);
+        sse_encode_u_64(ts, serializer);
       case PushPreview_Filtered():
         sse_encode_i_32(1, serializer);
       case PushPreview_Redacted():
