@@ -4,26 +4,37 @@ import "package:flutter_hooks/flutter_hooks.dart";
 import "package:flutter_svg/flutter_svg.dart";
 
 import "debug.dart";
+import "knot/formation.dart";
 import "style.dart";
 
-/// Splash D, "Ring Spinner", from Parker's July mockups
-/// (loom-ui `_reference/loom-mocks/curated/mockups/loading-screens.html`):
-/// the breathing Loom knot inside a spinning ring over a faint radial glow,
-/// the name, and a pulsing status line. `web/index.html` draws the same
-/// screen before Flutter starts; both take their animation phase from the
-/// wall clock, so the hand-off neither jumps nor restarts.
+/// The splash: Parker's logo formation from his motion lab (`knot/`, the
+/// locked knot animation): open strands wave, join and feed into the knot,
+/// then colour circulates until Loom is ready, over a faint glow with the
+/// name and a pulsing status line. `web/index.html` plays the same formation
+/// as video before Flutter starts and hands over its timeline
+/// ([formationEpochStart]), so this splash continues mid-animation instead of
+/// restarting.
 class Splash extends HookWidget {
   const new({this.status = "Starting…", super.key});
   final String status;
 
-  /// Ring turn, knot breath and status pulse, in ms. `web/index.html` uses
-  /// the same periods.
-  static const spinMs = 1200;
-  static const breathMs = 2800;
+  /// Status pulse, in ms. `web/index.html` uses the same period.
   static const pulseMs = 2000;
 
   /// Any long period; the clock only schedules frames.
   static const _cycleMs = 42000;
+
+  static const _ground = Color(0xff0a0a0a);
+
+  /// The page's video gives way after this many frames in a row arrive
+  /// within [_steadyGap] of the last, or after [_liveBy] regardless.
+  static const _steadyFrames = 8;
+  static const _steadyGap = Duration(milliseconds: 34);
+  static const _liveBy = Duration(seconds: 2);
+
+  /// Epoch ms the formation began. Read once, on the first splash, so the
+  /// splashes main.dart shows in turn continue one timeline.
+  static final double _formationStart = formationEpochStart();
 
   @override
   Widget build(BuildContext context) {
@@ -35,14 +46,41 @@ class Splash extends HookWidget {
       if (!still) clock.repeat();
       return null;
     }, [still]);
+    useEffect(() {
+      // The page's video gives way once frames come steadily: right after
+      // the first, Flutter is still catching up and shows them late (see
+      // formationLive).
+      Duration? first;
+      Duration? last;
+      var steady = 0;
+      void count(Duration at) {
+        final gap = last == null ? null : at - last!;
+        first ??= at;
+        last = at;
+        steady = gap != null && gap < _steadyGap ? steady + 1 : 0;
+        if (steady >= _steadyFrames || at - first! > _liveBy) {
+          return formationLive();
+        }
+        WidgetsBinding.instance
+          ..addPostFrameCallback(count)
+          ..scheduleFrame();
+      }
+
+      WidgetsBinding.instance.addPostFrameCallback(count);
+      return null;
+    }, const []);
     // The clock only schedules frames; each phase comes from the wall clock
     // on every frame, as the CSS in web/index.html computes it, so the
     // hand-off cannot jump.
     double phase(int period) =>
         still ? 0 : DateTime.now().millisecondsSinceEpoch % period / period;
+    double seconds() => math.max(
+      0,
+      (DateTime.now().microsecondsSinceEpoch / 1000 - _formationStart) / 1000,
+    );
     // Material gives the text the theme's font and no debug underline.
     return Material(
-      color: const Color(0xff0a0a0a),
+      color: _ground,
       child: Center(
         child: Stack(
           alignment: Alignment.center,
@@ -59,73 +97,50 @@ class Splash extends HookWidget {
             ),
             AnimatedBuilder(
               animation: clock,
-              builder: (_, _) {
-                final b = phase(breathMs);
-                return Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SizedBox.square(
-                      dimension: 96,
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          const DecoratedBox(
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              border: Border.fromBorderSide(
-                                BorderSide(color: Color(0xff1a1a1a), width: 2),
-                              ),
-                            ),
-                            child: SizedBox.expand(),
-                          ),
-                          Transform.rotate(
-                            angle: phase(spinMs) * 2 * math.pi,
-                            child: const CustomPaint(
-                              painter: _Arc(),
-                              size: Size.square(98),
-                            ),
-                          ),
-                          // Linear .55 → 1 → .55, like KnotLoader and the
-                          // CSS `breathe` keyframes.
-                          Opacity(
-                            opacity: still
-                                ? 1
-                                : .55 + .45 * (1 - (2 * b - 1).abs()),
-                            child: const Knot(size: 72),
-                          ),
-                        ],
+              builder: (_, _) => Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox.fromSize(
+                    size: formationSize,
+                    child: ClipRect(
+                      child: RepaintBoundary(
+                        child: CustomPaint(
+                          painter: still
+                              ? formedKnot(_ground)
+                              : formationAt(seconds(), _ground),
+                        ),
                       ),
                     ),
-                    const SizedBox(height: 24),
-                    Text(
-                      "Loom",
-                      style: type(24, FontWeight.w700, Colors.white).copyWith(
-                        letterSpacing: -.5,
-                        height: 30 / 24,
-                        leadingDistribution: TextLeadingDistribution.even,
-                      ),
+                  ),
+                  const SizedBox(height: 24),
+                  Text(
+                    "Loom",
+                    style: type(24, FontWeight.w700, Colors.white).copyWith(
+                      letterSpacing: -.5,
+                      height: 30 / 24,
+                      leadingDistribution: TextLeadingDistribution.even,
                     ),
-                    const SizedBox(height: 8),
-                    Opacity(
-                      opacity: still
-                          ? 1
-                          : .4 + .6 * math.sin(phase(pulseMs) * math.pi),
-                      child: Text(
-                        status,
-                        style:
-                            type(
-                              13,
-                              FontWeight.w400,
-                              const Color(0xff6b6b6b),
-                            ).copyWith(
-                              height: 16 / 13,
-                              leadingDistribution: TextLeadingDistribution.even,
-                            ),
-                      ),
+                  ),
+                  const SizedBox(height: 8),
+                  Opacity(
+                    opacity: still
+                        ? 1
+                        : .4 + .6 * math.sin(phase(pulseMs) * math.pi),
+                    child: Text(
+                      status,
+                      style:
+                          type(
+                            13,
+                            FontWeight.w400,
+                            const Color(0xff6b6b6b),
+                          ).copyWith(
+                            height: 16 / 13,
+                            leadingDistribution: TextLeadingDistribution.even,
+                          ),
                     ),
-                  ],
-                );
-              },
+                  ),
+                ],
+              ),
             ),
           ],
         ),
@@ -187,23 +202,4 @@ class _Picture extends CustomPainter {
 
   @override
   bool shouldRepaint(_Picture oldDelegate) => oldDelegate.info != info;
-}
-
-/// The top quarter of a 2 px ring, like CSS `border-top-color`.
-class _Arc extends CustomPainter {
-  const new();
-  @override
-  void paint(Canvas canvas, Size size) => canvas.drawArc(
-    Offset.zero & size,
-    -math.pi * 3 / 4,
-    math.pi / 2,
-    false,
-    Paint()
-      ..color = blue
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2,
-  );
-
-  @override
-  bool shouldRepaint(_Arc oldDelegate) => false;
 }
