@@ -36,8 +36,17 @@ pub enum PushResult {
     Message {
         room: String,
         sender: String,
+        sender_id: String,
+        /// `MediaSource` JSON for `media_bytes`, like `RoomSummary.avatar`.
+        sender_avatar: Option<String>,
+        room_avatar: Option<String>,
+        /// The caption of a photo or video, or its kind ("📷 Photo") when it
+        /// has none.
         body: Option<String>,
+        /// A photo's thumbnail (or the photo) as `MediaSource` JSON.
+        image: Option<String>,
         is_direct: bool,
+        ts: u64,
     },
     Filtered,
     Redacted,
@@ -451,12 +460,18 @@ impl LoomClient {
         if Some(parsed.sender()) == self.client().user_id() {
             return Ok(PushResult::Filtered);
         }
+        use matrix_sdk::ruma::events::room::message::MessageType;
+        let mut image = None;
         let body = match &parsed {
             T::MessageLike(M::RoomMessage(m)) => match m.as_original() {
                 None => return Ok(PushResult::Redacted),
                 Some(m) => Some(match &m.content.msgtype {
-                    matrix_sdk::ruma::events::room::message::MessageType::Image(_) => "📷 Photo".to_owned(),
-                    matrix_sdk::ruma::events::room::message::MessageType::Video(_) => "🎥 Video".to_owned(),
+                    MessageType::Image(i) => {
+                        let source = i.info.as_ref().and_then(|i| i.thumbnail_source.as_ref()).unwrap_or(&i.source);
+                        image = serde_json::to_string(source).ok();
+                        i.caption().unwrap_or("📷 Photo").to_owned()
+                    }
+                    MessageType::Video(v) => v.caption().unwrap_or("🎥 Video").to_owned(),
                     other if matches!(
                         m.content.relates_to,
                         Some(matrix_sdk::ruma::events::room::message::Relation::Reply { .. })
@@ -474,9 +489,9 @@ impl LoomClient {
                 .map(|r| format!("Reacted {}", r.content.relates_to.key)),
             _ => return Ok(PushResult::Filtered),
         };
-        let sender = match room.get_member_no_sync(parsed.sender()).await {
-            Ok(Some(m)) => m.name().to_owned(),
-            _ => parsed.sender().to_string(),
+        let (sender, sender_avatar) = match room.get_member_no_sync(parsed.sender()).await {
+            Ok(Some(m)) => (m.name().to_owned(), m.avatar_url().and_then(crate::avatar_source)),
+            _ => (parsed.sender().to_string(), None),
         };
         let name = match room.cached_display_name() {
             Some(n) => n.to_string(),
@@ -485,8 +500,13 @@ impl LoomClient {
         Ok(PushResult::Message {
             room: name,
             sender,
+            sender_id: parsed.sender().to_string(),
+            sender_avatar,
+            room_avatar: room.avatar_url().as_deref().and_then(crate::avatar_source),
             body,
+            image,
             is_direct: room.is_direct().await.unwrap_or(false),
+            ts: parsed.origin_server_ts().0.into(),
         })
     }
 

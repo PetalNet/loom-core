@@ -351,8 +351,19 @@ sealed class PushPreview with _$PushPreview {
   const factory PushPreview.message({
     required String room,
     required String sender,
+    required String senderId,
+
+    /// `MediaSource` JSON for `media_bytes`.
+    String? senderAvatar,
+    String? roomAvatar,
+
+    /// A photo's caption, or "📷 Photo" when it has none.
     String? body,
+
+    /// A photo's thumbnail as `MediaSource` JSON for `media_bytes`.
+    String? image,
     required bool isDirect,
+    required BigInt ts,
   }) = PushPreview_Message;
   const factory PushPreview.filtered() = PushPreview_Filtered;
   const factory PushPreview.redacted() = PushPreview_Redacted;

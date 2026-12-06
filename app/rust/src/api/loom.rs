@@ -456,8 +456,8 @@ impl LoomSession {
         let c = self.inner.clone();
         Ok(
             match on_rt(async move { c.notification(&room_id, &event_id).await }).await? {
-                P::Message { room, sender, body, is_direct } => {
-                    PushPreview::Message { room, sender, body, is_direct }
+                P::Message { room, sender, sender_id, sender_avatar, room_avatar, body, image, is_direct, ts } => {
+                    PushPreview::Message { room, sender, sender_id, sender_avatar, room_avatar, body, image, is_direct, ts }
                 }
                 P::Filtered => PushPreview::Filtered,
                 P::Redacted => PushPreview::Redacted,
@@ -677,8 +677,16 @@ pub enum PushPreview {
     Message {
         room: String,
         sender: String,
+        sender_id: String,
+        /// `MediaSource` JSON for `media_bytes`.
+        sender_avatar: Option<String>,
+        room_avatar: Option<String>,
+        /// A photo's caption, or "📷 Photo" when it has none.
         body: Option<String>,
+        /// A photo's thumbnail as `MediaSource` JSON for `media_bytes`.
+        image: Option<String>,
         is_direct: bool,
+        ts: u64,
     },
     Filtered,
     Redacted,

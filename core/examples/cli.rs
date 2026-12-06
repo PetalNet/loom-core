@@ -107,12 +107,12 @@ async fn run() -> Result<()> {
                 }
                 if let Some(path) = flag("--send-file") {
                     let bytes = std::fs::read(&path)?;
-                    c.send_media(&room, bytes, "loom-test.png", "image/png", None, Some(64), Some(64)).await?;
+                    c.send_media(&room, bytes, "loom-test.png", "image/png", None, Some(64), Some(64), None).await?;
                     println!("[media] queued {path}");
                 }
                 if let Some(ev) = flag("--push") {
                     println!("[push] {:?}", c.notification(&room, &ev).await.map(|p| match p {
-                        loom_core::actions::PushResult::Message { room, sender, body, is_direct } => format!("{room} / {sender}: {body:?} dm={is_direct}"),
+                        loom_core::actions::PushResult::Message { room, sender, body, image, is_direct, .. } => format!("{room} / {sender}: {body:?} image={} dm={is_direct}", image.is_some()),
                         loom_core::actions::PushResult::Filtered => "filtered".into(),
                         loom_core::actions::PushResult::Redacted => "redacted".into(),
                         loom_core::actions::PushResult::NotFound => "not found".into(),
