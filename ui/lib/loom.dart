@@ -103,6 +103,47 @@ abstract interface class LoomSession {
   });
 }
 
+/// One person's rooms as one timeline, oldest first: a stable sort by time
+/// of the rooms' events, earlier rooms first on a tie. Each room's timeline
+/// almost always arrives in time order already, so this checks and merges in
+/// linear time instead of sorting the whole history on every snapshot,
+/// which made paging back slower the further back it went (#100).
+List<Event> byTime(List<List<Event>> rooms) {
+  List<Event> ordered(List<Event> room) {
+    for (var i = 1; i < room.length; i++) {
+      if (room[i].time.isBefore(room[i - 1].time)) {
+        final at = [...room.indexed]
+          ..sort((a, b) {
+            final c = a.$2.time.compareTo(b.$2.time);
+            return c != 0 ? c : a.$1 - b.$1;
+          });
+        return [for (final (_, e) in at) e];
+      }
+    }
+    return room;
+  }
+
+  final runs = [
+    for (final r in rooms)
+      if (r.isNotEmpty) ordered(r),
+  ];
+  if (runs.length <= 1) return runs.firstOrNull ?? const [];
+  final at = List.filled(runs.length, 0);
+  return [
+    for (var n = runs.fold(0, (n, r) => n + r.length); n > 0; n--)
+      () {
+        var pick = -1;
+        for (final (i, r) in runs.indexed) {
+          if (at[i] < r.length &&
+              (pick < 0 || r[at[i]].time.isBefore(runs[pick][at[pick]].time))) {
+            pick = i;
+          }
+        }
+        return runs[pick][at[pick]++];
+      }(),
+  ];
+}
+
 /// Reset is a splice replacing the entire vector. Future SDK deltas can enter
 /// here without changing screens, person merging or stream ownership.
 typedef ListEdit<T> = ({int index, int remove, List<T> insert});
@@ -195,6 +236,7 @@ typedef Event = ({
   DateTime time,
   Delivery delivery,
   DateTime? readAt,
+
   /// Who reacted with each key, oldest first.
   Map<String, List<String>> reactions,
   MediaInfo? media,
