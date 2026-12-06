@@ -29,7 +29,7 @@
 
 use crate::api::loom::*;
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, ReadBytesExt, WriteBytesExt};
-use flutter_rust_bridge::for_generated::{transform_result_dco, Lifetimeable, Lockable};
+use flutter_rust_bridge::for_generated::{Lifetimeable, Lockable, transform_result_dco};
 use flutter_rust_bridge::{Handler, IntoIntoDart};
 
 // Section: boilerplate
@@ -2674,13 +2674,23 @@ impl SseDecode for crate::api::loom::PushPreview {
             0 => {
                 let mut var_room = <String>::sse_decode(deserializer);
                 let mut var_sender = <String>::sse_decode(deserializer);
+                let mut var_senderId = <String>::sse_decode(deserializer);
+                let mut var_senderAvatar = <Option<String>>::sse_decode(deserializer);
+                let mut var_roomAvatar = <Option<String>>::sse_decode(deserializer);
                 let mut var_body = <Option<String>>::sse_decode(deserializer);
+                let mut var_image = <Option<String>>::sse_decode(deserializer);
                 let mut var_isDirect = <bool>::sse_decode(deserializer);
+                let mut var_ts = <u64>::sse_decode(deserializer);
                 return crate::api::loom::PushPreview::Message {
                     room: var_room,
                     sender: var_sender,
+                    sender_id: var_senderId,
+                    sender_avatar: var_senderAvatar,
+                    room_avatar: var_roomAvatar,
                     body: var_body,
+                    image: var_image,
                     is_direct: var_isDirect,
+                    ts: var_ts,
                 };
             }
             1 => {
@@ -3316,14 +3326,24 @@ impl flutter_rust_bridge::IntoDart for crate::api::loom::PushPreview {
             crate::api::loom::PushPreview::Message {
                 room,
                 sender,
+                sender_id,
+                sender_avatar,
+                room_avatar,
                 body,
+                image,
                 is_direct,
+                ts,
             } => [
                 0.into_dart(),
                 room.into_into_dart().into_dart(),
                 sender.into_into_dart().into_dart(),
+                sender_id.into_into_dart().into_dart(),
+                sender_avatar.into_into_dart().into_dart(),
+                room_avatar.into_into_dart().into_dart(),
                 body.into_into_dart().into_dart(),
+                image.into_into_dart().into_dart(),
                 is_direct.into_into_dart().into_dart(),
+                ts.into_into_dart().into_dart(),
             ]
             .into_dart(),
             crate::api::loom::PushPreview::Filtered => [1.into_dart()].into_dart(),
@@ -3970,14 +3990,24 @@ impl SseEncode for crate::api::loom::PushPreview {
             crate::api::loom::PushPreview::Message {
                 room,
                 sender,
+                sender_id,
+                sender_avatar,
+                room_avatar,
                 body,
+                image,
                 is_direct,
+                ts,
             } => {
                 <i32>::sse_encode(0, serializer);
                 <String>::sse_encode(room, serializer);
                 <String>::sse_encode(sender, serializer);
+                <String>::sse_encode(sender_id, serializer);
+                <Option<String>>::sse_encode(sender_avatar, serializer);
+                <Option<String>>::sse_encode(room_avatar, serializer);
                 <Option<String>>::sse_encode(body, serializer);
+                <Option<String>>::sse_encode(image, serializer);
                 <bool>::sse_encode(is_direct, serializer);
+                <u64>::sse_encode(ts, serializer);
             }
             crate::api::loom::PushPreview::Filtered => {
                 <i32>::sse_encode(1, serializer);
@@ -4262,7 +4292,7 @@ mod io {
     use flutter_rust_bridge::for_generated::byteorder::{
         NativeEndian, ReadBytesExt, WriteBytesExt,
     };
-    use flutter_rust_bridge::for_generated::{transform_result_dco, Lifetimeable, Lockable};
+    use flutter_rust_bridge::for_generated::{Lifetimeable, Lockable, transform_result_dco};
     use flutter_rust_bridge::{Handler, IntoIntoDart};
 
     // Section: boilerplate
@@ -4301,7 +4331,7 @@ mod web {
     };
     use flutter_rust_bridge::for_generated::wasm_bindgen;
     use flutter_rust_bridge::for_generated::wasm_bindgen::prelude::*;
-    use flutter_rust_bridge::for_generated::{transform_result_dco, Lifetimeable, Lockable};
+    use flutter_rust_bridge::for_generated::{Lifetimeable, Lockable, transform_result_dco};
     use flutter_rust_bridge::{Handler, IntoIntoDart};
 
     // Section: boilerplate

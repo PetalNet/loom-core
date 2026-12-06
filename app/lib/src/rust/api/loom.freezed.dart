@@ -126,10 +126,10 @@ return notFound(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String room,  String sender,  String? body,  bool isDirect)?  message,TResult Function()?  filtered,TResult Function()?  redacted,TResult Function()?  notFound,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String room,  String sender,  String senderId,  String? senderAvatar,  String? roomAvatar,  String? body,  String? image,  bool isDirect,  BigInt ts)?  message,TResult Function()?  filtered,TResult Function()?  redacted,TResult Function()?  notFound,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case PushPreview_Message() when message != null:
-return message(_that.room,_that.sender,_that.body,_that.isDirect);case PushPreview_Filtered() when filtered != null:
+return message(_that.room,_that.sender,_that.senderId,_that.senderAvatar,_that.roomAvatar,_that.body,_that.image,_that.isDirect,_that.ts);case PushPreview_Filtered() when filtered != null:
 return filtered();case PushPreview_Redacted() when redacted != null:
 return redacted();case PushPreview_NotFound() when notFound != null:
 return notFound();case _:
@@ -150,10 +150,10 @@ return notFound();case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String room,  String sender,  String? body,  bool isDirect)  message,required TResult Function()  filtered,required TResult Function()  redacted,required TResult Function()  notFound,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String room,  String sender,  String senderId,  String? senderAvatar,  String? roomAvatar,  String? body,  String? image,  bool isDirect,  BigInt ts)  message,required TResult Function()  filtered,required TResult Function()  redacted,required TResult Function()  notFound,}) {final _that = this;
 switch (_that) {
 case PushPreview_Message():
-return message(_that.room,_that.sender,_that.body,_that.isDirect);case PushPreview_Filtered():
+return message(_that.room,_that.sender,_that.senderId,_that.senderAvatar,_that.roomAvatar,_that.body,_that.image,_that.isDirect,_that.ts);case PushPreview_Filtered():
 return filtered();case PushPreview_Redacted():
 return redacted();case PushPreview_NotFound():
 return notFound();}
@@ -170,10 +170,10 @@ return notFound();}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String room,  String sender,  String? body,  bool isDirect)?  message,TResult? Function()?  filtered,TResult? Function()?  redacted,TResult? Function()?  notFound,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String room,  String sender,  String senderId,  String? senderAvatar,  String? roomAvatar,  String? body,  String? image,  bool isDirect,  BigInt ts)?  message,TResult? Function()?  filtered,TResult? Function()?  redacted,TResult? Function()?  notFound,}) {final _that = this;
 switch (_that) {
 case PushPreview_Message() when message != null:
-return message(_that.room,_that.sender,_that.body,_that.isDirect);case PushPreview_Filtered() when filtered != null:
+return message(_that.room,_that.sender,_that.senderId,_that.senderAvatar,_that.roomAvatar,_that.body,_that.image,_that.isDirect,_that.ts);case PushPreview_Filtered() when filtered != null:
 return filtered();case PushPreview_Redacted() when redacted != null:
 return redacted();case PushPreview_NotFound() when notFound != null:
 return notFound();case _:
@@ -188,13 +188,21 @@ return notFound();case _:
 
 
 class PushPreview_Message extends PushPreview {
-  const PushPreview_Message({required this.room, required this.sender, this.body, required this.isDirect}): super._();
+  const PushPreview_Message({required this.room, required this.sender, required this.senderId, this.senderAvatar, this.roomAvatar, this.body, this.image, required this.isDirect, required this.ts}): super._();
   
 
  final  String room;
  final  String sender;
+ final  String senderId;
+/// `MediaSource` JSON for `media_bytes`.
+ final  String? senderAvatar;
+ final  String? roomAvatar;
+/// A photo's caption, or "📷 Photo" when it has none.
  final  String? body;
+/// A photo's thumbnail as `MediaSource` JSON for `media_bytes`.
+ final  String? image;
  final  bool isDirect;
+ final  BigInt ts;
 
 /// Create a copy of PushPreview
 /// with the given fields replaced by the non-null parameter values.
@@ -206,18 +214,18 @@ $PushPreview_MessageCopyWith<PushPreview_Message> get copyWith => _$PushPreview_
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is PushPreview_Message&&(identical(other.room, room) || other.room == room)&&(identical(other.sender, sender) || other.sender == sender)&&(identical(other.body, body) || other.body == body)&&(identical(other.isDirect, isDirect) || other.isDirect == isDirect));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is PushPreview_Message&&(identical(other.room, room) || other.room == room)&&(identical(other.sender, sender) || other.sender == sender)&&(identical(other.senderId, senderId) || other.senderId == senderId)&&(identical(other.senderAvatar, senderAvatar) || other.senderAvatar == senderAvatar)&&(identical(other.roomAvatar, roomAvatar) || other.roomAvatar == roomAvatar)&&(identical(other.body, body) || other.body == body)&&(identical(other.image, image) || other.image == image)&&(identical(other.isDirect, isDirect) || other.isDirect == isDirect)&&(identical(other.ts, ts) || other.ts == ts));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,room,sender,body,isDirect);
+    return Object.hash(runtimeType,room,sender,senderId,senderAvatar,roomAvatar,body,image,isDirect,ts);
 }
 
 @override
 String toString() {
-    return 'PushPreview.message(room: $room, sender: $sender, body: $body, isDirect: $isDirect)';
+    return 'PushPreview.message(room: $room, sender: $sender, senderId: $senderId, senderAvatar: $senderAvatar, roomAvatar: $roomAvatar, body: $body, image: $image, isDirect: $isDirect, ts: $ts)';
 }
 
 
@@ -228,7 +236,7 @@ abstract mixin class $PushPreview_MessageCopyWith<$Res> implements $PushPreviewC
   factory $PushPreview_MessageCopyWith(PushPreview_Message value, $Res Function(PushPreview_Message) _then) = _$PushPreview_MessageCopyWithImpl;
 @useResult
 $Res call({
- String room, String sender, String? body, bool isDirect
+ String room, String sender, String senderId, String? senderAvatar, String? roomAvatar, String? body, String? image, bool isDirect, BigInt ts
 });
 
 
@@ -245,13 +253,18 @@ class _$PushPreview_MessageCopyWithImpl<$Res>
 
 /// Create a copy of PushPreview
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') $Res call({Object? room = null,Object? sender = null,Object? body = freezed,Object? isDirect = null,}) {
+@pragma('vm:prefer-inline') $Res call({Object? room = null,Object? sender = null,Object? senderId = null,Object? senderAvatar = freezed,Object? roomAvatar = freezed,Object? body = freezed,Object? image = freezed,Object? isDirect = null,Object? ts = null,}) {
   return _then(PushPreview_Message(
 room: null == room ? _self.room : room // ignore: cast_nullable_to_non_nullable
 as String,sender: null == sender ? _self.sender : sender // ignore: cast_nullable_to_non_nullable
-as String,body: freezed == body ? _self.body : body // ignore: cast_nullable_to_non_nullable
+as String,senderId: null == senderId ? _self.senderId : senderId // ignore: cast_nullable_to_non_nullable
+as String,senderAvatar: freezed == senderAvatar ? _self.senderAvatar : senderAvatar // ignore: cast_nullable_to_non_nullable
+as String?,roomAvatar: freezed == roomAvatar ? _self.roomAvatar : roomAvatar // ignore: cast_nullable_to_non_nullable
+as String?,body: freezed == body ? _self.body : body // ignore: cast_nullable_to_non_nullable
+as String?,image: freezed == image ? _self.image : image // ignore: cast_nullable_to_non_nullable
 as String?,isDirect: null == isDirect ? _self.isDirect : isDirect // ignore: cast_nullable_to_non_nullable
-as bool,
+as bool,ts: null == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
+as BigInt,
   ));
 }
 

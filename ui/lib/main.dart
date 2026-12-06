@@ -3,6 +3,7 @@
 import "dart:async";
 
 import "package:flutter_hooks/flutter_hooks.dart";
+import "package:flutter_local_notifications/flutter_local_notifications.dart";
 import "package:flutter_web_plugins/url_strategy.dart";
 import "package:go_router/go_router.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
@@ -17,12 +18,17 @@ import "shell.dart";
 import "splash.dart";
 import "style.dart";
 
+/// Android runs notification actions in a background isolate from here.
+@pragma("vm:entry-point")
+Future<void> _notificationAction(NotificationResponse r) =>
+    notificationAction(r);
+
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   usePathUrlStrategy();
   // Notifications failing to set up must never keep the app from opening.
   try {
-    await initPush();
+    await initPush(_notificationAction);
   } on Object catch (e) {
     debugPrint("Push setup failed: $e");
   }
@@ -36,6 +42,7 @@ Future<void> main(List<String> args) async {
       child: const LoomApp(),
     ),
   );
+  Splash.watchPageSplash();
 }
 
 class LoomApp extends HookConsumerWidget {
