@@ -19,9 +19,13 @@
        knot animation, ported to lib/knot/). On web this page carries the
        whole first splash: the formation rendered from that port by
        tool/render_formation_frames.dart, its first frame inline, then
-       splash/intro.webm (0 to 9.8 s) and splash/loop.webm (the colour
-       circulating, 6.4 s, seamless). It covers Flutter until the app's first
-       real screen is up; lib/splash.dart keeps drawing later splashes. -->
+       splash/formation.webm (the 9.8 s intro, then the colour circulating
+       four times) and splash/loop.webm (one 6.4 s circulation, seamless).
+       The intro and its first loops share one file: the browser plays from
+       one to the other off the main thread, which the core's startup blocks
+       for seconds; switching videos from script there froze the knot. It
+       covers Flutter until the app's first real screen is up;
+       lib/splash.dart keeps drawing later splashes. -->
   <style>
     @font-face { font-family: "Schibsted Grotesk"; font-weight: 700; font-display: block;
       src: url("assets/assets/SchibstedGrotesk-Bold.ttf") format("truetype"); }
@@ -53,7 +57,7 @@
     <div class="glow"></div>
     <div class="column">
       <div class="knot" aria-hidden="true">
-        <video class="intro" src="splash/intro.webm" muted playsinline preload="auto"></video>
+        <video class="intro" src="splash/formation.webm" muted playsinline preload="auto"></video>
         <video class="loop" src="splash/loop.webm" muted playsinline loop preload="auto"></video>
         <img src="splash/formed.webp" alt="">
       </div>
@@ -77,8 +81,8 @@
       }
       await window.wasm_bindgen({module_or_path: root + '_bg.wasm'});
     };
-    // The formation: intro.webm once, then loop.webm, which picks up where
-    // the intro ends and repeats the circulation.
+    // The formation: formation.webm once, then loop.webm, which picks up
+    // where it ends and repeats the circulation.
     (() => {
       const s = document.getElementById("splash");
       const intro = s.querySelector(".intro"), loop = s.querySelector(".loop");
