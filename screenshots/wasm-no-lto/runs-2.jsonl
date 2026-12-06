@@ -1,0 +1,10 @@
+{"label":"after","mode":"warm","ready":1445,"cpuReady":{"script":0.966,"task":1.403},"chat":2119,"cpuChat":{"script":2.016,"task":2.189},"chat2":1050,"page":1516,"pageCpu":{"script":1.084,"task":1.221}}
+{"label":"before","mode":"warm","ready":1314,"cpuReady":{"script":0.986,"task":1.338},"chat":1545,"cpuChat":{"script":1.423,"task":1.559},"chat2":1029,"page":1065,"pageCpu":{"script":2.706,"task":2.93}}
+{"label":"after","mode":"warm","ready":1336,"cpuReady":{"script":0.986,"task":1.335},"chat":1963,"cpuChat":{"script":1.804,"task":1.966},"chat2":1068,"page":1581,"pageCpu":{"script":1.181,"task":1.324}}
+{"label":"before","mode":"warm","ready":1422,"cpuReady":{"script":1.039,"task":1.429},"chat":1860,"cpuChat":{"script":1.773,"task":1.929},"chat2":1053,"page":1533,"pageCpu":{"script":1.086,"task":1.235}}
+{"label":"after","mode":"warm","ready":1325,"cpuReady":{"script":0.989,"task":1.332},"chat":1627,"cpuChat":{"script":1.478,"task":1.609},"chat2":1054,"page":1517,"pageCpu":{"script":1.024,"task":1.159}}
+{"label":"before","mode":"warm","ready":1308,"cpuReady":{"script":0.975,"task":1.309},"chat":1817,"cpuChat":{"script":1.633,"task":1.775},"chat2":1039,"page":1468,"pageCpu":{"script":1.062,"task":1.21}}
+{"label":"after","mode":"warm","ready":1388,"cpuReady":{"script":1.036,"task":1.407},"chat":1704,"cpuChat":{"script":1.552,"task":1.687},"chat2":1038,"page":2086,"pageCpu":{"script":1.404,"task":1.561}}
+{"label":"before","mode":"warm","ready":1433,"cpuReady":{"script":1.042,"task":1.428},"chat":2276,"cpuChat":{"script":2.149,"task":2.309},"chat2":1109,"page":1027,"pageCpu":{"script":2.785,"task":3.007}}
+{"label":"after","mode":"warm","ready":1526,"cpuReady":{"script":1.162,"task":1.533},"chat":2813,"cpuChat":{"script":2.604,"task":2.841},"chat2":1087,"page":2033,"pageCpu":{"script":1.415,"task":1.579}}
+{"label":"before","mode":"warm","ready":1328,"cpuReady":{"script":1.01,"task":1.359},"chat":3497,"cpuChat":{"script":3.27,"task":3.558},"chat2":1117,"page":1142,"pageCpu":{"script":2.866,"task":3.102}}
