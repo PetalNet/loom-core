@@ -586,11 +586,7 @@ class Mark extends StatelessWidget {
           ? SvgPicture.asset("assets/element.svg", width: size, height: size)
           : badge.endsWith(".png")
           ? Image.asset("assets/badges/$badge", width: size, height: size)
-          : SvgPicture.asset(
-              "assets/badges/$badge",
-              width: size,
-              height: size,
-            ),
+          : SvgPicture.asset("assets/badges/$badge", width: size, height: size),
     );
   }
 
@@ -678,6 +674,15 @@ class Avatar extends ConsumerWidget {
             .firstOrNull
             ?.avatar ??
         photoSource;
+    // A group without a photo shows two of its people, the most recently
+    // active in front (Eli 12-05; Beeper's stacked faces).
+    final faces = source != null || photo != null
+        ? const <Typer>[]
+        : rooms
+                  ?.where((r) => ids.contains(r.id) && r.faces.length >= 2)
+                  .firstOrNull
+                  ?.faces ??
+              const <Typer>[];
     final mark = size >= 56 ? 20.0 : 14.0;
     final ring = size >= 56 ? 2.0 : 1.5;
     final step = mark * .75;
@@ -688,31 +693,34 @@ class Avatar extends ConsumerWidget {
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          ClipOval(
-            child: Container(
-              width: size,
-              height: size,
-              // A visible tonal circle on both the sidebar and the pane
-              // (review 12-03), so the badge sits on something.
-              color: Theme.of(c).colorScheme.surfaceContainerHighest,
-              alignment: Alignment.center,
-              child: photo == null && source != null && session != null
-                  ? MatrixPhoto(
-                      session: session,
-                      source: source,
-                      size: size,
-                      fallback: _initial(c, p, size),
-                    )
-                  : photo != null
-                  ? Image.asset(
-                      "assets/avatars/$photo.jpg",
-                      width: size,
-                      height: size,
-                      fit: BoxFit.cover,
-                    )
-                  : _initial(c, p, size),
+          if (faces.length >= 2 && session != null)
+            _FaceStack(session: session, faces: faces, size: size)
+          else
+            ClipOval(
+              child: Container(
+                width: size,
+                height: size,
+                // A visible tonal circle on both the sidebar and the pane
+                // (review 12-03), so the badge sits on something.
+                color: Theme.of(c).colorScheme.surfaceContainerHighest,
+                alignment: Alignment.center,
+                child: photo == null && source != null && session != null
+                    ? MatrixPhoto(
+                        session: session,
+                        source: source,
+                        size: size,
+                        fallback: _initial(c, p, size),
+                      )
+                    : photo != null
+                    ? Image.asset(
+                        "assets/avatars/$photo.jpg",
+                        width: size,
+                        height: size,
+                        fit: BoxFit.cover,
+                      )
+                    : _initial(c, p, size),
+              ),
             ),
-          ),
           if (badges && nets.isNotEmpty)
             Positioned(
               bottom: 0,
@@ -806,6 +814,73 @@ class Brand extends StatelessWidget {
   );
 }
 
+/// Two people as one avatar: the older face up and to the right, the most
+/// recent one down and to the left in front, cut out of it by a ring. The
+/// diagonal runs this way so the network badge in the lower right corner
+/// never covers a face's initial.
+class _FaceStack extends StatelessWidget {
+  const new({required this.session, required this.faces, required this.size});
+  final LoomSession session;
+  final List<Typer> faces;
+  final double size;
+
+  @override
+  Widget build(BuildContext c) {
+    final face = size * .64;
+    final ring = size >= 56 ? 2.0 : 1.5;
+    final s = Theme.of(c).colorScheme;
+    Widget one(Typer t) => ClipOval(
+      child: Container(
+        width: face,
+        height: face,
+        color: s.surfaceContainerHighest,
+        alignment: Alignment.center,
+        child: MatrixPhoto(
+          session: session,
+          source: t.avatar,
+          size: face,
+          fallback: Text(
+            t.name.trim().isEmpty
+                ? "?"
+                : t.name.trim().characters.first.toUpperCase(),
+            style: type(face * .42, FontWeight.w500).copyWith(height: 1),
+          ),
+        ),
+      ),
+    );
+    return SizedBox(
+      width: size,
+      height: size,
+      child: Stack(
+        children: [
+          Positioned(right: 0, top: 0, child: one(faces[1])),
+          Positioned(
+            left: 0,
+            bottom: 0,
+            child: Container(
+              padding: EdgeInsets.all(ring),
+              decoration: BoxDecoration(
+                color: Theme.of(c).scaffoldBackgroundColor,
+                shape: BoxShape.circle,
+              ),
+              child: one(faces[0]),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(DiagnosticsProperty<LoomSession>("session", session))
+      ..add(IterableProperty<Typer>("faces", faces))
+      ..add(DoubleProperty("size", size));
+  }
+}
+
 /// The avatar's initial (or an icon) when there is no photo.
 ///
 /// Number-only contacts get a person, not "+" (review
@@ -822,14 +897,10 @@ Widget _initial(BuildContext c, Contact p, double size) =>
             .map((s) => s.characters.first.toUpperCase())
             .join(),
         textAlign: TextAlign.center,
-        style:
-            type(
-              size * (size >= 56 ? .4 : .36),
-              FontWeight.w500,
-            ).copyWith(
-              height: 1,
-              leadingDistribution: TextLeadingDistribution.even,
-            ),
+        style: type(size * (size >= 56 ? .4 : .36), FontWeight.w500).copyWith(
+          height: 1,
+          leadingDistribution: TextLeadingDistribution.even,
+        ),
       )
     : Icon(
         p.kind == Kind.chats

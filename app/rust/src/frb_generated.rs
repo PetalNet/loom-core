@@ -2903,6 +2903,7 @@ impl SseDecode for crate::api::loom::RoomSummary {
         let mut var_archived = <bool>::sse_decode(deserializer);
         let mut var_localBridge = <Option<String>>::sse_decode(deserializer);
         let mut var_avatar = <Option<String>>::sse_decode(deserializer);
+        let mut var_faces = <Vec<crate::api::loom::Typer>>::sse_decode(deserializer);
         return crate::api::loom::RoomSummary {
             id: var_id,
             name: var_name,
@@ -2928,6 +2929,7 @@ impl SseDecode for crate::api::loom::RoomSummary {
             archived: var_archived,
             local_bridge: var_localBridge,
             avatar: var_avatar,
+            faces: var_faces,
         };
     }
 }
@@ -3558,6 +3560,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::loom::RoomSummary {
             self.archived.into_into_dart().into_dart(),
             self.local_bridge.into_into_dart().into_dart(),
             self.avatar.into_into_dart().into_dart(),
+            self.faces.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -4266,6 +4269,7 @@ impl SseEncode for crate::api::loom::RoomSummary {
         <bool>::sse_encode(self.archived, serializer);
         <Option<String>>::sse_encode(self.local_bridge, serializer);
         <Option<String>>::sse_encode(self.avatar, serializer);
+        <Vec<crate::api::loom::Typer>>::sse_encode(self.faces, serializer);
     }
 }
 

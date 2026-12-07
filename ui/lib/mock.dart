@@ -731,6 +731,7 @@ class MockLoom implements LoomSession, EventAnnotations {
             lowPriority: _folders[p.id] == Folder.low,
             muted: _muted.contains(p.id),
             archived: _folders[p.id] == Folder.archive,
+            faces: const [],
           ),
         );
       }

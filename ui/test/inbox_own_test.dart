@@ -9,6 +9,7 @@ void main() {
   test("the latest message is yours, read by someone, or theirs", () {
     RoomSummary room(String id, String sender, {bool read = false}) =>
         RoomSummary(
+          faces: const [],
           id: id,
           name: id,
           lastSender: sender,

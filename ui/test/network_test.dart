@@ -58,6 +58,7 @@ void main() {
       String? local,
       bool pinned = false,
     }) => RoomSummary(
+      faces: const [],
       id: id,
       name: id,
       lastMessage: last,
@@ -105,6 +106,7 @@ void main() {
   // Pins follow Beeper's m.favourite order, not recency (Parker, 12-06).
   test("pins keep Beeper's order; unordered pins go last", () {
     RoomSummary room(String id, double? order) => RoomSummary(
+      faces: const [],
       id: id,
       name: id,
       lastRead: false,
