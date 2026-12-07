@@ -1,4 +1,5 @@
 import "dart:async";
+import "dart:convert";
 
 import "package:checks/checks.dart";
 import "package:flutter/services.dart";
@@ -52,6 +53,23 @@ class _Counting extends MockLoom {
   Future<void> sendText({required String roomId, required String body}) async {
     attempts++;
     throw StateError("offline");
+  }
+}
+
+/// Media whose first download fails, as a photo can when it arrives while
+/// its chat is open.
+class _LateMedia extends MockLoom {
+  int fetches = 0;
+  @override
+  Future<List<int>> mediaBytes({
+    required String source,
+    int? width,
+    int? height,
+  }) async {
+    if (fetches++ == 0) throw StateError("not ready");
+    return base64Decode(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+    );
   }
 }
 
@@ -227,6 +245,26 @@ void main() {
     check(tester.getSize(find.byType(MediaView))).equals(const Size(160, 120));
     await tester.tap(find.byIcon(Symbols.play_arrow_rounded));
     check(opened).isTrue();
+  });
+  testWidgets("a photo whose download fails retries without reopening the chat", (
+    tester,
+  ) async {
+    final s = _LateMedia();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaView(
+          session: s,
+          media: const MediaInfo(source: "photo", filename: "photo.png", mimetype: "image/png"),
+        ),
+      ),
+    );
+    await tester.pump();
+    check(find.byIcon(Symbols.broken_image_rounded)).findsOne();
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+    check(s.fetches).equals(2);
+    check(find.byIcon(Symbols.broken_image_rounded)).findsNothing();
+    check(find.byType(Image)).findsOne();
   });
   testWidgets("only a Matrix DM omits the header network badge", (tester) async {
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(

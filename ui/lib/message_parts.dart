@@ -69,6 +69,10 @@ class MediaView extends HookWidget {
   @override
   Widget build(BuildContext c) {
     final size = tileSize(c, media);
+    // A photo that arrives while its chat is open can fail its first
+    // download; retry after 2, 4 and 8 s, then on a tap, instead of
+    // keeping the broken tile until the chat is reopened.
+    final attempt = useState(0);
     final bytes = useMemoized(
       () async => _visual
           ? Uint8List.fromList(
@@ -79,9 +83,20 @@ class MediaView extends HookWidget {
               ),
             )
           : null,
-      [session, media.source, media.thumbnail, _visual],
+      [session, media.source, media.thumbnail, _visual, attempt.value],
     );
     final data = useFuture(bytes, preserveState: false);
+    final failed = data.hasError;
+    useEffect(() {
+      if (!failed) return null;
+      debugPrint("Media download failed (try ${attempt.value + 1}): ${data.error}");
+      if (attempt.value >= 3) return null;
+      final retry = Timer(
+        Duration(seconds: 2 << attempt.value),
+        () => attempt.value++,
+      );
+      return retry.cancel;
+    }, [failed, attempt.value]);
     if (!isTile(media)) {
       return Semantics(
         button: onOpen != null,
@@ -148,9 +163,12 @@ class MediaView extends HookWidget {
               ],
             ),
           ),
-          AsyncSnapshot(hasError: true) => ColoredBox(
-            color: Theme.of(c).colorScheme.surfaceContainerHigh,
-            child: const Center(child: Icon(Symbols.broken_image_rounded)),
+          AsyncSnapshot(hasError: true) => GestureDetector(
+            onTap: () => attempt.value++,
+            child: ColoredBox(
+              color: Theme.of(c).colorScheme.surfaceContainerHigh,
+              child: const Center(child: Icon(Symbols.broken_image_rounded)),
+            ),
           ),
           // A tonal block at the final size: no layout jump when it loads.
           _ => ColoredBox(color: Theme.of(c).colorScheme.surfaceContainerHigh),
