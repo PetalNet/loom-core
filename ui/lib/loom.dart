@@ -6,9 +6,11 @@ import "dto.dart";
 export "dto.dart";
 
 /// What a linked page says about itself (#172). `url` is where the link
-/// ends up, after redirects and without trackers; `image` is downloaded.
+/// ends up, after redirects and without trackers, `removed` names the
+/// trackers taken out, and `image` is downloaded.
 typedef LinkPreview = ({
   Uri url,
+  List<String> removed,
   String? title,
   String? siteName,
   Uint8List? image,

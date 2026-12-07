@@ -2,6 +2,8 @@
 // revision 6): an M3 filled card tinted from the preview image, the image at
 // 1.91:1, the page title, and a source row with a mini thumbnail, the domain
 // and the path. The preview comes from the preview service, never the device.
+// When the service removed trackers or the link redirects to another site, a
+// shield on the source row opens compact details in place.
 import "dart:async";
 
 import "package:flutter_hooks/flutter_hooks.dart";
@@ -42,6 +44,7 @@ class LinkCard extends HookWidget {
   @override
   Widget build(BuildContext c) {
     final dark = Theme.of(c).brightness == Brightness.dark;
+    final open = useState(false);
     final loaded = useMemoized(() async {
       final preview = await session.linkPreview(url: uri.toString());
       if (preview == null) return null;
@@ -69,7 +72,10 @@ class LinkCard extends HookWidget {
     final muted = scheme.onSurfaceVariant;
     // Where the link ends up, without trackers; the card opens that too.
     final target = data.preview.url;
-    final domain = target.host.replaceFirst(RegExp(r"^www\."), "");
+    final domain = _site(target);
+    final redirected = domain != _site(uri);
+    final removed = data.preview.removed;
+    final flagged = redirected || removed.isNotEmpty;
     final path =
         "${target.path == "/" ? "" : target.path}"
         "${target.hasQuery ? "?${target.query}" : ""}";
@@ -79,84 +85,121 @@ class LinkCard extends HookWidget {
         color: scheme.secondaryContainer,
         borderRadius: BorderRadius.circular(16),
         clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () => unawaited(
-            launchUrl(target, mode: LaunchMode.externalApplication),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (data.image case final image?)
-                AspectRatio(
-                  aspectRatio: 1.91,
-                  child: Image.memory(image, fit: BoxFit.cover),
-                ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 6,
-                  children: [
-                    if (data.preview.title case final title?)
-                      Text(
-                        title,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: type(
-                          16,
-                          FontWeight.w500,
-                          on,
-                        ).copyWith(height: 24 / 16, letterSpacing: .15),
-                      ),
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(minHeight: 40),
-                      child: Row(
-                        spacing: 8,
-                        children: [
-                          if (data.image case final image?)
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(4),
-                              child: Image.memory(
-                                image,
-                                width: 20,
-                                height: 20,
-                                fit: BoxFit.cover,
-                              ),
-                            )
-                          else
-                            Icon(Symbols.link_rounded, size: 20, color: muted),
-                          Expanded(
-                            child: Text.rich(
-                              TextSpan(
-                                children: [
-                                  TextSpan(
-                                    text: domain,
-                                    style: type(
-                                      14,
-                                      FontWeight.w500,
-                                      on,
-                                    ).copyWith(letterSpacing: .1),
-                                  ),
-                                  TextSpan(
-                                    text: path,
-                                    style: type(14, FontWeight.w400, muted),
-                                  ),
-                                ],
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            InkWell(
+              onTap: () => unawaited(
+                launchUrl(target, mode: LaunchMode.externalApplication),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (data.image case final image?)
+                    AspectRatio(
+                      aspectRatio: 1.91,
+                      child: Image.memory(image, fit: BoxFit.cover),
                     ),
-                  ],
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 6,
+                      children: [
+                        if (data.preview.title case final title?)
+                          Text(
+                            title,
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: type(
+                              16,
+                              FontWeight.w500,
+                              on,
+                            ).copyWith(height: 24 / 16, letterSpacing: .15),
+                          ),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 40),
+                          child: Row(
+                            spacing: 8,
+                            children: [
+                              if (data.image case final image?)
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(4),
+                                  child: Image.memory(
+                                    image,
+                                    width: 20,
+                                    height: 20,
+                                    fit: BoxFit.cover,
+                                  ),
+                                )
+                              else
+                                Icon(
+                                  Symbols.link_rounded,
+                                  size: 20,
+                                  color: muted,
+                                ),
+                              Expanded(
+                                child: Text.rich(
+                                  TextSpan(
+                                    children: [
+                                      TextSpan(
+                                        text: domain,
+                                        style: type(
+                                          14,
+                                          FontWeight.w500,
+                                          on,
+                                        ).copyWith(letterSpacing: .1),
+                                      ),
+                                      TextSpan(
+                                        text: path,
+                                        style: type(14, FontWeight.w400, muted),
+                                      ),
+                                    ],
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              if (flagged)
+                                IconButton(
+                                  onPressed: () => open.value = !open.value,
+                                  tooltip: open.value
+                                      ? "Hide link details"
+                                      : "Link details",
+                                  style: IconButton.styleFrom(
+                                    backgroundColor: open.value
+                                        ? scheme.primary.withValues(alpha: .16)
+                                        : null,
+                                  ),
+                                  icon: Icon(
+                                    Symbols.verified_user_rounded,
+                                    fill: open.value ? 1 : 0,
+                                    color: scheme.primary,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (flagged && open.value)
+              Theme(
+                data: Theme.of(c).copyWith(colorScheme: scheme),
+                child: _Details(
+                  sent: uri,
+                  target: target,
+                  redirected: redirected,
+                  removed: removed,
                 ),
               ),
-            ],
-          ),
+          ],
         ),
       ),
     );
@@ -168,6 +211,176 @@ class LinkCard extends HookWidget {
       mainAxisSize: MainAxisSize.min,
       spacing: 2,
       children: [bubble, card],
+    );
+  }
+}
+
+String _site(Uri u) => u.host.replaceFirst(RegExp(r"^www\."), "");
+
+/// Why each tracker is removed, for the REMOVED row's tooltip.
+const _why = {
+  "utm_": "campaign tracking",
+  "fbclid": "Facebook click ID",
+  "gclid": "Google Ads click ID",
+  "igsh": "Instagram share tracking",
+  "si": "share tracking",
+  "ref_src": "referral tracking",
+  "mc_eid": "Mailchimp subscriber ID",
+};
+
+/// The shield's details: the redirect (SENT, REALLY GOES TO), the removed
+/// trackers, who checked the link, and how to open it.
+class _Details extends StatelessWidget {
+  const new({
+    required this.sent,
+    required this.target,
+    required this.redirected,
+    required this.removed,
+  });
+  final Uri sent;
+  final Uri target;
+  final bool redirected;
+  final List<String> removed;
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(DiagnosticsProperty<Uri>("sent", sent))
+      ..add(DiagnosticsProperty<Uri>("target", target))
+      ..add(FlagProperty("redirected", value: redirected, ifTrue: "redirected"))
+      ..add(IterableProperty<String>("removed", removed));
+  }
+
+  @override
+  Widget build(BuildContext c) {
+    final scheme = Theme.of(c).colorScheme;
+    final on = scheme.onSecondaryContainer;
+    final muted = scheme.onSurfaceVariant;
+    Widget row(IconData icon, String label, String value, {String? why}) {
+      final body = Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 12,
+        children: [
+          Icon(icon, size: 18, color: muted),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  label,
+                  style: type(
+                    12,
+                    FontWeight.w500,
+                    muted,
+                  ).copyWith(letterSpacing: .5),
+                ),
+                Text(
+                  value,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: type(13, FontWeight.w400, on),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: why == null ? body : Tooltip(message: why, child: body),
+      );
+    }
+
+    String reason(String name) =>
+        "$name: ${_why[name] ?? _why[name.startsWith("utm_") ? "utm_" : ""] ?? "tracking"}";
+    // Both actions fit one row of the 316 dp card, as in the mock.
+    const button = (
+      minimumSize: Size(0, 36),
+      padding: EdgeInsets.symmetric(horizontal: 16),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Divider(height: 1, thickness: 1, color: on.withValues(alpha: .16)),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 7, 16, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (redirected) ...[
+                row(Symbols.link_rounded, "SENT", "$sent"),
+                row(Symbols.arrow_forward_rounded, "REALLY GOES TO", "$target"),
+              ],
+              if (removed.isNotEmpty)
+                row(
+                  Symbols.delete_rounded,
+                  "REMOVED",
+                  removed.join(", "),
+                  why: removed.map(reason).join("\n"),
+                ),
+              Padding(
+                padding: const EdgeInsets.only(top: 5, bottom: 8),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 6,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 1),
+                      child: Icon(Symbols.lock_rounded, size: 14, color: muted),
+                    ),
+                    Expanded(
+                      child: Text(
+                        redirected
+                            ? "Redirect checked by the preview server, not "
+                                  "your device."
+                            : "Cleaned by the preview server. Nothing "
+                                  "fetched by your device.",
+                        style: type(12, FontWeight.w400, muted),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: button.minimumSize,
+                      padding: button.padding,
+                      tapTargetSize: button.tapTargetSize,
+                    ),
+                    onPressed: () => unawaited(
+                      launchUrl(sent, mode: LaunchMode.externalApplication),
+                    ),
+                    child: const Text("Open original"),
+                  ),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      minimumSize: button.minimumSize,
+                      padding: button.padding,
+                      tapTargetSize: button.tapTargetSize,
+                    ),
+                    onPressed: () => unawaited(
+                      launchUrl(target, mode: LaunchMode.externalApplication),
+                    ),
+                    child: Text(
+                      removed.isEmpty ? "Open link" : "Open clean link",
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
