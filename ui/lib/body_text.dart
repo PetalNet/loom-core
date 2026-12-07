@@ -106,6 +106,21 @@ int _bareEnd(Match m) {
   return m.start + end;
 }
 
+/// The first web link in [text], with whether it is all of the message
+/// (ignoring surrounding space), for a preview card under it.
+({Uri uri, bool whole})? firstLink(String text) {
+  for (final m in _link.allMatches(text)) {
+    final markdown = m[2] != null;
+    final end = markdown ? m.end : _bareEnd(m);
+    final uri = Uri.tryParse(markdown ? m[2]! : text.substring(m.start, end));
+    if (uri == null || uri.host.isEmpty) continue;
+    final whole = !markdown && text.substring(0, m.start).trim().isEmpty &&
+        text.substring(end).trim().isEmpty;
+    return (uri: uri, whole: whole);
+  }
+  return null;
+}
+
 final _styled = RegExp(r"[\u{1D400}-\u{1D7FF}\u210E]", unicode: true);
 
 /// A link's short form: its domain and path, without "www.", the query or

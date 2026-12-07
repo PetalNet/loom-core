@@ -3,11 +3,13 @@
 import "dart:async";
 
 import "package:flutter/foundation.dart";
+import "package:http/http.dart" as http;
 
 import "package:loom_spike/loom_bridge.dart";
 import "package:loom_spike/src/rust/api/loom.dart" as rust;
 import "package:path_provider/path_provider.dart";
 
+import "link_preview.dart";
 import "loom.dart";
 import "saved_identity.dart"
     if (dart.library.js_interop) "saved_identity_web.dart";
@@ -257,6 +259,21 @@ class LiveSession implements LoomSession {
     height: height,
     durationMs: durationMs == null ? null : BigInt.from(durationMs),
   );
+
+  /// Cached per link for the life of the process; a failure asks again.
+  final _http = http.Client();
+  final _previews = <String, Future<LinkPreview?>>{};
+  @override
+  Future<LinkPreview?> linkPreview({required String url}) async {
+    final base = previewService;
+    if (base == null) return null;
+    try {
+      return await (_previews[url] ??= fetchLinkPreview(_http, base, url));
+    } on Object {
+      _previews.remove(url)?.ignore();
+      rethrow;
+    }
+  }
 
   /// Cached per source for the life of the process, so scrolling back over a
   /// photo does not download it again.

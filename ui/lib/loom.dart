@@ -1,8 +1,18 @@
 import "dart:async";
 import "dart:math" as math;
+import "dart:typed_data";
 
 import "dto.dart";
 export "dto.dart";
+
+/// What a linked page says about itself (#172). `url` is where the link
+/// ends up, after redirects and without trackers; `image` is downloaded.
+typedef LinkPreview = ({
+  Uri url,
+  String? title,
+  String? siteName,
+  Uint8List? image,
+});
 
 abstract interface class LoomSession {
   String userId();
@@ -97,6 +107,10 @@ abstract interface class LoomSession {
     /// A video's length, sent as `info.duration`.
     int? durationMs,
   });
+
+  /// The preview service's card for a web link (the device never fetches
+  /// the page), or null when it has none or no service is configured.
+  Future<LinkPreview?> linkPreview({required String url});
 
   /// Downloaded and decrypted bytes for `MediaInfo.source` or `.thumbnail`.
   Future<List<int>> mediaBytes({
