@@ -1943,6 +1943,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  double dco_decode_box_autoadd_f_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as double;
+  }
+
+  @protected
   MediaInfo dco_decode_box_autoadd_media_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_media_info(raw);
@@ -1998,6 +2004,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       crossSigningComplete: dco_decode_bool(arr[3]),
       deviceVerified: dco_decode_bool(arr[4]),
     );
+  }
+
+  @protected
+  double dco_decode_f_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as double;
   }
 
   @protected
@@ -2179,6 +2191,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  double? dco_decode_opt_box_autoadd_f_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_f_64(raw);
+  }
+
+  @protected
   MediaInfo? dco_decode_opt_box_autoadd_media_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_media_info(raw);
@@ -2305,8 +2323,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   RoomSummary dco_decode_room_summary(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 23)
-      throw Exception('unexpected arr length: expect 23 but see ${arr.length}');
+    if (arr.length != 24)
+      throw Exception('unexpected arr length: expect 24 but see ${arr.length}');
     return RoomSummary(
       id: dco_decode_String(arr[0]),
       name: dco_decode_String(arr[1]),
@@ -2326,11 +2344,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       server: dco_decode_opt_String(arr[15]),
       isBridgeBot: dco_decode_bool(arr[16]),
       favourite: dco_decode_bool(arr[17]),
-      lowPriority: dco_decode_bool(arr[18]),
-      muted: dco_decode_bool(arr[19]),
-      archived: dco_decode_bool(arr[20]),
-      localBridge: dco_decode_opt_String(arr[21]),
-      avatar: dco_decode_opt_String(arr[22]),
+      pinOrder: dco_decode_opt_box_autoadd_f_64(arr[18]),
+      lowPriority: dco_decode_bool(arr[19]),
+      muted: dco_decode_bool(arr[20]),
+      archived: dco_decode_bool(arr[21]),
+      localBridge: dco_decode_opt_String(arr[22]),
+      avatar: dco_decode_opt_String(arr[23]),
     );
   }
 
@@ -2633,6 +2652,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  double sse_decode_box_autoadd_f_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_f_64(deserializer));
+  }
+
+  @protected
   MediaInfo sse_decode_box_autoadd_media_info(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_media_info(deserializer));
@@ -2692,6 +2717,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       crossSigningComplete: var_crossSigningComplete,
       deviceVerified: var_deviceVerified,
     );
+  }
+
+  @protected
+  double sse_decode_f_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getFloat64();
   }
 
   @protected
@@ -2950,6 +2981,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  double? sse_decode_opt_box_autoadd_f_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_f_64(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   MediaInfo? sse_decode_opt_box_autoadd_media_info(
     SseDeserializer deserializer,
   ) {
@@ -3132,6 +3174,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_server = sse_decode_opt_String(deserializer);
     var var_isBridgeBot = sse_decode_bool(deserializer);
     var var_favourite = sse_decode_bool(deserializer);
+    var var_pinOrder = sse_decode_opt_box_autoadd_f_64(deserializer);
     var var_lowPriority = sse_decode_bool(deserializer);
     var var_muted = sse_decode_bool(deserializer);
     var var_archived = sse_decode_bool(deserializer);
@@ -3156,6 +3199,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       server: var_server,
       isBridgeBot: var_isBridgeBot,
       favourite: var_favourite,
+      pinOrder: var_pinOrder,
       lowPriority: var_lowPriority,
       muted: var_muted,
       archived: var_archived,
@@ -3563,6 +3607,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_f_64(double self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_f_64(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_media_info(
     MediaInfo self,
     SseSerializer serializer,
@@ -3617,6 +3667,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.backup, serializer);
     sse_encode_bool(self.crossSigningComplete, serializer);
     sse_encode_bool(self.deviceVerified, serializer);
+  }
+
+  @protected
+  void sse_encode_f_64(double self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putFloat64(self);
   }
 
   @protected
@@ -3849,6 +3905,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_f_64(double? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_f_64(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_media_info(
     MediaInfo? self,
     SseSerializer serializer,
@@ -4018,6 +4084,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_String(self.server, serializer);
     sse_encode_bool(self.isBridgeBot, serializer);
     sse_encode_bool(self.favourite, serializer);
+    sse_encode_opt_box_autoadd_f_64(self.pinOrder, serializer);
     sse_encode_bool(self.lowPriority, serializer);
     sse_encode_bool(self.muted, serializer);
     sse_encode_bool(self.archived, serializer);
