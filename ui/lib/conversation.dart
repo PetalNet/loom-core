@@ -1010,7 +1010,6 @@ class _ConversationState extends ConsumerState<Conversation> {
       final open = expanded == key;
       final readers = facesAt[key]?.isNotEmpty ?? false;
       final delivery = e.delivery != Delivery.received && !open &&
-          (!_isTile(e) || (group && readers)) &&
           (e.delivery == Delivery.queued || e.delivery == Delivery.failed ||
               (readers && (group || e == lastRead)));
       final retry = taps.where((t) => t.mine &&
@@ -2140,25 +2139,36 @@ class _ConversationState extends ConsumerState<Conversation> {
             hue: own ? ink : nameHue(q.sender ?? q.senderName ?? ""),
             own: q.sender == widget.session.userId(),
             onTap: openQuote,
+            session: widget.session,
+          )
+        // Where the thread line stands in for the quote, a reply to a photo
+        // still shows which photo.
+        else if (e.reply?.media case final m? when QuoteThumb.shows(m))
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: QuoteThumb(
+              session: widget.session,
+              media: m,
+              size: 48,
+              fallback: Text(
+                QuoteThumb.label(m),
+                style: type(13, FontWeight.w400, ink.withValues(alpha: .75)),
+              ),
+            ),
           ),
         if (media != null && _isTile(e)) ...[
+          // Its time shows on tap, under it, as for a text bubble.
           MediaView(
             session: widget.session,
             media: media,
-            onOpen: _viewable(media) ? () => unawaited(openLightbox(e)) : null,
-            corner: Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 3,
-              children: [
-                Text(TimeOfDay.fromDateTime(e.time.toLocal()).format(c)),
-                if (own)
-                  Icon(switch (e.delivery) {
-                    Delivery.queued => Symbols.schedule_rounded,
-                    Delivery.read => Symbols.done_all_rounded,
-                    _ => Symbols.check_rounded,
-                  }),
-              ],
+            radius: 20,
+            // Toggles like a text bubble's tap.
+            onTap: () => setState(
+              () => expanded = expanded == (e.roomId, e.id)
+                  ? null
+                  : (e.roomId, e.id),
             ),
+            onOpen: _viewable(media) ? () => unawaited(openLightbox(e)) : null,
           ),
           // The caption is its own ordinary bubble under the tile.
           if (media.caption case final cap? when cap.trim().isNotEmpty) ...[

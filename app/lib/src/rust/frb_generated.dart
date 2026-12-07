@@ -2309,13 +2309,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ReplyQuote dco_decode_reply_quote(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 4)
-      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
     return ReplyQuote(
       eventId: dco_decode_String(arr[0]),
       sender: dco_decode_opt_String(arr[1]),
       senderName: dco_decode_opt_String(arr[2]),
       body: dco_decode_opt_String(arr[3]),
+      media: dco_decode_opt_box_autoadd_media_info(arr[4]),
     );
   }
 
@@ -3145,11 +3146,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_sender = sse_decode_opt_String(deserializer);
     var var_senderName = sse_decode_opt_String(deserializer);
     var var_body = sse_decode_opt_String(deserializer);
+    var var_media = sse_decode_opt_box_autoadd_media_info(deserializer);
     return ReplyQuote(
       eventId: var_eventId,
       sender: var_sender,
       senderName: var_senderName,
       body: var_body,
+      media: var_media,
     );
   }
 
@@ -4061,6 +4064,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_String(self.sender, serializer);
     sse_encode_opt_String(self.senderName, serializer);
     sse_encode_opt_String(self.body, serializer);
+    sse_encode_opt_box_autoadd_media_info(self.media, serializer);
   }
 
   @protected

@@ -3,6 +3,7 @@ import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:loom_ui_shell/conversation.dart";
+import "package:loom_ui_shell/message_parts.dart";
 import "package:loom_ui_shell/mock.dart";
 import "package:loom_ui_shell/providers.dart";
 import "package:loom_ui_shell/style.dart";
@@ -13,7 +14,12 @@ void main() {
   final room = person.routes.first.roomId;
   // The thread line runs in the face column, which only group chats have.
   final group = session.book.contacts.firstWhere((p) => p.id == "weekenders");
-  Event event(String id, {ReplyQuote? reply, String? inRoom}) => (
+  Event event(
+    String id, {
+    ReplyQuote? reply,
+    String? inRoom,
+    MediaInfo? media,
+  }) => (
     id: id,
     roomId: inRoom ?? room,
     eventId: id,
@@ -21,7 +27,7 @@ void main() {
     time: DateTime(2026),
     delivery: Delivery.received,
     readAt: null,
-    media: null,
+    media: media,
     geo: null,
     reply: reply,
     sender: "@sender:example.org",
@@ -125,5 +131,42 @@ void main() {
     expect(alpha(), greaterThan(0)); // Still fading, not a remounted row.
     await t.pumpAndSettle();
     expect(alpha(), 0);
+  });
+
+  testWidgets("tapping a tile toggles its time and still opens it", (t) async {
+    // A file with a thumbnail is a tile but not a lightbox photo, so a tap
+    // opens the plain full-size view.
+    const file = MediaInfo(
+      source: "launch",
+      thumbnail: "launch",
+      filename: "report.pdf",
+      mimetype: "application/pdf",
+    );
+    await show(t, [event("doc", media: file)]);
+    await t.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 300)),
+    );
+    await t.pump();
+    final stamp = find.textContaining(
+      "Received",
+      findRichText: true,
+      skipOffstage: false,
+    );
+    expect(stamp, findsNothing);
+    final navigator = t.state<NavigatorState>(find.byType(Navigator).first);
+    Future<void> tapAndClose() async {
+      await t.tap(find.byType(MediaView));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 500));
+      expect(find.text("report.pdf"), findsOneWidget);
+      navigator.pop();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 500));
+    }
+
+    await tapAndClose();
+    expect(stamp, findsOneWidget);
+    await tapAndClose();
+    expect(stamp, findsNothing);
   });
 }
