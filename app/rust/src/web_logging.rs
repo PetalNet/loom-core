@@ -23,7 +23,8 @@ pub(crate) fn init() {
             tracing_subscriber::fmt::layer()
                 .without_time()
                 .with_ansi(false)
-                .with_writer(Console),
+                .with_writer(Console)
+                .with_filter(tracing_subscriber::filter::filter_fn(|m| !crate::known_sdk_noise(m))),
         )
         .with(EnvFilter::new(filter))
         .try_init();
