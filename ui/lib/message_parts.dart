@@ -17,18 +17,23 @@ class MediaView extends HookWidget {
     required this.session,
     required this.media,
     this.onOpen,
-    this.corner,
+    this.onTap,
+    this.radius = 12,
     super.key,
   });
   final LoomSession session;
   final MediaInfo media;
 
-  /// Time and receipt, drawn on the tile's corner as a scrim pill.
-  final Widget? corner;
+  /// 20 for a tile standing alone in the timeline.
+  final double radius;
 
   /// Opens the lightbox, or for a file saves it; without it a tap on a photo
   /// opens a plain full-size view.
   final VoidCallback? onOpen;
+
+  /// Called on every tap of the tile before it opens, such as to show its
+  /// time under it.
+  final VoidCallback? onTap;
 
   @override
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
@@ -36,7 +41,9 @@ class MediaView extends HookWidget {
     properties
       ..add(DiagnosticsProperty<LoomSession>("session", session))
       ..add(DiagnosticsProperty<MediaInfo>("media", media))
-      ..add(ObjectFlagProperty<VoidCallback?>.has("onOpen", onOpen));
+      ..add(ObjectFlagProperty<VoidCallback?>.has("onOpen", onOpen))
+      ..add(ObjectFlagProperty<VoidCallback?>.has("onTap", onTap))
+      ..add(DoubleProperty("radius", radius));
   }
 
   bool get _visual =>
@@ -125,7 +132,10 @@ class MediaView extends HookWidget {
         aspectRatio: size.aspectRatio,
         child: switch (data) {
           _ when !_visual => GestureDetector(
-            onTap: onOpen,
+            onTap: () {
+              onTap?.call();
+              onOpen?.call();
+            },
             child: const ColoredBox(
               color: Colors.black,
               child: Center(
@@ -138,7 +148,10 @@ class MediaView extends HookWidget {
             ),
           ),
           AsyncSnapshot(:final Uint8List data) => GestureDetector(
-            onTap: onOpen ?? () => _open(c),
+            onTap: () {
+              onTap?.call();
+              (onOpen ?? () => _open(c))();
+            },
             child: Stack(
               fit: StackFit.expand,
               children: [
@@ -176,31 +189,8 @@ class MediaView extends HookWidget {
       ),
     );
     return ClipRRect(
-      borderRadius: BorderRadius.circular(corner == null ? 12 : 20),
-      child: Stack(
-        children: [
-          tile,
-          if (corner case final w?)
-            Positioned(
-              right: 8,
-              bottom: 8,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                decoration: BoxDecoration(
-                  color: const Color(0x8c000000),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: DefaultTextStyle.merge(
-                  style: type(11, FontWeight.w500, Colors.white),
-                  child: IconTheme.merge(
-                    data: const IconThemeData(color: Colors.white, size: 13),
-                    child: w,
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
+      borderRadius: BorderRadius.circular(radius),
+      child: tile,
     );
   }
 
@@ -235,6 +225,74 @@ class MediaView extends HookWidget {
   );
 }
 
+/// The original's photo or video poster in a reply: a rounded square
+/// thumbnail, or [fallback] while it loads, if it cannot, or for a file.
+class QuoteThumb extends HookWidget {
+  const new({
+    required this.session,
+    required this.media,
+    this.size = 40,
+    this.fallback = const SizedBox.shrink(),
+    super.key,
+  });
+  final LoomSession session;
+  final MediaInfo media;
+  final double size;
+  final Widget fallback;
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(DiagnosticsProperty<LoomSession>("session", session))
+      ..add(DiagnosticsProperty<MediaInfo>("media", media))
+      ..add(DoubleProperty("size", size));
+  }
+
+  /// What the quote says instead of the original's text: its caption, else
+  /// what it is, else (a file with a thumbnail) its name.
+  static String label(MediaInfo m) => switch (m.caption?.trim()) {
+    final c? when c.isNotEmpty => c,
+    _ when (m.mimetype ?? "").startsWith("video/") || m.durationMs != null =>
+      "Video",
+    _ when (m.mimetype ?? "").startsWith("image/") => "Photo",
+    _ => m.filename,
+  };
+
+  static bool shows(MediaInfo m) =>
+      (m.mimetype ?? "").startsWith("image/") || m.thumbnail != null;
+
+  @override
+  Widget build(BuildContext c) {
+    final px = (size * MediaQuery.devicePixelRatioOf(c)).ceil();
+    final bytes = useMemoized(
+      () async => shows(media)
+          ? Uint8List.fromList(
+              await session.mediaBytes(
+                source: media.thumbnail ?? media.source,
+                width: px,
+                height: px,
+              ),
+            )
+          : null,
+      [session, media.source, media.thumbnail, px],
+    );
+    return switch (useFuture(bytes)) {
+      AsyncSnapshot(:final Uint8List data) => ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: Image.memory(
+          data,
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => fallback,
+        ),
+      ),
+      _ => fallback,
+    };
+  }
+}
+
 /// The replied-to message inside the top of the bubble (Parker 12-02 20:55):
 /// sender's name and a coloured bar, then one line of the message.
 class ReplyQuoteView extends StatelessWidget {
@@ -244,9 +302,13 @@ class ReplyQuoteView extends StatelessWidget {
     required this.hue,
     this.own = false,
     this.onTap,
+    this.session,
     super.key,
   });
   final ReplyQuote quote;
+
+  /// Loads the original's thumbnail when it is a photo or video.
+  final LoomSession? session;
 
   /// The bubble's text colour.
   final Color color;
@@ -264,7 +326,8 @@ class ReplyQuoteView extends StatelessWidget {
       ..add(ColorProperty("color", color))
       ..add(ColorProperty("hue", hue))
       ..add(DiagnosticsProperty<bool>("own", own))
-      ..add(ObjectFlagProperty<VoidCallback?>.has("onTap", onTap));
+      ..add(ObjectFlagProperty<VoidCallback?>.has("onTap", onTap))
+      ..add(DiagnosticsProperty<LoomSession?>("session", session));
   }
 
   // Beeper-style (locked 20:55): the quote sits inside the top of the
@@ -300,7 +363,10 @@ class ReplyQuoteView extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                     ),
                     Text(
-                      previewOf(plain(quote.body ?? "…")),
+                      switch (quote.media) {
+                        final m? when QuoteThumb.shows(m) => QuoteThumb.label(m),
+                        _ => previewOf(plain(quote.body ?? "…")),
+                      },
                       style: type(
                         13,
                         FontWeight.w400,
@@ -313,6 +379,12 @@ class ReplyQuoteView extends StatelessWidget {
                 ),
               ),
             ),
+            if ((session, quote.media) case (final s?, final m?)
+                when QuoteThumb.shows(m))
+              Padding(
+                padding: const EdgeInsets.fromLTRB(0, 5, 5, 5),
+                child: Center(child: QuoteThumb(session: s, media: m)),
+              ),
           ],
         ),
       ),
