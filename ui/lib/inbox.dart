@@ -22,10 +22,16 @@ import "style.dart";
 
 /// A pin's short label: a person's first name, but a whole group name
 /// ("diddyblud, 26096" must not become "diddyblud,").
-String _pinLabel(Contact p) {
-  final n = p.name.trim();
-  final first = n.split(RegExp(r"\s+")).first;
-  return n.contains(",") || first.length < 2 ? n : first;
+/// A pin tile's label, as Beeper's pins row has it: a DM shows its
+/// person's first name ("Jeff" for "Jeff Hasenkamp", even when the room's
+/// computed name lists a bridge user after a comma); a group or a named
+/// room ("Notes to self") shows its whole name. The chat list and header
+/// keep the full name.
+String pinLabel(String name, {required bool direct}) {
+  final n = name.trim();
+  if (!direct) return n;
+  final first = n.split(",").first.trim().split(RegExp(r"\s+")).first;
+  return first.length < 2 ? n : first;
 }
 
 class Inbox extends HookConsumerWidget {
@@ -359,7 +365,14 @@ class Inbox extends HookConsumerWidget {
                                     ),
                                     const SizedBox(height: 8),
                                     Text(
-                                      _pinLabel(r.contact),
+                                      pinLabel(
+                                        r.contact.name,
+                                        direct: r.contact.routes.every(
+                                          (route) =>
+                                              rooms[route.roomId]?.isDirect ??
+                                              false,
+                                        ),
+                                      ),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: type(
