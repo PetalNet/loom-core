@@ -85,10 +85,7 @@ class Inbox extends HookConsumerWidget {
     }
 
     final s = ref.watch(
-      inboxRowsProvider(
-        session,
-        all: !search && filter.value == "Chats",
-      ),
+      inboxRowsProvider(session, all: !search && filter.value == "Chats"),
     );
     final serverNetworks = {
       for (final n in [Network.discord, Network.slack])
@@ -134,7 +131,11 @@ class Inbox extends HookConsumerWidget {
       visible.sort((a, b) => rank(a) - rank(b));
     }
     // The top grid (desktop9): the user's pinned (m.favourite) chats.
-    final pinned = visible.where((r) => r.pinned).take(6).toList();
+    // In Beeper's order (the m.favourite tag's `order`), not by recency.
+    final pinned = byPinOrder(
+      visible.where((r) => r.pinned).toList(),
+      rooms,
+    ).take(6).toList();
     // Only m.favourite rooms pin; with none the grid is hidden.
     final pins = search || filter.value != "Chats" ? <ThreadRow>[] : pinned;
     visible.removeWhere(pins.contains);
@@ -274,12 +275,12 @@ class Inbox extends HookConsumerWidget {
                               showCheckmark: false,
                               side: BorderSide.none,
                               shape: const StadiumBorder(),
-                              backgroundColor: Theme.of(
-                                c,
-                              ).colorScheme.surfaceContainerHigh,
-                              selectedColor: Theme.of(
-                                c,
-                              ).colorScheme.secondaryContainer,
+                              backgroundColor: Theme.of(c)
+                                  .colorScheme
+                                  .surfaceContainerHigh,
+                              selectedColor: Theme.of(c)
+                                  .colorScheme
+                                  .secondaryContainer,
                               onSelected: (_) => filter.value = f,
                             ),
                         ],
@@ -517,9 +518,7 @@ class Inbox extends HookConsumerWidget {
                     );
                   },
                 ),
-                SliverToBoxAdapter(
-                  child: SizedBox(height: search ? 16 : 112),
-                ),
+                SliverToBoxAdapter(child: SizedBox(height: search ? 16 : 112)),
               ],
             ),
             if (!search) ...[
@@ -738,10 +737,7 @@ class _RowText extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                     ),
             ),
-            if (bold) ...[
-              const SizedBox(width: 8),
-              _Count(unread),
-            ],
+            if (bold) ...[const SizedBox(width: 8), _Count(unread)],
           ],
         ),
       ],
@@ -938,10 +934,7 @@ class DirectoryPage extends HookConsumerWidget {
             .where(
               (p) =>
                   p.kind == Kind.chats &&
-                  [
-                    p.name,
-                    ...p.routes.map((r) => r.handle),
-                  ].any(
+                  [p.name, ...p.routes.map((r) => r.handle)].any(
                     (s) => s.toLowerCase().contains(query.value.toLowerCase()),
                   ),
             )
@@ -1012,9 +1005,7 @@ class DirectoryPage extends HookConsumerWidget {
     properties
       ..add(StringProperty("title", title))
       ..add(DiagnosticsProperty<LoomSession>("session", session))
-      ..add(
-        ObjectFlagProperty<ValueChanged<Contact>>.has("onOpen", onOpen),
-      );
+      ..add(ObjectFlagProperty<ValueChanged<Contact>>.has("onOpen", onOpen));
   }
 }
 

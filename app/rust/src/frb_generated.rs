@@ -2438,6 +2438,13 @@ impl SseDecode for crate::api::loom::E2eeStatus {
     }
 }
 
+impl SseDecode for f64 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        deserializer.cursor.read_f64::<NativeEndian>().unwrap()
+    }
+}
+
 impl SseDecode for crate::api::loom::FillProgress {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -2696,6 +2703,17 @@ impl SseDecode for Option<crate::api::loom::BridgeStatus> {
     }
 }
 
+impl SseDecode for Option<f64> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<f64>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<crate::api::loom::MediaInfo> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -2879,6 +2897,7 @@ impl SseDecode for crate::api::loom::RoomSummary {
         let mut var_server = <Option<String>>::sse_decode(deserializer);
         let mut var_isBridgeBot = <bool>::sse_decode(deserializer);
         let mut var_favourite = <bool>::sse_decode(deserializer);
+        let mut var_pinOrder = <Option<f64>>::sse_decode(deserializer);
         let mut var_lowPriority = <bool>::sse_decode(deserializer);
         let mut var_muted = <bool>::sse_decode(deserializer);
         let mut var_archived = <bool>::sse_decode(deserializer);
@@ -2903,6 +2922,7 @@ impl SseDecode for crate::api::loom::RoomSummary {
             server: var_server,
             is_bridge_bot: var_isBridgeBot,
             favourite: var_favourite,
+            pin_order: var_pinOrder,
             low_priority: var_lowPriority,
             muted: var_muted,
             archived: var_archived,
@@ -3532,6 +3552,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::loom::RoomSummary {
             self.server.into_into_dart().into_dart(),
             self.is_bridge_bot.into_into_dart().into_dart(),
             self.favourite.into_into_dart().into_dart(),
+            self.pin_order.into_into_dart().into_dart(),
             self.low_priority.into_into_dart().into_dart(),
             self.muted.into_into_dart().into_dart(),
             self.archived.into_into_dart().into_dart(),
@@ -3859,6 +3880,13 @@ impl SseEncode for crate::api::loom::E2eeStatus {
     }
 }
 
+impl SseEncode for f64 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        serializer.cursor.write_f64::<NativeEndian>(self).unwrap();
+    }
+}
+
 impl SseEncode for crate::api::loom::FillProgress {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -4059,6 +4087,16 @@ impl SseEncode for Option<crate::api::loom::BridgeStatus> {
     }
 }
 
+impl SseEncode for Option<f64> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <f64>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<crate::api::loom::MediaInfo> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -4222,6 +4260,7 @@ impl SseEncode for crate::api::loom::RoomSummary {
         <Option<String>>::sse_encode(self.server, serializer);
         <bool>::sse_encode(self.is_bridge_bot, serializer);
         <bool>::sse_encode(self.favourite, serializer);
+        <Option<f64>>::sse_encode(self.pin_order, serializer);
         <bool>::sse_encode(self.low_priority, serializer);
         <bool>::sse_encode(self.muted, serializer);
         <bool>::sse_encode(self.archived, serializer);

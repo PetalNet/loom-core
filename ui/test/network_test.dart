@@ -101,4 +101,47 @@ void main() {
     );
     expect(rows.every((r) => r.folder == Folder.inbox), isTrue);
   });
+
+  // Pins follow Beeper's m.favourite order, not recency (Parker, 12-06).
+  test("pins keep Beeper's order; unordered pins go last", () {
+    RoomSummary room(String id, double? order) => RoomSummary(
+      id: id,
+      name: id,
+      lastRead: false,
+      unread: BigInt.zero,
+      encrypted: true,
+      network: "matrix",
+      dmIdentifiers: const [],
+      isDirect: true,
+      markedUnread: false,
+      invite: false,
+      isSpace: false,
+      isChannel: false,
+      isBridgeBot: false,
+      favourite: true,
+      lowPriority: false,
+      pinOrder: order,
+      muted: false,
+      archived: false,
+    );
+    // Newest first, as the inbox lists them.
+    final rooms = [
+      room("!janet:x", 0.9),
+      room("!new:x", null),
+      room("!elisha:x", 0.1),
+      room("!notes:x", 0.2),
+      room("!weather:x", 0.5),
+      room("!jeff:x", 0.75),
+    ];
+    final rows = PeopleBook([], {}, {}, fromRooms: true).inbox("@me:x", rooms);
+    final sorted = byPinOrder(rows, {for (final r in rooms) r.id: r});
+    expect(sorted.map((r) => r.latest.roomId), [
+      "!elisha:x",
+      "!notes:x",
+      "!weather:x",
+      "!jeff:x",
+      "!janet:x",
+      "!new:x",
+    ]);
+  });
 }

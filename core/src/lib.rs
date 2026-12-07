@@ -146,6 +146,9 @@ pub struct RoomSummary {
     pub is_bridge_bot: bool,
     /// Tagged `m.favourite`: Loom shows these as pinned.
     pub favourite: bool,
+    /// The `order` of the `m.favourite` tag: Beeper's pin order, lowest
+    /// first (spec: rooms sort by it ascending; unordered pins go last).
+    pub pin_order: Option<f64>,
     /// Tagged `m.lowpriority`: Loom's Low folder.
     pub low_priority: bool,
     /// The user muted this room's notifications (a push rule).
@@ -1782,7 +1785,10 @@ async fn summarize(room: &matrix_sdk::Room, accounts: &serde_json::Value) -> Roo
     let alone = is_alone(room);
     let bridge = bridge_info(room, accounts).await;
     let is_channel = bridge.channel;
-    let is_direct = match bridge.direct { Some(value) => value, None => room.is_direct().await.unwrap_or(false) };
+    let is_direct = match bridge.direct {
+        Some(value) => value,
+        None => room.is_direct().await.unwrap_or(false) && !has_other_people(room, &bridge.excluded).await,
+    };
     let local_bridge = local_bridge(room.room_id()).map(ToOwned::to_owned);
     let network = match &local_bridge {
         Some(local) if bridge.network == "matrix" || bridge.network == "bridge" => local.clone(),
@@ -1827,6 +1833,9 @@ async fn summarize(room: &matrix_sdk::Room, accounts: &serde_json::Value) -> Roo
         server: bridge.server,
         is_bridge_bot: bridge.bot,
         favourite: room.is_favourite(),
+        pin_order: room.tags().await.ok().flatten().and_then(|t| {
+            t.get(&matrix_sdk::ruma::events::tag::TagName::Favorite).and_then(|i| i.order)
+        }),
         low_priority: room.is_low_priority(),
         muted: room.user_defined_notification_mode().await
             == Some(matrix_sdk::notification_settings::RoomNotificationMode::Mute),
@@ -1854,6 +1863,32 @@ fn local_bridge(room_id: &matrix_sdk::ruma::RoomId) -> Option<&str> {
     let valid = |s: &str, extra: &[char]| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || extra.contains(&c));
     (valid(account, &['_', '-']) && valid(network, &[]) && network.bytes().all(|b| !b.is_ascii_uppercase()))
         .then_some(network)
+}
+
+/// Whether two or more real people besides this account have joined. A
+/// room `m.direct` lists can grow into a group (a DM someone added people
+/// to); Beeper then shows it as a group, so Loom does too. Bridge bots,
+/// the bridge's own users (`excluded`) and service members never count, so
+/// a bridged DM with its bot or a relay user stays a DM.
+async fn has_other_people(room: &matrix_sdk::Room, excluded: &std::collections::HashSet<String>) -> bool {
+    if room.joined_members_count() <= 2 {
+        return false;
+    }
+    let mut service: std::collections::HashSet<String> = excluded.clone();
+    for e in raw_state(room, "io.element.functional_members").await {
+        if let Some(members) = e["content"]["service_members"].as_array() {
+            service.extend(members.iter().filter_map(|id| id.as_str().map(str::to_owned)));
+        }
+    }
+    let me = room.own_user_id().as_str();
+    let people = raw_state(room, "m.room.member").await.into_iter().filter(|m| {
+        let Some(user) = m["state_key"].as_str() else { return false };
+        m["content"]["membership"] == "join"
+            && user != me
+            && !service.contains(user)
+            && m["content"]["com.beeper.bridge.is_bridge_bot"] != true
+    });
+    people.take(2).count() == 2
 }
 
 /// How long a room everyone else left stays in Chats after its last activity.
@@ -2277,7 +2312,7 @@ mod tests {
         let me = client.user_id().unwrap().to_string();
         let own = json!({"type": "m.room.member", "state_key": me, "sender": me, "event_id": "$own",
             "origin_server_ts": 1, "content": {"membership": "join"}});
-        let pin = json!({"events": [{"type": "m.tag", "content": {"tags": {"m.favourite": {}}}}]});
+        let pin = json!({"events": [{"type": "m.tag", "content": {"tags": {"m.favourite": {"order": 0.25}}}}]});
         server.mock_sync().respond_with_code_and_json(200, json!({"next_batch": "s1", "rooms": {"join": {
             "!x:ba_test.local-gvoice.localhost": {"state": {"events": [own]}},
             "!pinned:ba_test.local-gvoice.localhost": {"state": {"events": [own]}, "account_data": pin},
@@ -2296,6 +2331,9 @@ mod tests {
         assert_eq!(row("!x:ba_test.local-gvoice.localhost"), (Some("gvoice"), false, false));
         assert_eq!(row("!pinned:ba_test.local-gvoice.localhost"), (Some("gvoice"), true, false));
         assert_eq!(row("!pinned:loom.test"), (None, true, false));
+        // Beeper's pin order rides on the tag; unpinned rooms have none.
+        let order = |id: &str| rows.iter().find(|r| r.id == id).unwrap().pin_order;
+        assert_eq!((order("!pinned:loom.test"), order("!x:ba_test.local-gvoice.localhost")), (Some(0.25), None));
         // An unpinned room everyone left with nothing in it is still junk.
         assert_eq!(row("!junk:loom.test"), (None, false, true));
     }
@@ -2344,6 +2382,57 @@ mod tests {
             got.push((room, body));
         }
         assert_eq!(got, vec![("!open:loom.test".to_owned(), Some("$new".to_owned()))]);
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    #[tokio::test]
+    /// A room m.direct lists with more than two real people is a group, as
+    /// Beeper shows it (Parker's "Janet" room); a bridged DM whose extra
+    /// members are only its bot and a service relay stays a DM.
+    async fn direct_rooms_with_more_people_are_groups() {
+        use matrix_sdk::test_utils::mocks::MatrixMockServer;
+        use serde_json::json;
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let loom = super::LoomClient::new(client.clone(), std::env::temp_dir());
+        let me = client.user_id().unwrap().to_string();
+        let member = |id: &str, extra: serde_json::Value| {
+            let mut content = json!({"membership": "join"});
+            content.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            json!({"type": "m.room.member", "state_key": id, "sender": id, "event_id": format!("${id}"),
+                "origin_server_ts": 1, "content": content})
+        };
+        let group = vec![member(&me, json!({})), member("@janet:mx.test", json!({})),
+            member("@eli:mx.test", json!({})), member("@parker:mx.test", json!({}))];
+        let bridged = vec![member(&me, json!({})),
+            member("@whatsappbot:beeper.local", json!({})),
+            member("@whatsapp_123:beeper.local", json!({})),
+            member("@relay:beeper.local", json!({"com.beeper.bridge.is_bridge_bot": false})),
+            json!({"type": "m.bridge", "state_key": "wa", "sender": "@whatsappbot:beeper.local", "event_id": "$b",
+                "origin_server_ts": 1, "content": {"protocol": {"id": "whatsapp"}, "bridgebot": "@whatsappbot:beeper.local"}}),
+            json!({"type": "io.element.functional_members", "state_key": "", "sender": "@whatsappbot:beeper.local",
+                "event_id": "$f", "origin_server_ts": 1, "content": {"service_members": ["@relay:beeper.local"]}})];
+        let pair = vec![member(&me, json!({})), member("@ines:mx.test", json!({}))];
+        let room = |events: Vec<serde_json::Value>| json!({"state": {"events": events},
+            "summary": {"m.joined_member_count": events.iter().filter(|e| e["type"] == "m.room.member").count()}});
+        server.mock_sync().respond_with_code_and_json(200, json!({"next_batch": "s1",
+            "account_data": {"events": [{"type": "m.direct", "content": {
+                "@janet:mx.test": ["!janet:mx.test"],
+                "@whatsapp_123:beeper.local": ["!wa:beeper.local"],
+                "@ines:mx.test": ["!ines:mx.test"]}}]},
+            "rooms": {"join": {
+                "!janet:mx.test": room(group),
+                "!wa:beeper.local": room(bridged),
+                "!ines:mx.test": room(pair),
+            }}})).mount().await;
+        client.sync_once(Default::default()).await.unwrap();
+        let mut direct = std::collections::HashMap::new();
+        for id in ["!janet:mx.test", "!wa:beeper.local", "!ines:mx.test"] {
+            direct.insert(id, super::summarize(&loom.room(id).unwrap(), &serde_json::Value::Null).await.is_direct);
+        }
+        assert!(!direct["!janet:mx.test"], "three other people: a group");
+        assert!(direct["!wa:beeper.local"], "only a bot and a relay besides the peer: still a DM");
+        assert!(direct["!ines:mx.test"], "a plain DM stays a DM");
     }
 
     #[test]

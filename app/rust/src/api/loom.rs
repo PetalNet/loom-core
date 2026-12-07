@@ -38,6 +38,8 @@ pub struct RoomSummary {
     pub is_bridge_bot: bool,
     /// Tagged `m.favourite` (pinned).
     pub favourite: bool,
+    /// Beeper's pin order (`m.favourite` tag `order`), lowest first.
+    pub pin_order: Option<f64>,
     /// Tagged `m.lowpriority`.
     pub low_priority: bool,
     pub muted: bool,
@@ -328,6 +330,7 @@ impl LoomSession {
                             server: r.server,
                             is_bridge_bot: r.is_bridge_bot,
                             favourite: r.favourite,
+                            pin_order: r.pin_order,
                             low_priority: r.low_priority,
                             muted: r.muted,
                             archived: r.archived,

@@ -11,9 +11,11 @@ void main() {
   final session = MockLoom();
   final person = session.book.contacts.firstWhere((p) => p.id == "ines");
   final room = person.routes.first.roomId;
-  Event event(String id, {ReplyQuote? reply}) => (
+  // The thread line runs in the face column, which only group chats have.
+  final group = session.book.contacts.firstWhere((p) => p.id == "weekenders");
+  Event event(String id, {ReplyQuote? reply, String? inRoom}) => (
     id: id,
-    roomId: room,
+    roomId: inRoom ?? room,
     eventId: id,
     body: id,
     time: DateTime(2026),
@@ -35,7 +37,11 @@ void main() {
     "reply",
     reply: const ReplyQuote(eventId: "original", body: "quoted text"),
   );
-  Future<void> show(WidgetTester t, List<Event> events) async {
+  Future<void> show(
+    WidgetTester t,
+    List<Event> events, {
+    Contact? who,
+  }) async {
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel("com.llfbandit.record/messages"),
       (_) async => null,
@@ -46,14 +52,14 @@ void main() {
           accountProvider.overrideWithBuild((_, _) => session),
           mergedConversationProvider(
             session,
-            person.id,
+            (who ?? person).id,
           ).overrideWithValue(AsyncData(events.toIList())),
         ],
         child: MaterialApp(
           home: Conversation(
             session: session,
-            person: person,
-            initialRoom: room,
+            person: who ?? person,
+            initialRoom: events.first.roomId,
             tick: () {},
           ),
         ),
@@ -62,10 +68,20 @@ void main() {
   }
 
   testWidgets("a reply right under its original shows no quote", (t) async {
-    await show(t, [event("original"), reply]);
+    final inGroup = group.routes.first.roomId;
+    final groupReply = event(
+      "reply",
+      reply: const ReplyQuote(eventId: "original", body: "quoted text"),
+      inRoom: inGroup,
+    );
+    await show(t, [event("original", inRoom: inGroup), groupReply], who: group);
     await t.pumpAndSettle();
     expect(find.text("quoted text"), findsNothing);
-    await show(t, [event("original"), event("between"), reply]);
+    await show(t, [
+      event("original", inRoom: inGroup),
+      event("between", inRoom: inGroup),
+      groupReply,
+    ], who: group);
     await t.pumpAndSettle();
     expect(find.text("quoted text"), findsOneWidget);
   });

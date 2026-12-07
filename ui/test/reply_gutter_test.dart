@@ -3,29 +3,31 @@ import "package:loom_ui_shell/message_parts.dart";
 import "package:loom_ui_shell/style.dart";
 
 void main() {
-  List<ReplyLine> lines(List<int?> targets) => nearbyReplyLines([
-    for (final (i, target) in targets.indexed)
-      (
-        roomId: "room",
-        id: "$i",
-        eventId: "$i",
-        body: "",
-        time: DateTime(2026),
-        delivery: Delivery.received,
-        readAt: null,
-        reactions: {},
-        media: null,
-        reply: target == null ? null : ReplyQuote(eventId: "$target"),
-        readers: [],
-        rejected: null,
-        myReactions: {},
-        tapbacks: {},
-        geo: null,
-        sender: null,
-        senderName: null,
-        senderAvatar: null,
-      ),
-  ]);
+  // Rows marked "own" are yours, on the far side from the gutter.
+  List<ReplyLine> lines(List<int?> targets, {Set<int> own = const {}}) =>
+      nearbyReplyLines([
+        for (final (i, target) in targets.indexed)
+          (
+            roomId: "room",
+            id: "$i",
+            eventId: "$i",
+            body: "",
+            time: DateTime(2026),
+            delivery: own.contains(i) ? Delivery.sent : Delivery.received,
+            readAt: null,
+            reactions: {},
+            media: null,
+            reply: target == null ? null : ReplyQuote(eventId: "$target"),
+            readers: [],
+            rejected: null,
+            myReactions: {},
+            tapbacks: {},
+            geo: null,
+            sender: null,
+            senderName: null,
+            senderAvatar: null,
+          ),
+      ], gutter: (e) => e.delivery == Delivery.received);
 
   const start = (into: false, onward: true, hook: true);
   const branch = (into: true, onward: true, hook: true);
@@ -38,6 +40,16 @@ void main() {
   test("unrelated crossing or nested spans never merge into one thread", () {
     expect(lines([null, null, 0, 1]), [start, pass, end, none]);
     expect(lines([null, null, 1, 0]), [none, start, end, none]);
+  });
+
+  test("a line never hooks into your own bubbles on the far side", () {
+    // Parker's chat: you reply to yourself past one of your own messages,
+    // then they reply to that reply and to your middle message.
+    expect(lines([null, null, 0, 2, null, 1], own: {0, 1, 2}), [
+      for (var i = 0; i < 6; i++) none,
+    ]);
+    // Their replies to each other still join across your message.
+    expect(lines([null, null, 0], own: {1}), [start, pass, end]);
   });
 
   testWidgets("adding or removing a gutter leaves row state intact", (t) async {
