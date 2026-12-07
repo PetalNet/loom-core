@@ -29,7 +29,7 @@
 
 use crate::api::loom::*;
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, ReadBytesExt, WriteBytesExt};
-use flutter_rust_bridge::for_generated::{Lifetimeable, Lockable, transform_result_dco};
+use flutter_rust_bridge::for_generated::{transform_result_dco, Lifetimeable, Lockable};
 use flutter_rust_bridge::{Handler, IntoIntoDart};
 
 // Section: boilerplate
@@ -2867,11 +2867,13 @@ impl SseDecode for crate::api::loom::ReplyQuote {
         let mut var_sender = <Option<String>>::sse_decode(deserializer);
         let mut var_senderName = <Option<String>>::sse_decode(deserializer);
         let mut var_body = <Option<String>>::sse_decode(deserializer);
+        let mut var_media = <Option<crate::api::loom::MediaInfo>>::sse_decode(deserializer);
         return crate::api::loom::ReplyQuote {
             event_id: var_eventId,
             sender: var_sender,
             sender_name: var_senderName,
             body: var_body,
+            media: var_media,
         };
     }
 }
@@ -3518,6 +3520,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::loom::ReplyQuote {
             self.sender.into_into_dart().into_dart(),
             self.sender_name.into_into_dart().into_dart(),
             self.body.into_into_dart().into_dart(),
+            self.media.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -4236,6 +4239,7 @@ impl SseEncode for crate::api::loom::ReplyQuote {
         <Option<String>>::sse_encode(self.sender, serializer);
         <Option<String>>::sse_encode(self.sender_name, serializer);
         <Option<String>>::sse_encode(self.body, serializer);
+        <Option<crate::api::loom::MediaInfo>>::sse_encode(self.media, serializer);
     }
 }
 
@@ -4457,7 +4461,7 @@ mod io {
     use flutter_rust_bridge::for_generated::byteorder::{
         NativeEndian, ReadBytesExt, WriteBytesExt,
     };
-    use flutter_rust_bridge::for_generated::{Lifetimeable, Lockable, transform_result_dco};
+    use flutter_rust_bridge::for_generated::{transform_result_dco, Lifetimeable, Lockable};
     use flutter_rust_bridge::{Handler, IntoIntoDart};
 
     // Section: boilerplate
@@ -4496,7 +4500,7 @@ mod web {
     };
     use flutter_rust_bridge::for_generated::wasm_bindgen;
     use flutter_rust_bridge::for_generated::wasm_bindgen::prelude::*;
-    use flutter_rust_bridge::for_generated::{Lifetimeable, Lockable, transform_result_dco};
+    use flutter_rust_bridge::for_generated::{transform_result_dco, Lifetimeable, Lockable};
     use flutter_rust_bridge::{Handler, IntoIntoDart};
 
     // Section: boilerplate

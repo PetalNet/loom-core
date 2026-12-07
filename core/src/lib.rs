@@ -194,6 +194,8 @@ pub struct ReplyQuote {
     pub sender_name: Option<String>,
     /// None while the SDK is still fetching it.
     pub body: Option<String>,
+    /// The original's photo, video or file, for a thumbnail in the quote.
+    pub media: Option<MediaInfo>,
 }
 
 #[derive(Clone, Debug)]
@@ -1351,17 +1353,18 @@ fn entry(item: &Arc<TimelineItem>, me: Option<&matrix_sdk::ruma::UserId>, bridge
     }
     let bridge_status = bridged.event(&event_id).cloned();
     let reply = ev.content().in_reply_to().map(|r| {
-        let (sender, sender_name, body) = match &r.event {
+        let (sender, sender_name, body, media) = match &r.event {
             TimelineDetails::Ready(e) => (
                 Some(e.sender.to_string()),
                 profile_name(&e.sender_profile),
                 // The SDK leaves `in_reply_to` empty on embedded events, so a
                 // quoted reply's own fallback survives `content_text`.
                 Some(strip_reply_fallback(&preview_text(&e.content)).to_owned()),
+                media_info(&e.content),
             ),
-            _ => (None, None, None),
+            _ => (None, None, None, None),
         };
-        ReplyQuote { event_id: r.event_id.to_string(), sender, sender_name, body }
+        ReplyQuote { event_id: r.event_id.to_string(), sender, sender_name, body, media }
     });
     let my_reactions = ev
         .reactions()

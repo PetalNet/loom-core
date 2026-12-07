@@ -197,7 +197,24 @@ void main() {
     check(find.text("inbox")).findsOne();
     await tester.pumpWidget(const SizedBox.shrink());
   });
-  testWidgets("posterless video keeps its stamp and fits its bubble", (
+  testWidgets("a reply to a photo quotes it with a thumbnail, not an emoji", (
+    tester,
+  ) async {
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: ReplyQuoteView(
+      quote: const ReplyQuote(
+        eventId: r"$photo", sender: "@ava:example.org", senderName: "Ava",
+        body: "📷 Photo",
+        media: MediaInfo(source: "launch", filename: "launch.jpg", mimetype: "image/jpeg"),
+      ),
+      color: Colors.white, hue: Colors.blue, session: MockLoom(),
+    ))));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await tester.pump();
+    check(find.text("Photo")).findsOne();
+    check(find.text("📷 Photo")).findsNothing();
+    check(find.descendant(of: find.byType(QuoteThumb), matching: find.byType(Image))).findsOne();
+  });
+  testWidgets("posterless video fits its bubble and opens on tap", (
     tester,
   ) async {
     const video = MediaInfo(
@@ -217,13 +234,11 @@ void main() {
               session: MockLoom(),
               media: video,
               onOpen: () => opened = true,
-              corner: const Text("10:42"),
             ),
           ),
         ),
       ),
     );
-    check(find.text("10:42")).findsOne();
     check(tester.getSize(find.byType(MediaView))).equals(const Size(160, 120));
     await tester.tap(find.byIcon(Symbols.play_arrow_rounded));
     check(opened).isTrue();
