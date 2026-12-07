@@ -662,7 +662,9 @@ class _ConversationState extends ConsumerState<Conversation> {
       try {
         await widget.session.reply(
           roomId: quoted.roomId,
-          itemId: quoted.id,
+          // The event ID outlives this session's item IDs, so a reply
+          // draft restored after a reload still reaches its original.
+          itemId: quoted.eventId ?? quoted.id,
           body: text,
         );
       } on Object {

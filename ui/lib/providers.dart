@@ -396,6 +396,8 @@ class Timeline extends _$Timeline {
 
 Map<String, Object?> _event(Event e) => {
   "id": e.id,
+  // Item IDs hold for one timeline session; the event ID outlives it.
+  "eid": e.eventId,
   "room": e.roomId,
   "body": e.body,
   "ts": e.time.millisecondsSinceEpoch,
@@ -425,7 +427,7 @@ Event _eventFrom(Map<String, Object?> m) => (
   rejected: null,
   myReactions: const <String, String>{},
   tapbacks: const <String, Tapback>{},
-  eventId: null,
+  eventId: m["eid"] as String?,
   geo: null,
   sender: m["s"] as String?,
   senderName: m["sn"] as String?,

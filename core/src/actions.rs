@@ -54,7 +54,9 @@ pub enum PushResult {
 }
 
 impl LoomClient {
-    /// `item_id` comes from a timeline snapshot, not from the homeserver.
+    /// `item_id` comes from a timeline snapshot, not from the homeserver. A
+    /// reply also takes the original's event ID, which outlives the snapshot
+    /// (a reply draft restored after a reload) and needs no loaded item.
     pub async fn item_action(
         &self,
         room_id: &str,
@@ -62,6 +64,10 @@ impl LoomClient {
         action: ItemAction,
     ) -> Result<bool> {
         let tl = self.timeline(room_id).await?;
+        if let (ItemAction::Reply(body), Ok(original)) = (&action, EventId::parse(item_id)) {
+            tl.send_reply(Message::text_markdown(body.clone()), original).await.sdk()?;
+            return Ok(true);
+        }
         let items = tl.items().await;
         let event = items
             .iter()
