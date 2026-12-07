@@ -741,16 +741,17 @@ pub fn init_app() {
 #[cfg(not(target_family = "wasm"))]
 fn init_native_logging() {
     flutter_rust_bridge::setup_default_user_utils();
-    use tracing_subscriber::{EnvFilter, prelude::*};
+    use tracing_subscriber::{EnvFilter, filter::filter_fn, prelude::*};
     let filter = EnvFilter::new("loom_core=info,matrix_sdk::sliding_sync=info,warn");
+    let noise = filter_fn(|m| !crate::known_sdk_noise(m));
     #[cfg(target_os = "android")]
     let _ = tracing_subscriber::registry()
-        .with(paranoid_android::layer("loom"))
+        .with(paranoid_android::layer("loom").with_filter(noise))
         .with(filter)
         .try_init();
     #[cfg(not(target_os = "android"))]
     let _ = tracing_subscriber::registry()
-        .with(tracing_subscriber::fmt::layer())
+        .with(tracing_subscriber::fmt::layer().with_filter(noise))
         .with(filter)
         .try_init();
 }
