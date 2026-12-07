@@ -25,6 +25,7 @@ import "confirm.dart";
 import "emoji_panel.dart";
 import "expandable_body.dart";
 import "lightbox.dart";
+import "link_card.dart";
 import "location.dart";
 import "message_menu.dart";
 import "message_parts.dart";
@@ -1353,7 +1354,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                                                                     ? 0
                                                                     : 10,
                                                               ),
-                                                        child: ClipRRect(
+                                                        child: _linked(e, own, ClipRRect(
                                                           key: bubbleKey,
                                                           borderRadius: corners,
                                                           child: Container(
@@ -1422,7 +1423,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                                                                   !lines[i].into,
                                                             ),
                                                           ),
-                                                        ),
+                                                        )),
                                                       ),
                                                       if (taps.isNotEmpty)
                                                         Positioned(
@@ -2099,6 +2100,22 @@ class _ConversationState extends ConsumerState<Conversation> {
           ],
         ),
       ),
+    );
+  }
+
+  /// A text message with a web link gets its preview card (#172).
+  Widget _linked(Event e, bool own, Widget bubble) {
+    final link = e.media == null && e.geo == null &&
+            e.delivery != Delivery.failed
+        ? firstLink(e.body)
+        : null;
+    if (link == null) return bubble;
+    return LinkCard(
+      session: widget.session,
+      uri: link.uri,
+      whole: link.whole,
+      own: own,
+      bubble: bubble,
     );
   }
 

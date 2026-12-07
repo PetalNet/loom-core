@@ -1,4 +1,5 @@
 import "dart:async";
+import "dart:typed_data";
 
 import "package:flutter/services.dart" show rootBundle;
 
@@ -355,6 +356,27 @@ class MockLoom implements LoomSession, EventAnnotations {
         size: BigInt.from(582843),
         durationMs: BigInt.from(6000),
       ),
+      reply: null,
+      readers: const <ReadReceipt>[],
+      rejected: null,
+      myReactions: const <String, String>{},
+      tapbacks: const <String, Tapback>{},
+      eventId: null,
+      geo: null,
+      sender: null,
+      senderName: null,
+      senderAvatar: null,
+    ));
+    // A shared article, so the preview demos the link card (#172).
+    _events["june"]!.insert(_events["june"]!.length - 1, (
+      id: "june-link",
+      roomId: _people.firstWhere((p) => p.id == "june").routes.first.roomId,
+      time: day.add(const Duration(minutes: 549)),
+      body: "https://www.androidauthority.com/google-messages-web-new-ui-rcs-group-controls-3742511/",
+      delivery: Delivery.received,
+      readAt: null,
+      reactions: const <String, List<String>>{},
+      media: null,
       reply: null,
       readers: const <ReadReceipt>[],
       rejected: null,
@@ -869,6 +891,20 @@ class MockLoom implements LoomSession, EventAnnotations {
     int? durationMs,
   }) async =>
       throw UnsupportedError("Media sending is unavailable in preview.");
+  /// Previews for the demo articles; anything else has none.
+  @override
+  Future<LinkPreview?> linkPreview({required String url}) async {
+    final uri = Uri.parse(url);
+    if (uri.host != "www.androidauthority.com") return null;
+    return (
+      url: uri,
+      title: "Google Messages for web could get a new UI, RCS group "
+          "controls, and mentions",
+      siteName: "Android Authority",
+      image: Uint8List.fromList(await mediaBytes(source: "launch")),
+    );
+  }
+
   @override
   Future<List<int>> mediaBytes({
     required String source,
