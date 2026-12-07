@@ -33,8 +33,15 @@ class Splash extends HookWidget {
   /// splashes main.dart shows in turn continue one timeline.
   static final double _formationStart = formationEpochStart();
 
-  /// Splashes on screen now.
+  /// Splashes on screen now. A splash in a page below the current one (a
+  /// deep link stacks the inbox under the room) does not count: Riverpod
+  /// pauses its watches, so it would never leave and the page splash would
+  /// never fade.
   static var _shown = 0;
+
+  /// [_shown], for tests.
+  @visibleForTesting
+  static int get onScreen => _shown;
 
   /// Whether [watchPageSplash] is counting frames toward the page's fade.
   static var _watching = false;
@@ -49,6 +56,7 @@ class Splash extends HookWidget {
     _watching = true;
     Duration? last;
     var steady = 0;
+    var frames = 0;
     void frame(Duration at) {
       if (_shown > 0) {
         _watching = false;
@@ -59,7 +67,9 @@ class Splash extends HookWidget {
       steady = gap != null && gap < const Duration(milliseconds: 34)
           ? steady + 1
           : 0;
-      if (steady >= 8) return pageSplashDone();
+      // A device too slow for eight steady frames still gets the app after
+      // about two seconds of frames.
+      if (steady >= 8 || ++frames >= 120) return pageSplashDone();
       WidgetsBinding.instance
         ..addPostFrameCallback(frame)
         ..scheduleFrame();
@@ -73,13 +83,15 @@ class Splash extends HookWidget {
   @override
   Widget build(BuildContext context) {
     final page = useMemoized(pageSplashUp);
+    final visible = TickerMode.valuesOf(context).enabled;
     useEffect(() {
+      if (!visible) return null;
       _shown++;
       return () {
         _shown--;
         watchPageSplash();
       };
-    }, const []);
+    }, [visible]);
     useEffect(() {
       if (page) pageSplashStatus(status);
       return null;

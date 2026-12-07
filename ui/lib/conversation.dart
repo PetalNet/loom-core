@@ -662,7 +662,9 @@ class _ConversationState extends ConsumerState<Conversation> {
       try {
         await widget.session.reply(
           roomId: quoted.roomId,
-          itemId: quoted.id,
+          // The event ID outlives this session's item IDs, so a reply
+          // draft restored after a reload still reaches its original.
+          itemId: quoted.eventId ?? quoted.id,
           body: text,
         );
       } on Object {
@@ -1028,7 +1030,14 @@ class _ConversationState extends ConsumerState<Conversation> {
         if (e.eventId != null && e.delivery != Delivery.system)
           (e.roomId, e.eventId): i,
     };
-    final lines = nearbyReplyLines(list);
+    // The line runs in the face column, which only incoming group
+    // bubbles have.
+    final lines = nearbyReplyLines(
+      list,
+      gutter: (e) =>
+          e.delivery == Delivery.received &&
+          rooms[e.roomId]?.isDirect == false,
+    );
     // Header per the mocks: 64 dp, 40 dp avatar with its badge, name, and a
     // status line ("Active on X · 2m", from their latest message here).
     final heard = list.where((e) => e.delivery == Delivery.received).lastOrNull;

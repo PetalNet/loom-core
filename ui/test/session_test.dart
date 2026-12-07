@@ -1,4 +1,5 @@
 import "dart:async";
+import "dart:convert";
 
 import "package:checks/checks.dart";
 import "package:flutter/services.dart";
@@ -52,6 +53,33 @@ class _Counting extends MockLoom {
   Future<void> sendText({required String roomId, required String body}) async {
     attempts++;
     throw StateError("offline");
+  }
+}
+
+class _Replies extends MockLoom {
+  final targets = <String>[];
+  @override
+  Future<void> reply({
+    required String roomId,
+    required String itemId,
+    required String body,
+  }) async => targets.add(itemId);
+}
+
+/// Media whose first download fails, as a photo can when it arrives while
+/// its chat is open.
+class _LateMedia extends MockLoom {
+  int fetches = 0;
+  @override
+  Future<List<int>> mediaBytes({
+    required String source,
+    int? width,
+    int? height,
+  }) async {
+    if (fetches++ == 0) throw StateError("not ready");
+    return base64Decode(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+    );
   }
 }
 
@@ -242,6 +270,26 @@ void main() {
     check(tester.getSize(find.byType(MediaView))).equals(const Size(160, 120));
     await tester.tap(find.byIcon(Symbols.play_arrow_rounded));
     check(opened).isTrue();
+  });
+  testWidgets("a photo whose download fails retries without reopening the chat", (
+    tester,
+  ) async {
+    final s = _LateMedia();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaView(
+          session: s,
+          media: const MediaInfo(source: "photo", filename: "photo.png", mimetype: "image/png"),
+        ),
+      ),
+    );
+    await tester.pump();
+    check(find.byIcon(Symbols.broken_image_rounded)).findsOne();
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+    check(s.fetches).equals(2);
+    check(find.byIcon(Symbols.broken_image_rounded)).findsNothing();
+    check(find.byType(Image)).findsOne();
   });
   testWidgets("only a Matrix DM omits the header network badge", (tester) async {
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -444,6 +492,39 @@ void main() {
     await open(p.routes.first.roomId);
     check(tester.widget<TextField>(field).controller!.text)
         .equals("Unsent on first route");
+  });
+  testWidgets("a reply draft from an earlier session reaches its original", (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final store = await SharedPreferences.getInstance();
+    final session = _Replies();
+    final p = session.book.contacts.firstWhere((p) => p.id == "theo");
+    final room = p.routes.single.roomId;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel("com.llfbandit.record/messages"), (_) async => null,
+    );
+    // Item IDs only hold for one timeline session; the event ID does not change.
+    RoomDrafts(store, session.userId()).write(room, "On it", (
+      roomId: room, id: "item-from-last-session", eventId: r"$photo",
+      body: "Photo", time: DateTime(2026, 12, 6), delivery: Delivery.received,
+      readAt: null, reactions: {}, media: null, reply: null, readers: [],
+      rejected: null, myReactions: {}, tapbacks: {}, geo: null, sender: null,
+      senderName: null, senderAvatar: null,
+    ));
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        deviceSettingsProvider.overrideWithValue(store),
+        accountProvider.overrideWithBuild((_, _) => session),
+      ],
+      child: MaterialApp(home: Conversation(
+        session: session, person: p, initialRoom: room, tick: () {},
+      )),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip("Send message"));
+    await tester.pumpAndSettle();
+    check(session.targets).deepEquals([r"$photo"]);
   });
   testWidgets("completing a shortcode preserves text after the cursor", (tester) async {
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(

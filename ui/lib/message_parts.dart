@@ -70,6 +70,10 @@ class MediaView extends HookWidget {
   @override
   Widget build(BuildContext c) {
     final size = tileSize(c, media);
+    // A photo that arrives while its chat is open can fail its first
+    // download; retry after 2, 4 and 8 s, then on a tap, instead of
+    // keeping the broken tile until the chat is reopened.
+    final attempt = useState(0);
     final bytes = useMemoized(
       () async => _visual
           ? Uint8List.fromList(
@@ -80,9 +84,20 @@ class MediaView extends HookWidget {
               ),
             )
           : null,
-      [session, media.source, media.thumbnail, _visual],
+      [session, media.source, media.thumbnail, _visual, attempt.value],
     );
     final data = useFuture(bytes, preserveState: false);
+    final failed = data.hasError;
+    useEffect(() {
+      if (!failed) return null;
+      debugPrint("Media download failed (try ${attempt.value + 1}): ${data.error}");
+      if (attempt.value >= 3) return null;
+      final retry = Timer(
+        Duration(seconds: 2 << attempt.value),
+        () => attempt.value++,
+      );
+      return retry.cancel;
+    }, [failed, attempt.value]);
     if (!isTile(media)) {
       return Semantics(
         button: onOpen != null,
@@ -149,9 +164,12 @@ class MediaView extends HookWidget {
               ],
             ),
           ),
-          AsyncSnapshot(hasError: true) => ColoredBox(
-            color: Theme.of(c).colorScheme.surfaceContainerHigh,
-            child: const Center(child: Icon(Symbols.broken_image_rounded)),
+          AsyncSnapshot(hasError: true) => GestureDetector(
+            onTap: () => attempt.value++,
+            child: ColoredBox(
+              color: Theme.of(c).colorScheme.surfaceContainerHigh,
+              child: const Center(child: Icon(Symbols.broken_image_rounded)),
+            ),
           ),
           // A tonal block at the final size: no layout jump when it loads.
           _ => ColoredBox(color: Theme.of(c).colorScheme.surfaceContainerHigh),
@@ -523,8 +541,14 @@ typedef ReplyLine = ({bool into, bool onward, bool hook});
 /// One gutter lane, in timeline order. Extend a drawn thread at any of
 /// its hooked bubbles, never at a row it only passes behind. When two
 /// unrelated spans compete for the lane, keep the first completed span;
-/// the other reply can still navigate via its quote.
-List<ReplyLine> nearbyReplyLines(List<Event> events) {
+/// the other reply can still navigate via its quote. A span joins only
+/// bubbles that sit beside the gutter ([gutter]); a line to your own
+/// bubbles on the far side, or behind a bubble with no face column,
+/// would hook into nothing, so those replies keep their quote instead.
+List<ReplyLine> nearbyReplyLines(
+  List<Event> events, {
+  required bool Function(Event) gutter,
+}) {
   final lines = List.filled(events.length, (
     into: false,
     onward: false,
@@ -535,12 +559,17 @@ List<ReplyLine> nearbyReplyLines(List<Event> events) {
   for (var b = 0; b < events.length; b++) {
     final event = events[b];
     final original = event.reply?.eventId;
-    if (original == null || event.delivery == Delivery.system) continue;
+    if (original == null ||
+        event.delivery == Delivery.system ||
+        !gutter(event)) {
+      continue;
+    }
     for (var a = b - 1; a >= 0 && b - a <= 6; a--) {
       if (events[a].delivery == Delivery.system) break;
       if (events[a].eventId != original || events[a].roomId != event.roomId) {
         continue;
       }
+      if (!gutter(events[a])) break;
       if (a <= end && (a < start || !lines[a].hook)) break;
       if (a > end) start = a;
       end = b;
