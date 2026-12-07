@@ -465,8 +465,14 @@ typedef ReplyLine = ({bool into, bool onward, bool hook});
 /// One gutter lane, in timeline order. Extend a drawn thread at any of
 /// its hooked bubbles, never at a row it only passes behind. When two
 /// unrelated spans compete for the lane, keep the first completed span;
-/// the other reply can still navigate via its quote.
-List<ReplyLine> nearbyReplyLines(List<Event> events) {
+/// the other reply can still navigate via its quote. A span joins only
+/// bubbles that sit beside the gutter ([gutter]); a line to your own
+/// bubbles on the far side, or behind a bubble with no face column,
+/// would hook into nothing, so those replies keep their quote instead.
+List<ReplyLine> nearbyReplyLines(
+  List<Event> events, {
+  required bool Function(Event) gutter,
+}) {
   final lines = List.filled(events.length, (
     into: false,
     onward: false,
@@ -477,12 +483,17 @@ List<ReplyLine> nearbyReplyLines(List<Event> events) {
   for (var b = 0; b < events.length; b++) {
     final event = events[b];
     final original = event.reply?.eventId;
-    if (original == null || event.delivery == Delivery.system) continue;
+    if (original == null ||
+        event.delivery == Delivery.system ||
+        !gutter(event)) {
+      continue;
+    }
     for (var a = b - 1; a >= 0 && b - a <= 6; a--) {
       if (events[a].delivery == Delivery.system) break;
       if (events[a].eventId != original || events[a].roomId != event.roomId) {
         continue;
       }
+      if (!gutter(events[a])) break;
       if (a <= end && (a < start || !lines[a].hook)) break;
       if (a > end) start = a;
       end = b;
