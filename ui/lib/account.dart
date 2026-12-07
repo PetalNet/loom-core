@@ -321,6 +321,10 @@ class _VerificationState extends State<VerificationPage> {
                 SettingsRow("Device", detail: data.deviceId),
                 SettingsRow("Key backup", detail: data.backup),
                 SettingsRow("Recovery", detail: data.recovery),
+                SettingsRow(
+                  "Cross-signing",
+                  detail: data.crossSigningComplete ? "Ready" : "Not set up",
+                ),
               ]),
               if (live) ...[
                 SettingsGroup("Verify this device", [

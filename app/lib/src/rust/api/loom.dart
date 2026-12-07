@@ -504,6 +504,10 @@ class RoomSummary {
   /// The room's (or DM partner's) avatar, a source for `media_bytes`.
   final String? avatar;
 
+  /// A group without an avatar: up to two of its people, most recently
+  /// active first, for a stacked-faces avatar.
+  final List<Typer> faces;
+
   const RoomSummary({
     required this.id,
     required this.name,
@@ -529,6 +533,7 @@ class RoomSummary {
     required this.archived,
     this.localBridge,
     this.avatar,
+    required this.faces,
   });
 
   @override
@@ -556,7 +561,8 @@ class RoomSummary {
       muted.hashCode ^
       archived.hashCode ^
       localBridge.hashCode ^
-      avatar.hashCode;
+      avatar.hashCode ^
+      faces.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -586,7 +592,8 @@ class RoomSummary {
           muted == other.muted &&
           archived == other.archived &&
           localBridge == other.localBridge &&
-          avatar == other.avatar;
+          avatar == other.avatar &&
+          faces == other.faces;
 }
 
 /// Tapback receipt step for one of this account's reactions (mock #5).

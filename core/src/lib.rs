@@ -156,6 +156,10 @@ pub struct RoomSummary {
     /// The room's avatar, or for a DM without one its partner's, as the
     /// `MediaSource` JSON `media_bytes` takes.
     pub avatar: Option<String>,
+    /// A group without its own avatar: up to two of its people, most
+    /// recently active first, for a stacked-faces avatar (Eli 12-05, as in
+    /// Beeper). Never this account, bridge bots or the bridge's own users.
+    pub faces: Vec<Typer>,
     /// A Beeper on-device bridge's network (`gvoice`): the messages live on
     /// another device and the server serves no timeline (#146).
     pub local_bridge: Option<String>,
@@ -1853,6 +1857,11 @@ async fn summarize(room: &matrix_sdk::Room, accounts: &serde_json::Value) -> Roo
         archived: archived(room, last_ts).await || alone && !solo && local_bridge.is_none() && !room.is_favourite() && last_ts.is_none_or(|t| {
             u64::from(matrix_sdk::ruma::MilliSecondsSinceUnixEpoch::now().0).saturating_sub(t) > ALONE_ARCHIVE
         }),
+        faces: if avatar.is_none() && !is_direct && !is_channel {
+            group_faces(room, &bridge.excluded).await
+        } else {
+            Vec::new()
+        },
         avatar: avatar.and_then(|u| avatar_source(&u)),
         local_bridge,
     }
@@ -1898,6 +1907,46 @@ async fn has_other_people(room: &matrix_sdk::Room, excluded: &std::collections::
             && m["content"]["com.beeper.bridge.is_bridge_bot"] != true
     });
     people.take(2).count() == 2
+}
+
+/// [`RoomSummary::faces`]: joined people other than this account and the
+/// bridge's bots and users, recent message senders first (from the events
+/// already in memory), then the rest of the roster.
+async fn group_faces(room: &matrix_sdk::Room, excluded: &std::collections::HashSet<String>) -> Vec<Typer> {
+    const FACES: usize = 2;
+    let me = room.own_user_id().as_str();
+    let people: Vec<Typer> = raw_state(room, "m.room.member").await.into_iter().filter_map(|m| {
+        let user = m["state_key"].as_str()?;
+        let c = &m["content"];
+        (c["membership"] == "join" && user != me && !excluded.contains(user)
+            && c["com.beeper.bridge.is_bridge_bot"] != true).then(|| Typer {
+            user_id: user.to_owned(),
+            name: c["displayname"].as_str().filter(|s| !s.is_empty()).map_or_else(
+                || user.trim_start_matches('@').split(':').next().unwrap_or(user).to_owned(), ToOwned::to_owned),
+            avatar: c["avatar_url"].as_str().and_then(|u| avatar_source(<&matrix_sdk::ruma::MxcUri>::from(u))),
+        })
+    }).collect();
+    if people.len() < 2 {
+        return people;
+    }
+    let mut recent: Vec<String> = Vec::new();
+    if let Some(ec) = room.client().event_cache()
+        && let Ok((cache, _keep)) = ec.room(room.room_id()).await
+    {
+        let _ = cache.rfind_map_event_in_memory_by(|e| {
+            let sender = e.raw().get_field::<String>("sender").ok().flatten()?;
+            let is_state = e.raw().get_field::<serde_json::Value>("state_key").ok().flatten().is_some();
+            if !is_state && !recent.contains(&sender) && people.iter().any(|p| p.user_id == sender) {
+                recent.push(sender);
+            }
+            (recent.len() >= FACES).then_some(())
+        }).await;
+    }
+    let rank = |p: &Typer| recent.iter().position(|id| *id == p.user_id).unwrap_or(usize::MAX);
+    let mut people = people;
+    people.sort_by(|a, b| rank(a).cmp(&rank(b)).then_with(|| a.user_id.cmp(&b.user_id)));
+    people.truncate(FACES);
+    people
 }
 
 /// Beeper's name for a room only this account is in.
@@ -2483,6 +2532,69 @@ mod tests {
         assert_eq!(rows["!notes:loom.test"], ("Notes to self".to_owned(), false));
         assert_eq!(rows["!blank:loom.test"], ("Notes to self".to_owned(), false));
         assert_eq!(rows["!left:loom.test"], ("Alice Example".to_owned(), true));
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    #[tokio::test]
+    /// A group without an avatar shows its two most recently active people
+    /// (Eli 12-05, as Beeper does), never this account or a bridge bot; a DM
+    /// and a group with its own avatar show none.
+    async fn groups_without_avatars_show_recent_faces() {
+        use matrix_sdk::test_utils::mocks::MatrixMockServer;
+        use serde_json::json;
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let loom = super::LoomClient::new(client.clone(), std::env::temp_dir());
+        let me = client.user_id().unwrap().to_string();
+        let member = |id: &str, extra: serde_json::Value| {
+            let mut content = json!({"membership": "join"});
+            content.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            json!({"type": "m.room.member", "state_key": id, "sender": id, "event_id": format!("${id}"),
+                "origin_server_ts": 1, "content": content})
+        };
+        let msg = |id: &str, from: &str, ts: u64| json!({"type": "m.room.message", "sender": from, "event_id": id,
+            "origin_server_ts": ts, "content": {"msgtype": "m.text", "body": "hi"}});
+        let people = |extra: Vec<serde_json::Value>| {
+            let mut v = vec![member(&me, json!({})),
+                member("@aaron:mx.test", json!({"displayname": "Aaron"})),
+                member("@parker:mx.test", json!({"displayname": "Parker", "avatar_url": "mxc://mx.test/parker"})),
+                member("@ines:mx.test", json!({})),
+                member("@bot:mx.test", json!({"com.beeper.bridge.is_bridge_bot": true}))];
+            v.extend(extra);
+            v
+        };
+        // Oldest to newest: Parker, the bot, Ines, then me; Aaron never speaks.
+        let timeline = vec![msg("$1", "@parker:mx.test", 10), msg("$2", "@bot:mx.test", 20),
+            msg("$3", "@ines:mx.test", 30), msg("$4", &me, 40)];
+        let room = |state: Vec<serde_json::Value>| json!({"state": {"events": state},
+            "timeline": {"events": timeline.clone()}});
+        let named = people(vec![json!({"type": "m.room.avatar", "state_key": "", "sender": &me, "event_id": "$av",
+            "origin_server_ts": 1, "content": {"url": "mxc://mx.test/room"}})]);
+        server.mock_sync().respond_with_code_and_json(200, json!({"next_batch": "s1",
+            "account_data": {"events": [{"type": "m.direct", "content": {"@ines:mx.test": ["!dm:mx.test"]}}]},
+            "rooms": {"join": {
+                "!group:mx.test": room(people(vec![])),
+                "!avatar:mx.test": room(named),
+                "!dm:mx.test": room(vec![member(&me, json!({})), member("@ines:mx.test", json!({}))]),
+            }}})).mount().await;
+        client.sync_once(Default::default()).await.unwrap();
+        let group = loom.room("!group:mx.test").unwrap();
+        let (cache, _keep) = client.event_cache().unwrap().room(group.room_id()).await.unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while cache.events().await.unwrap().iter().filter(|e| e.raw().get_field::<String>("event_id").ok().flatten().is_some_and(|id| id.len() == 2)).count() < 4 {
+                tokio::task::yield_now().await;
+            }
+        }).await.unwrap();
+        let faces = |id: &'static str| {
+            let room = loom.room(id).unwrap();
+            async move { super::summarize(&room, &serde_json::Value::Null).await.faces }
+        };
+        let got = faces("!group:mx.test").await;
+        assert_eq!(got.iter().map(|f| f.user_id.as_str()).collect::<Vec<_>>(), ["@ines:mx.test", "@parker:mx.test"]);
+        assert_eq!((got[0].name.as_str(), got[1].name.as_str()), ("ines", "Parker"));
+        assert!(got[0].avatar.is_none() && got[1].avatar.is_some());
+        assert!(faces("!avatar:mx.test").await.is_empty(), "the room's own avatar wins");
+        assert!(faces("!dm:mx.test").await.is_empty(), "a DM shows its partner");
     }
 
     #[test]

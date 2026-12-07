@@ -75,12 +75,11 @@ final class PrefsStorage extends Storage<String, String> {
 
 /// Null when no device settings are injected (tests): nothing is persisted.
 @Riverpod(keepAlive: true)
-Storage<String, String>? cacheStorage(Ref ref) => switch (ref.watch(
-  deviceSettingsProvider,
-)) {
-  final prefs? => PrefsStorage(prefs),
-  null => null,
-};
+Storage<String, String>? cacheStorage(Ref ref) =>
+    switch (ref.watch(deviceSettingsProvider)) {
+      final prefs? => PrefsStorage(prefs),
+      null => null,
+    };
 
 enum NetworkOption { inAll, icon, colour, notifications, servers }
 
@@ -279,6 +278,9 @@ Map<String, Object?> _room(RoomSummary r) => {
   "arch": r.archived,
   "local": r.localBridge,
   "av": r.avatar,
+  "faces": [
+    for (final f in r.faces) {"u": f.userId, "n": f.name, "a": f.avatar},
+  ],
 };
 
 RoomSummary _roomFrom(Map<String, Object?> m) => RoomSummary(
@@ -309,6 +311,16 @@ RoomSummary _roomFrom(Map<String, Object?> m) => RoomSummary(
   archived: m["arch"] as bool? ?? false,
   localBridge: m["local"] as String?,
   avatar: m["av"] as String?,
+  faces: [
+    for (final f
+        in (m["faces"] as List?)?.cast<Map<String, Object?>>() ??
+            const <Map<String, Object?>>[])
+      Typer(
+        userId: f["u"]! as String,
+        name: f["n"]! as String,
+        avatar: f["a"] as String?,
+      ),
+  ],
 );
 
 PeopleBook _book(LoomSession session) => session is MockLoom
@@ -360,9 +372,10 @@ AsyncValue<IList<ThreadRow>> inboxRows(
 }
 
 @riverpod
-IList<Contact> contacts(Ref ref, LoomSession session) => _book(
-  session,
-).directory(ref.watch(roomListProvider(session)).value?.unlock ?? []).lock;
+IList<Contact> contacts(Ref ref, LoomSession session) =>
+    _book(session)
+        .directory(ref.watch(roomListProvider(session)).value?.unlock ?? [])
+        .lock;
 
 /// One room's timeline; the newest 60 events are cached for offline opening.
 @Riverpod(retry: noRetry)
@@ -388,9 +401,8 @@ class Timeline extends _$Timeline {
         );
       }
     }
-    return applyEdits(
-      snapshots(session.timeline(roomId: roomId)),
-    ).map((entries) => roomEvents(me, roomId, entries).lock);
+    return applyEdits(snapshots(session.timeline(roomId: roomId)))
+        .map((entries) => roomEvents(me, roomId, entries).lock);
   }
 }
 
