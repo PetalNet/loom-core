@@ -1809,12 +1809,18 @@ async fn summarize(room: &matrix_sdk::Room, accounts: &serde_json::Value) -> Roo
         }
         _ => false,
     };
+    let former = if alone { former_members(room, &bridge.excluded).await } else { None };
+    // Only you, and nobody known to have left: Beeper's "Notes to self".
+    // Rooms everyone left keep their former members' names (#114).
+    let solo = bridge.name.is_none() && former.is_none() && local_bridge.is_none()
+        && room.state() == matrix_sdk::RoomState::Joined
+        && room.joined_members_count() == 1 && room.invited_members_count() == 0;
     RoomSummary {
         id: room.room_id().to_string(),
         name: match bridge.name {
             Some(name) => name,
-            None if alone => former_members(room, &bridge.excluded).await.unwrap_or(name),
-            None => name,
+            None if solo => NOTES_TO_SELF.to_owned(),
+            None => former.unwrap_or(name),
         },
         last_sender,
         last_message,
@@ -1841,7 +1847,7 @@ async fn summarize(room: &matrix_sdk::Room, accounts: &serde_json::Value) -> Roo
             == Some(matrix_sdk::notification_settings::RoomNotificationMode::Mute),
         // A local bridge's room never has a timeline here; it is not dead
         // (#146). A pinned room stays where the user pinned it.
-        archived: archived(room, last_ts).await || alone && local_bridge.is_none() && !room.is_favourite() && last_ts.is_none_or(|t| {
+        archived: archived(room, last_ts).await || alone && !solo && local_bridge.is_none() && !room.is_favourite() && last_ts.is_none_or(|t| {
             u64::from(matrix_sdk::ruma::MilliSecondsSinceUnixEpoch::now().0).saturating_sub(t) > ALONE_ARCHIVE
         }),
         avatar: avatar.and_then(|u| avatar_source(&u)),
@@ -1890,6 +1896,9 @@ async fn has_other_people(room: &matrix_sdk::Room, excluded: &std::collections::
     });
     people.take(2).count() == 2
 }
+
+/// Beeper's name for a room only this account is in.
+const NOTES_TO_SELF: &str = "Notes to self";
 
 /// How long a room everyone else left stays in Chats after its last activity.
 const ALONE_ARCHIVE: u64 = 7 * 24 * 60 * 60 * 1000;
@@ -2433,6 +2442,44 @@ mod tests {
         assert!(!direct["!janet:mx.test"], "three other people: a group");
         assert!(direct["!wa:beeper.local"], "only a bot and a relay besides the peer: still a DM");
         assert!(direct["!ines:mx.test"], "a plain DM stays a DM");
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    #[tokio::test]
+    /// A room only you are in reads "Notes to self", as in Beeper, whatever
+    /// it is named, and stays in Chats; a room everyone left keeps their
+    /// names (#114).
+    async fn rooms_only_you_are_in_are_notes_to_self() {
+        use matrix_sdk::test_utils::mocks::MatrixMockServer;
+        use serde_json::json;
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let loom = super::LoomClient::new(client.clone(), std::env::temp_dir());
+        let me = client.user_id().unwrap().to_string();
+        let member = |id: &str, membership: &str, name: &str| json!({"type": "m.room.member", "state_key": id,
+            "sender": id, "event_id": format!("${id}{membership}"), "origin_server_ts": 1,
+            "content": {"membership": membership, "displayname": name}});
+        let named = json!({"type": "m.room.name", "state_key": "", "sender": me, "event_id": "$n",
+            "origin_server_ts": 1, "content": {"name": "Notes"}});
+        let solo = |extra: Vec<serde_json::Value>| {
+            let mut events = vec![member(&me, "join", "Me")];
+            events.extend(extra);
+            json!({"state": {"events": events}, "summary": {"m.joined_member_count": 1, "m.invited_member_count": 0}})
+        };
+        server.mock_sync().respond_with_code_and_json(200, json!({"next_batch": "s1", "rooms": {"join": {
+            "!notes:loom.test": solo(vec![named]),
+            "!blank:loom.test": solo(vec![]),
+            "!left:loom.test": solo(vec![member("@alice:loom.test", "leave", "Alice Example")]),
+        }}})).mount().await;
+        client.sync_once(Default::default()).await.unwrap();
+        let mut rows = std::collections::HashMap::new();
+        for id in ["!notes:loom.test", "!blank:loom.test", "!left:loom.test"] {
+            let r = super::summarize(&loom.room(id).unwrap(), &serde_json::Value::Null).await;
+            rows.insert(id, (r.name, r.archived));
+        }
+        assert_eq!(rows["!notes:loom.test"], ("Notes to self".to_owned(), false));
+        assert_eq!(rows["!blank:loom.test"], ("Notes to self".to_owned(), false));
+        assert_eq!(rows["!left:loom.test"], ("Alice Example".to_owned(), true));
     }
 
     #[test]
