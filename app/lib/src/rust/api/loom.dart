@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'loom.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `bridge`, `current`, `init_native_logging`, `on_rt`, `preview`, `session`
+// These functions are ignored because they are not marked as `pub`: `bridge`, `current`, `init_native_logging`, `media`, `on_rt`, `preview`, `session`
 
 Future<String> beeperRequestCode({required String email}) =>
     RustLib.instance.api.crateApiLoomBeeperRequestCode(email: email);
@@ -418,16 +418,24 @@ class ReplyQuote {
   final String? senderName;
   final String? body;
 
+  /// The original's photo, video or file, for a thumbnail in the quote.
+  final MediaInfo? media;
+
   const ReplyQuote({
     required this.eventId,
     this.sender,
     this.senderName,
     this.body,
+    this.media,
   });
 
   @override
   int get hashCode =>
-      eventId.hashCode ^ sender.hashCode ^ senderName.hashCode ^ body.hashCode;
+      eventId.hashCode ^
+      sender.hashCode ^
+      senderName.hashCode ^
+      body.hashCode ^
+      media.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -437,7 +445,8 @@ class ReplyQuote {
           eventId == other.eventId &&
           sender == other.sender &&
           senderName == other.senderName &&
-          body == other.body;
+          body == other.body &&
+          media == other.media;
 }
 
 class RoomSummary {

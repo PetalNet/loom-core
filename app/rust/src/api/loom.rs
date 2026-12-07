@@ -86,6 +86,20 @@ fn bridge(b: loom_core::BridgeStatus) -> BridgeStatus {
     BridgeStatus { status: b.status, reason: b.reason, message: b.message }
 }
 
+fn media(m: loom_core::MediaInfo) -> MediaInfo {
+    MediaInfo {
+        source: m.source,
+        thumbnail: m.thumbnail,
+        filename: m.filename,
+        mimetype: m.mimetype,
+        width: m.width,
+        height: m.height,
+        size: m.size,
+        caption: m.caption,
+        duration_ms: m.duration_ms,
+    }
+}
+
 /// Tapback receipt step for one of this account's reactions (mock #5).
 pub struct Tapback {
     /// "sending", "sent", "delivered", "seen" or "failed".
@@ -107,6 +121,8 @@ pub struct ReplyQuote {
     pub sender: Option<String>,
     pub sender_name: Option<String>,
     pub body: Option<String>,
+    /// The original's photo, video or file, for a thumbnail in the quote.
+    pub media: Option<MediaInfo>,
 }
 
 pub struct TimelineEntry {
@@ -388,22 +404,13 @@ impl LoomSession {
                                 .into_iter()
                                 .map(|r| ReadReceipt { user_id: r.user_id, ts: r.ts })
                                 .collect(),
-                            media: i.media.map(|m| MediaInfo {
-                                source: m.source,
-                                thumbnail: m.thumbnail,
-                                filename: m.filename,
-                                mimetype: m.mimetype,
-                                width: m.width,
-                                height: m.height,
-                                size: m.size,
-                                caption: m.caption,
-                                duration_ms: m.duration_ms,
-                            }),
+                            media: i.media.map(media),
                             reply: i.reply.map(|r| ReplyQuote {
                                 event_id: r.event_id,
                                 sender: r.sender,
                                 sender_name: r.sender_name,
                                 body: r.body,
+                                media: r.media.map(media),
                             }),
                             thread_root: i.thread_root,
                             geo_uri: i.geo_uri,

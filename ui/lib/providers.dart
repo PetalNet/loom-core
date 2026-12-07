@@ -461,7 +461,12 @@ class RoomDrafts {
       final reply = m["reply"] as Map<String, Object?>?;
       return (
         text: m["text"]! as String,
-        reply: reply == null ? null : _eventFrom(reply),
+        // A reply saved without its event ID (an older build, or a local
+        // echo not yet sent) can't reach its original after a reload; keep
+        // the text and send it as a plain message instead.
+        reply: reply == null || reply["eid"] == null
+            ? null
+            : _eventFrom(reply),
       );
     }
     return (text: "", reply: null);
