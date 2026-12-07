@@ -1,7 +1,8 @@
 // Plain message bodies as the bridges send them, drawn in Loom's own type:
 // "mathematical" bold and italic letters (Instagram and Google Voice bridges
-// use them for names) become ordinary letters with a weight or slant, and
-// Markdown links become one short tappable link.
+// use them for names) become ordinary letters with a weight or slant,
+// Markdown links become one short tappable link, and bare web addresses
+// become tappable as written.
 import "package:flutter/gestures.dart";
 import "package:flutter_hooks/flutter_hooks.dart";
 import "package:material_ui/material_ui.dart";
@@ -78,6 +79,33 @@ bool isBridgeFallback(String text) {
 }
 
 final _mdLink = RegExp(r"\[([^\]\n]+)\]\((https?://[^)\s]+)\)");
+
+/// A Markdown link (label in group 1, URL in 2) or a bare web address.
+final _link = RegExp(
+  r"\[([^\]\n]+)\]\((https?://[^)\s]+)\)|https?://[^\s<>]+",
+  caseSensitive: false,
+);
+
+/// How much of a bare address [m] is the link: sentence punctuation after it
+/// is not, nor a closing bracket it never opened ("(see https://x.org/a)").
+int _bareEnd(Match m) {
+  final url = m[0]!;
+  var end = url.length;
+  while (end > 0) {
+    final c = url[end - 1];
+    if (".,;:!?'\"".contains(c)) {
+      end--;
+    } else if (c == ")" &&
+        "(".allMatches(url.substring(0, end)).length <
+            ")".allMatches(url.substring(0, end)).length) {
+      end--;
+    } else {
+      break;
+    }
+  }
+  return m.start + end;
+}
+
 final _styled = RegExp(r"[\u{1D400}-\u{1D7FF}\u210E]", unicode: true);
 
 /// A link's short form: its domain and path, without "www.", the query or
@@ -153,7 +181,7 @@ TextSpan bodySpan(
       ),
     );
   }
-  if (!text.contains("[") && !_styled.hasMatch(text)) {
+  if (!text.contains("[") && !text.contains("://") && !_styled.hasMatch(text)) {
     return TextSpan(text: text, style: style);
   }
   final spans = <InlineSpan>[];
@@ -189,15 +217,19 @@ TextSpan bodySpan(
   }
 
   var at = 0;
-  for (final m in _mdLink.allMatches(text)) {
+  for (final m in _link.allMatches(text)) {
+    if (m.start < at) continue;
+    final markdown = m[2] != null;
+    final end = markdown ? m.end : _bareEnd(m);
+    final target = markdown ? m[2]! : text.substring(m.start, end);
     plainRun(text.substring(at, m.start));
-    final uri = Uri.tryParse(m[2]!);
+    final uri = Uri.tryParse(target);
     final tap = uri != null && uri.host.isNotEmpty
         ? recognizerFor?.call(uri)
         : null;
     spans.add(
       TextSpan(
-        text: unstyled(_label(m)),
+        text: markdown ? unstyled(_label(m)) : target,
         style: TextStyle(
           color: link,
           decoration: tap != null ? TextDecoration.underline : null,
@@ -206,7 +238,7 @@ TextSpan bodySpan(
         recognizer: tap,
       ),
     );
-    at = m.end;
+    at = end;
   }
   plainRun(text.substring(at));
   return TextSpan(style: style, children: spans);

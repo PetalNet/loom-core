@@ -28,4 +28,40 @@ void main() {
     expect(span.toPlainText(), "bad ok");
     expect(urls, [Uri.parse("https://example.org")]);
   });
+
+  test("bare web addresses link as written, without trailing punctuation", () {
+    final urls = <Uri>[];
+    final taps = <TapGestureRecognizer>[];
+    addTearDown(() {
+      for (final t in taps) {
+        t.dispose();
+      }
+    });
+    const raw =
+        "https://www.androidauthority.com/google-messages-web-3742511/\n"
+        "See https://example.org/a. Or (https://example.org/b), "
+        "https://en.wikipedia.org/wiki/Loom_(disambiguation)! "
+        "and [docs](https://example.org/c) ftp://no.example";
+    final span = bodySpan(
+      raw,
+      const TextStyle(),
+      recognizerFor: (uri) {
+        urls.add(uri);
+        final tap = TapGestureRecognizer();
+        taps.add(tap);
+        return tap;
+      },
+    );
+    expect(
+      span.toPlainText(),
+      raw.replaceFirst("[docs](https://example.org/c)", "docs"),
+    );
+    expect(urls.map((u) => u.toString()), [
+      "https://www.androidauthority.com/google-messages-web-3742511/",
+      "https://example.org/a",
+      "https://example.org/b",
+      "https://en.wikipedia.org/wiki/Loom_(disambiguation)",
+      "https://example.org/c",
+    ]);
+  });
 }
