@@ -55,6 +55,16 @@ class _Counting extends MockLoom {
   }
 }
 
+class _Replies extends MockLoom {
+  final targets = <String>[];
+  @override
+  Future<void> reply({
+    required String roomId,
+    required String itemId,
+    required String body,
+  }) async => targets.add(itemId);
+}
+
 class _SameNames extends MockLoom {
   @override
   Stream<List<RoomSummary>> rooms() => Stream.value([
@@ -429,6 +439,39 @@ void main() {
     await open(p.routes.first.roomId);
     check(tester.widget<TextField>(field).controller!.text)
         .equals("Unsent on first route");
+  });
+  testWidgets("a reply draft from an earlier session reaches its original", (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final store = await SharedPreferences.getInstance();
+    final session = _Replies();
+    final p = session.book.contacts.firstWhere((p) => p.id == "theo");
+    final room = p.routes.single.roomId;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel("com.llfbandit.record/messages"), (_) async => null,
+    );
+    // Item IDs only hold for one timeline session; the event ID does not change.
+    RoomDrafts(store, session.userId()).write(room, "On it", (
+      roomId: room, id: "item-from-last-session", eventId: r"$photo",
+      body: "Photo", time: DateTime(2026, 12, 6), delivery: Delivery.received,
+      readAt: null, reactions: {}, media: null, reply: null, readers: [],
+      rejected: null, myReactions: {}, tapbacks: {}, geo: null, sender: null,
+      senderName: null, senderAvatar: null,
+    ));
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        deviceSettingsProvider.overrideWithValue(store),
+        accountProvider.overrideWithBuild((_, _) => session),
+      ],
+      child: MaterialApp(home: Conversation(
+        session: session, person: p, initialRoom: room, tick: () {},
+      )),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip("Send message"));
+    await tester.pumpAndSettle();
+    check(session.targets).deepEquals([r"$photo"]);
   });
   testWidgets("completing a shortcode preserves text after the cursor", (tester) async {
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(

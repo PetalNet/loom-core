@@ -56,6 +56,8 @@ abstract interface class LoomSession {
   Stream<List<Typer>> typing({required String roomId});
   Future<void> setMuted({required String roomId, required bool on});
   Future<void> markUnread({required String roomId});
+
+  /// [itemId] is the original's item ID or, when it has one, its event ID.
   Future<void> reply({
     required String roomId,
     required String itemId,
