@@ -88,6 +88,7 @@ class _SameNames extends MockLoom {
   Stream<List<RoomSummary>> rooms() => Stream.value([
     for (final id in ["!one:x", "!two:x"])
       RoomSummary(
+        faces: const [],
         id: id,
         name: "Alex",
         unread: BigInt.one,
@@ -655,6 +656,7 @@ void main() {
       bool direct = true,
       bool archived = false,
     }) => RoomSummary(
+      faces: const [],
       id: id,
       name: name,
       lastTs: BigInt.from(ts),

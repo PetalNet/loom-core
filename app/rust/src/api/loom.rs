@@ -49,6 +49,9 @@ pub struct RoomSummary {
     pub local_bridge: Option<String>,
     /// The room's (or DM partner's) avatar, a source for `media_bytes`.
     pub avatar: Option<String>,
+    /// A group without an avatar: up to two of its people, most recently
+    /// active first, for a stacked-faces avatar.
+    pub faces: Vec<Typer>,
 }
 
 /// Someone typing; `avatar` is a media source for `LoomSession.mediaBytes`.
@@ -352,6 +355,7 @@ impl LoomSession {
                             archived: r.archived,
                             local_bridge: r.local_bridge,
                             avatar: r.avatar,
+                            faces: r.faces.into_iter().map(|t| Typer { user_id: t.user_id, name: t.name, avatar: t.avatar }).collect(),
                         })
                         .collect(),
                 );
