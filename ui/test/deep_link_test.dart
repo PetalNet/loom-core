@@ -1,0 +1,63 @@
+import "package:flutter_test/flutter_test.dart";
+import "package:hooks_riverpod/hooks_riverpod.dart";
+import "package:loom_ui_shell/conversation.dart";
+import "package:loom_ui_shell/inbox.dart";
+import "package:loom_ui_shell/main.dart" show LoomApp;
+import "package:loom_ui_shell/mock.dart";
+import "package:loom_ui_shell/providers.dart";
+import "package:loom_ui_shell/splash.dart";
+
+// Opening a room's URL on a cold start (Parker, 12-06): the inbox page sits
+// offstage under the room page, where its splash never leaves. Only splashes
+// on screen may hold the page's splash, or the web app never shows.
+void main() {
+  Future<void> open(
+    WidgetTester t,
+    String path,
+    Future<MockLoom?> Function() account,
+  ) async {
+    t.platformDispatcher.defaultRouteNameTestValue = path;
+    addTearDown(t.platformDispatcher.clearDefaultRouteNameTestValue);
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [accountProvider.overrideWithBuild((_, _) => account())],
+        child: const LoomApp(),
+      ),
+    );
+    await t.pump();
+    expect(Splash.onScreen, greaterThan(0), reason: "starts on the splash");
+    await t.pump(const Duration(milliseconds: 300));
+    await t.pumpAndSettle();
+  }
+
+  Future<T> later<T>(T value) =>
+      Future.delayed(const Duration(milliseconds: 200), () => value);
+
+  testWidgets("a room link signed out ends on sign-in, not the splash", (
+    t,
+  ) async {
+    await open(t, "/room/!x:example.org", () => later(null));
+    expect(Splash.onScreen, 0);
+  });
+
+  testWidgets("a room link opens that room once the session is up", (t) async {
+    final session = MockLoom();
+    final room = session.book.contacts
+        .firstWhere((p) => p.id == "ines")
+        .routes
+        .first
+        .roomId;
+    await open(t, "/room/$room", () => later(session));
+    expect(Splash.onScreen, 0);
+    expect(find.byType(Conversation), findsOneWidget);
+  });
+
+  testWidgets("a link to a room that isn't there falls back to the inbox", (
+    t,
+  ) async {
+    await open(t, "/room/!gone:example.org", () => later(MockLoom()));
+    expect(Splash.onScreen, 0);
+    expect(find.byType(Inbox), findsOneWidget);
+    expect(find.byType(Conversation), findsNothing);
+  });
+}
