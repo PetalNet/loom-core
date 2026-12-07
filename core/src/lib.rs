@@ -146,6 +146,9 @@ pub struct RoomSummary {
     pub is_bridge_bot: bool,
     /// Tagged `m.favourite`: Loom shows these as pinned.
     pub favourite: bool,
+    /// The `order` of the `m.favourite` tag: Beeper's pin order, lowest
+    /// first (spec: rooms sort by it ascending; unordered pins go last).
+    pub pin_order: Option<f64>,
     /// Tagged `m.lowpriority`: Loom's Low folder.
     pub low_priority: bool,
     /// The user muted this room's notifications (a push rule).
@@ -1827,6 +1830,9 @@ async fn summarize(room: &matrix_sdk::Room, accounts: &serde_json::Value) -> Roo
         server: bridge.server,
         is_bridge_bot: bridge.bot,
         favourite: room.is_favourite(),
+        pin_order: room.tags().await.ok().flatten().and_then(|t| {
+            t.get(&matrix_sdk::ruma::events::tag::TagName::Favorite).and_then(|i| i.order)
+        }),
         low_priority: room.is_low_priority(),
         muted: room.user_defined_notification_mode().await
             == Some(matrix_sdk::notification_settings::RoomNotificationMode::Mute),
@@ -2277,7 +2283,7 @@ mod tests {
         let me = client.user_id().unwrap().to_string();
         let own = json!({"type": "m.room.member", "state_key": me, "sender": me, "event_id": "$own",
             "origin_server_ts": 1, "content": {"membership": "join"}});
-        let pin = json!({"events": [{"type": "m.tag", "content": {"tags": {"m.favourite": {}}}}]});
+        let pin = json!({"events": [{"type": "m.tag", "content": {"tags": {"m.favourite": {"order": 0.25}}}}]});
         server.mock_sync().respond_with_code_and_json(200, json!({"next_batch": "s1", "rooms": {"join": {
             "!x:ba_test.local-gvoice.localhost": {"state": {"events": [own]}},
             "!pinned:ba_test.local-gvoice.localhost": {"state": {"events": [own]}, "account_data": pin},
@@ -2296,6 +2302,9 @@ mod tests {
         assert_eq!(row("!x:ba_test.local-gvoice.localhost"), (Some("gvoice"), false, false));
         assert_eq!(row("!pinned:ba_test.local-gvoice.localhost"), (Some("gvoice"), true, false));
         assert_eq!(row("!pinned:loom.test"), (None, true, false));
+        // Beeper's pin order rides on the tag; unpinned rooms have none.
+        let order = |id: &str| rows.iter().find(|r| r.id == id).unwrap().pin_order;
+        assert_eq!((order("!pinned:loom.test"), order("!x:ba_test.local-gvoice.localhost")), (Some(0.25), None));
         // An unpinned room everyone left with nothing in it is still junk.
         assert_eq!(row("!junk:loom.test"), (None, false, true));
     }

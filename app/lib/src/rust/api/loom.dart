@@ -479,6 +479,9 @@ class RoomSummary {
   /// Tagged `m.favourite` (pinned).
   final bool favourite;
 
+  /// Beeper's pin order (`m.favourite` tag `order`), lowest first.
+  final double? pinOrder;
+
   /// Tagged `m.lowpriority`.
   final bool lowPriority;
   final bool muted;
@@ -511,6 +514,7 @@ class RoomSummary {
     this.server,
     required this.isBridgeBot,
     required this.favourite,
+    this.pinOrder,
     required this.lowPriority,
     required this.muted,
     required this.archived,
@@ -538,6 +542,7 @@ class RoomSummary {
       server.hashCode ^
       isBridgeBot.hashCode ^
       favourite.hashCode ^
+      pinOrder.hashCode ^
       lowPriority.hashCode ^
       muted.hashCode ^
       archived.hashCode ^
@@ -567,6 +572,7 @@ class RoomSummary {
           server == other.server &&
           isBridgeBot == other.isBridgeBot &&
           favourite == other.favourite &&
+          pinOrder == other.pinOrder &&
           lowPriority == other.lowPriority &&
           muted == other.muted &&
           archived == other.archived &&
