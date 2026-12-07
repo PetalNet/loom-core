@@ -511,6 +511,25 @@ void main() {
     await tester.pumpAndSettle();
     check(session.targets).deepEquals([r"$photo"]);
   });
+  test("a reply draft saved without an event ID keeps only its text", () async {
+    SharedPreferences.setMockInitialValues({
+      // The format earlier builds wrote: no "eid" on the reply.
+      "flutter.draft.${jsonEncode(["@me:x", "!room:x"])}": jsonEncode({
+        "text": "On it",
+        "reply": {
+          "id": "item-from-last-session",
+          "room": "!room:x",
+          "body": "Photo",
+          "ts": 0,
+          "d": "received",
+        },
+      }),
+    });
+    final store = await SharedPreferences.getInstance();
+    final draft = RoomDrafts(store, "@me:x").read("!room:x");
+    check(draft.text).equals("On it");
+    check(draft.reply).isNull();
+  });
   testWidgets("completing a shortcode preserves text after the cursor", (tester) async {
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel("com.llfbandit.record/messages"), (_) async => null,
