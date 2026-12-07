@@ -56,6 +56,54 @@ void main() {
     expect(find.text("bubble"), findsNothing);
     expect(find.textContaining("Google Messages for web"), findsOneWidget);
   });
+  testWidgets("a link with trackers gets a shield that opens the details", (
+    t,
+  ) async {
+    await show(t, "$article?utm_source=x&fbclid=y", whole: true);
+    expect(find.text("REMOVED"), findsNothing);
+    await t.tap(find.byTooltip("Link details"));
+    await t.pump();
+    expect(find.text("REMOVED"), findsOneWidget);
+    expect(find.text("utm_source, fbclid"), findsOneWidget);
+    expect(find.text("SENT"), findsNothing);
+    expect(find.text("Open clean link"), findsOneWidget);
+    await t.tap(find.byTooltip("Hide link details"));
+    await t.pump();
+    expect(find.text("REMOVED"), findsNothing);
+  });
+  testWidgets("a clean link has no shield", (t) async {
+    await show(t, article, whole: true);
+    expect(find.byTooltip("Link details"), findsNothing);
+  });
+  testWidgets("a link that lands on another site shows where it goes", (
+    t,
+  ) async {
+    await t.runAsync(() async {
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: LinkCard(
+              session: _Redirecting(),
+              uri: Uri.parse("https://share.google/x7Kq2"),
+              whole: true,
+              own: false,
+              bubble: const Text("bubble"),
+            ),
+          ),
+        ),
+      );
+      for (var i = 0; i < 20; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        await t.pump();
+      }
+    });
+    await t.tap(find.byTooltip("Link details"));
+    await t.pump();
+    expect(find.text("https://share.google/x7Kq2"), findsOneWidget);
+    expect(find.text("REALLY GOES TO"), findsOneWidget);
+    expect(find.text("REMOVED"), findsNothing);
+    expect(find.text("Open link"), findsOneWidget);
+  });
   testWidgets("without a preview the bubble's own link stays", (t) async {
     await show(t, "https://example.org/nothing", whole: true);
     expect(find.text("bubble"), findsOneWidget);
@@ -81,6 +129,7 @@ void main() {
         final p = (await fetchLinkPreview(
           service(200, {
             "final_url": "https://news.example/story",
+            "removed": ["utm_source"],
             "title": "Story",
             "site_name": "News",
             "image": "/_preview/image/abc",
@@ -90,6 +139,7 @@ void main() {
         ))!;
         expect(p.url, Uri.parse("https://news.example/story"));
         expect(p.title, "Story");
+        expect(p.removed, ["utm_source"]);
         expect(p.image, [1, 2, 3]);
         expect(
           asked.first.queryParameters["url"],
@@ -127,4 +177,16 @@ void main() {
       },
     );
   });
+}
+
+/// A short link the service followed to another site.
+class _Redirecting extends MockLoom {
+  @override
+  Future<LinkPreview?> linkPreview({required String url}) async => (
+    url: Uri.parse("https://www.androidauthority.com/story-3742511/"),
+    removed: const <String>[],
+    title: "Story",
+    siteName: null,
+    image: null,
+  );
 }

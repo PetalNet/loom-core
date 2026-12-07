@@ -372,7 +372,7 @@ class MockLoom implements LoomSession, EventAnnotations {
       id: "june-link",
       roomId: _people.firstWhere((p) => p.id == "june").routes.first.roomId,
       time: day.add(const Duration(minutes: 549)),
-      body: "https://www.androidauthority.com/google-messages-web-new-ui-rcs-group-controls-3742511/",
+      body: "https://www.androidauthority.com/google-messages-web-new-ui-rcs-group-controls-3742511/?utm_source=share&utm_medium=social&fbclid=IwAR0x",
       delivery: Delivery.received,
       readAt: null,
       reactions: const <String, List<String>>{},
@@ -897,7 +897,8 @@ class MockLoom implements LoomSession, EventAnnotations {
     final uri = Uri.parse(url);
     if (uri.host != "www.androidauthority.com") return null;
     return (
-      url: uri,
+      url: Uri.parse(url.split("?").first),
+      removed: [...uri.queryParameters.keys],
       title: "Google Messages for web could get a new UI, RCS group "
           "controls, and mentions",
       siteName: "Android Authority",

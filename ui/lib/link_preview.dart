@@ -44,6 +44,7 @@ Future<LinkPreview?> fetchLinkPreview(
   if (title == null && bytes == null) return null;
   return (
     url: Uri.parse(json["final_url"] as String? ?? url),
+    removed: [...?(json["removed"] as List<Object?>?)?.whereType<String>()],
     title: title,
     siteName: json["site_name"] as String?,
     image: bytes,
