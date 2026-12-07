@@ -242,6 +242,28 @@ void main() {
     check(find.text("📷 Photo")).findsNothing();
     check(find.descendant(of: find.byType(QuoteThumb), matching: find.byType(Image))).findsOne();
   });
+  test("a quoted file or untyped video is named for what it is", () {
+    check(
+      QuoteThumb.label(
+        const MediaInfo(source: "s", thumbnail: "t", filename: "report.pdf"),
+      ),
+    ).equals("report.pdf");
+    check(
+      QuoteThumb.label(
+        MediaInfo(
+          source: "s",
+          thumbnail: "t",
+          filename: "clip",
+          durationMs: BigInt.from(6000),
+        ),
+      ),
+    ).equals("Video");
+    check(
+      QuoteThumb.label(
+        const MediaInfo(source: "s", filename: "a.png", mimetype: "image/png"),
+      ),
+    ).equals("Photo");
+  });
   testWidgets("posterless video fits its bubble and opens on tap", (
     tester,
   ) async {

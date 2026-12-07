@@ -17,6 +17,7 @@ class MediaView extends HookWidget {
     required this.session,
     required this.media,
     this.onOpen,
+    this.onTap,
     this.radius = 12,
     super.key,
   });
@@ -30,6 +31,10 @@ class MediaView extends HookWidget {
   /// opens a plain full-size view.
   final VoidCallback? onOpen;
 
+  /// Called on every tap of the tile before it opens, such as to show its
+  /// time under it.
+  final VoidCallback? onTap;
+
   @override
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
     super.debugFillProperties(properties);
@@ -37,6 +42,7 @@ class MediaView extends HookWidget {
       ..add(DiagnosticsProperty<LoomSession>("session", session))
       ..add(DiagnosticsProperty<MediaInfo>("media", media))
       ..add(ObjectFlagProperty<VoidCallback?>.has("onOpen", onOpen))
+      ..add(ObjectFlagProperty<VoidCallback?>.has("onTap", onTap))
       ..add(DoubleProperty("radius", radius));
   }
 
@@ -126,7 +132,10 @@ class MediaView extends HookWidget {
         aspectRatio: size.aspectRatio,
         child: switch (data) {
           _ when !_visual => GestureDetector(
-            onTap: onOpen,
+            onTap: () {
+              onTap?.call();
+              onOpen?.call();
+            },
             child: const ColoredBox(
               color: Colors.black,
               child: Center(
@@ -139,7 +148,10 @@ class MediaView extends HookWidget {
             ),
           ),
           AsyncSnapshot(:final Uint8List data) => GestureDetector(
-            onTap: onOpen ?? () => _open(c),
+            onTap: () {
+              onTap?.call();
+              (onOpen ?? () => _open(c))();
+            },
             child: Stack(
               fit: StackFit.expand,
               children: [
@@ -213,8 +225,6 @@ class MediaView extends HookWidget {
   );
 }
 
-/// The replied-to message inside the top of the bubble (Parker 12-02 20:55):
-/// sender's name and a coloured bar, then one line of the message.
 /// The original's photo or video poster in a reply: a rounded square
 /// thumbnail, or [fallback] while it loads, if it cannot, or for a file.
 class QuoteThumb extends HookWidget {
@@ -240,11 +250,13 @@ class QuoteThumb extends HookWidget {
   }
 
   /// What the quote says instead of the original's text: its caption, else
-  /// what it is.
+  /// what it is, else (a file with a thumbnail) its name.
   static String label(MediaInfo m) => switch (m.caption?.trim()) {
     final c? when c.isNotEmpty => c,
-    _ when (m.mimetype ?? "").startsWith("video/") => "Video",
-    _ => "Photo",
+    _ when (m.mimetype ?? "").startsWith("video/") || m.durationMs != null =>
+      "Video",
+    _ when (m.mimetype ?? "").startsWith("image/") => "Photo",
+    _ => m.filename,
   };
 
   static bool shows(MediaInfo m) =>
@@ -281,6 +293,8 @@ class QuoteThumb extends HookWidget {
   }
 }
 
+/// The replied-to message inside the top of the bubble (Parker 12-02 20:55):
+/// sender's name and a coloured bar, then one line of the message.
 class ReplyQuoteView extends StatelessWidget {
   const new({
     required this.quote,

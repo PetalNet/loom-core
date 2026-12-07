@@ -2162,10 +2162,13 @@ class _ConversationState extends ConsumerState<Conversation> {
             session: widget.session,
             media: media,
             radius: 20,
-            onOpen: () {
-              setState(() => expanded = (e.roomId, e.id));
-              if (_viewable(media)) unawaited(openLightbox(e));
-            },
+            // Toggles like a text bubble's tap.
+            onTap: () => setState(
+              () => expanded = expanded == (e.roomId, e.id)
+                  ? null
+                  : (e.roomId, e.id),
+            ),
+            onOpen: _viewable(media) ? () => unawaited(openLightbox(e)) : null,
           ),
           // The caption is its own ordinary bubble under the tile.
           if (media.caption case final cap? when cap.trim().isNotEmpty) ...[
