@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The notification knot, inset to the size and place of the launcher's
+     colour knot (43% of the adaptive canvas), for Android 13 themed icons. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/loom_icon"
+    android:inset="27%" />
