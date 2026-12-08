@@ -401,8 +401,11 @@ class Timeline extends _$Timeline {
         );
       }
     }
-    return applyEdits(snapshots(session.timeline(roomId: roomId)))
-        .map((entries) => roomEvents(me, roomId, entries).lock);
+    var before = const <Event>[];
+    return applyEdits(snapshots(session.timeline(roomId: roomId))).map(
+      (entries) =>
+          (before = roomEvents(me, roomId, entries, before: before)).lock,
+    );
   }
 }
 

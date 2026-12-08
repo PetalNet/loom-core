@@ -410,6 +410,9 @@ class _ConversationState extends ConsumerState<Conversation> {
   (String, String)? _flash;
   Map<(String, String), GlobalKey> _rows = {};
 
+  /// Each row's last widget and the inputs it was built from (#100).
+  final _rowCache = <(String, String), (Object, Widget)>{};
+
   /// Newest event per room this device sent a read receipt for.
   final _readUpTo = <String, String>{};
 
@@ -1077,6 +1080,7 @@ class _ConversationState extends ConsumerState<Conversation> {
         if (e.delivery != Delivery.system)
           (e.roomId, e.id): _rows[(e.roomId, e.id)] ?? GlobalKey(),
     };
+    _rowCache.removeWhere((k, _) => !_rows.containsKey(k));
     final unread = unreadAtOpen > 0 && unreadAtOpen <= list.length
         ? list[list.length - unreadAtOpen]
         : null;
@@ -1306,7 +1310,22 @@ class _ConversationState extends ConsumerState<Conversation> {
                                       Delivery.read => "Read",
                                       _ => "Sent",
                                     };
-                              return Padding(
+                              // Everything the row draws from. While it is
+                              // unchanged the row's old widget is returned,
+                              // so a new snapshot or page doesn't rebuild
+                              // every row on screen (#100).
+                              final inputs = (
+                                e, prev, next, below, above, lines[i],
+                                original == null ? null : original == i - 1,
+                                facesAt[key]?.map((r) => "${r.userId}@${r.ts}").join(","),
+                                read, face, group, _flash == key,
+                                Theme.of(c), MediaQuery.sizeOf(c).width,
+                                dayLabel(e.time, DateTime.now()), p.routes.length,
+                              );
+                              if (_rowCache[key] case (final was, final w) when was == inputs) {
+                                return w;
+                              }
+                              final built = Padding(
                                 key: _rows[key],
                                 // Runs sit 2 dp apart, runs 8 dp.
                                 padding: EdgeInsets.only(
@@ -1550,6 +1569,8 @@ class _ConversationState extends ConsumerState<Conversation> {
                                   ),
                                 ),
                               );
+                              _rowCache[key] = (inputs, built);
+                              return built;
                         }
                         const edge = EdgeInsets.symmetric(horizontal: 16);
                         return RepaintBoundary(
