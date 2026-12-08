@@ -404,7 +404,9 @@ class Timeline extends _$Timeline {
     var before = const <Event>[];
     return applyEdits(snapshots(session.timeline(roomId: roomId))).map(
       (entries) =>
-          (before = roomEvents(me, roomId, entries, before: before)).lock,
+          // A fresh list nothing mutates later; wrapping it skips a copy of
+          // the whole history on every snapshot (#100).
+          (before = roomEvents(me, roomId, entries, before: before)).lockUnsafe,
     );
   }
 }
@@ -468,9 +470,7 @@ class RoomDrafts {
         // A reply saved without its event ID (an older build, or a local
         // echo not yet sent) can't reach its original after a reload; keep
         // the text and send it as a plain message instead.
-        reply: reply == null || reply["eid"] == null
-            ? null
-            : _eventFrom(reply),
+        reply: reply == null || reply["eid"] == null ? null : _eventFrom(reply),
       );
     }
     return (text: "", reply: null);
@@ -512,7 +512,8 @@ AsyncValue<IList<Event>> mergedConversation(
   final loaded = parts.where((p) => p.hasValue);
   if (loaded.isEmpty && parts.isNotEmpty) return parts.first;
   return AsyncData(
-    byTime([for (final p in loaded) p.requireValue.unlockView]).lock,
+    // byTime returns a fresh list or an already unmodifiable view.
+    byTime([for (final p in loaded) p.requireValue.unlockView]).lockUnsafe,
   );
 }
 
