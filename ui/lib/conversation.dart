@@ -269,6 +269,38 @@ class _ConversationState extends ConsumerState<Conversation> {
   /// Newest event seen; only a newer one (not older history) lights the dot.
   String? seen;
 
+  /// The header says "Offline · reconnecting" only once sync has failed
+  /// twice in a row or for 10 s straight, and stops on its first success.
+  /// A single failed request, such as one cut off by the app pausing,
+  /// recovers on the next and shouldn't flash it.
+  bool offline = false;
+  int _syncFailures = 0;
+  Timer? _offlineSoon;
+
+  void _onSync(AsyncValue<String>? _, AsyncValue<String> sync) {
+    final failing =
+        sync.hasError ||
+        sync.value == "terminated" ||
+        (sync.value?.startsWith("error") ?? false);
+    if (!failing) {
+      if (sync.isLoading) return;
+      _syncFailures = 0;
+      _offlineSoon?.cancel();
+      _offlineSoon = null;
+      if (offline) setState(() => offline = false);
+      return;
+    }
+    _syncFailures++;
+    if (_syncFailures >= 2) {
+      _offlineSoon?.cancel();
+      if (!offline) setState(() => offline = true);
+      return;
+    }
+    _offlineSoon ??= Timer(const Duration(seconds: 10), () {
+      if (mounted && _syncFailures > 0) setState(() => offline = true);
+    });
+  }
+
   @override
   void initState() {
     super.initState();
@@ -291,6 +323,11 @@ class _ConversationState extends ConsumerState<Conversation> {
         return box != null && box.size.contains(box.globalToLocal(point));
       },
       onFiles: (files) => setState(() => picks.addAll(files)),
+    );
+    ref.listenManual(
+      syncStatusProvider(widget.session),
+      _onSync,
+      fireImmediately: true,
     );
     final rooms = ref.read(roomListProvider(widget.session)).value;
     final ids = {for (final r in widget.person.routes) r.roomId};
@@ -751,6 +788,7 @@ class _ConversationState extends ConsumerState<Conversation> {
 
   @override
   void dispose() {
+    _offlineSoon?.cancel();
     saveDraft();
     _stopPageListener();
     _stopAttachments();
@@ -1198,12 +1236,8 @@ class _ConversationState extends ConsumerState<Conversation> {
       for (final r in p.routes)
         ...?ref.watch(typingProvider(widget.session, r.roomId)).value,
     }.toList();
-    // Connection trouble lives in the header, in the error colour (stock1, 2).
-    final sync = ref.watch(syncStatusProvider(widget.session));
-    final offline =
-        sync.hasError ||
-        sync.value == "terminated" ||
-        (sync.value?.startsWith("error") ?? false);
+    // Connection trouble lives in the header, in the error colour (stock1,
+    // 2), once it has lasted ([offline]).
     return Scaffold(
       appBar: AppBar(
         toolbarHeight: 64,
@@ -2731,6 +2765,7 @@ class _ConversationState extends ConsumerState<Conversation> {
       ..add(FlagProperty("unreadBelow", value: unreadBelow, ifTrue: "unread below"))
       ..add(DiagnosticsProperty<GlobalKey>("firstUnread", firstUnread))
       ..add(DiagnosticsProperty<bool>("scrolledUp", scrolledUp))
+      ..add(FlagProperty("offline", value: offline, ifTrue: "offline"))
       ..add(DiagnosticsProperty<bool>("freshBelow", freshBelow))
       ..add(StringProperty("seen", seen))
       ..add(DiagnosticsProperty<bool>("uploading", uploading))
