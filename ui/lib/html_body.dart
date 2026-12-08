@@ -17,22 +17,38 @@ const monoFamily = "IBM Plex Mono";
 /// [html] as spans in [style], or null when it has no text to show. Text
 /// outside links goes through [bodySpan], so bare addresses still link and
 /// mathematical letters keep their weight and slant.
+///
+/// Spoilers are blocked out until [revealSpoilers]; [onSpoiler] is the tap
+/// on a blocked spoiler that should reveal them.
 TextSpan? htmlSpan(
   String html,
   TextStyle style, {
   required Color link,
   TapGestureRecognizer Function(Uri)? recognizerFor,
+  bool revealSpoilers = false,
+  GestureRecognizer? onSpoiler,
 }) {
-  final w = _Writer(style, link, recognizerFor)
+  final w = _Writer(style, link, recognizerFor, revealSpoilers, onSpoiler)
     ..children(parseFragment(html), const TextStyle());
   return w.out.isEmpty ? null : TextSpan(style: style, children: w.out);
 }
 
 class _Writer {
-  new(this.base, this.link, this.recognizerFor);
+  new(
+    this.base,
+    this.link,
+    this.recognizerFor,
+    this.revealSpoilers,
+    this.onSpoiler,
+  );
   final TextStyle base;
   final Color link;
   final TapGestureRecognizer Function(Uri)? recognizerFor;
+  final bool revealSpoilers;
+  final GestureRecognizer? onSpoiler;
+
+  /// Inside a spoiler that is still blocked out.
+  bool _hidden = false;
   final out = <InlineSpan>[];
 
   /// Line breaks owed before the next text, so blocks never leave a
@@ -102,7 +118,23 @@ class _Writer {
     if (s.isEmpty) return;
     _open();
     final href = _href;
-    if (href == null) {
+    if (_hidden) {
+      // A solid block in the text's own colour; the words stay in the span
+      // for layout but can't be read until the message is tapped.
+      out.add(
+        TextSpan(
+          text: s,
+          style: st.merge(
+            TextStyle(
+              color: const Color(0x00000000),
+              backgroundColor: _ink.withValues(alpha: .85),
+              decoration: TextDecoration.none,
+            ),
+          ),
+          recognizer: onSpoiler,
+        ),
+      );
+    } else if (href == null) {
       out.add(bodySpan(s, st, link: link, recognizerFor: recognizerFor));
     } else {
       final tap = href.host.isNotEmpty ? recognizerFor?.call(href) : null;
@@ -239,11 +271,17 @@ class _Writer {
       case "img":
         _text(n.attributes["alt"] ?? n.attributes["title"] ?? "", st);
       case "span" when n.attributes.containsKey("data-mx-spoiler"):
-        // Shown, not hidden: Loom has no reveal gesture yet.
-        children(
-          n,
-          st.merge(TextStyle(backgroundColor: _ink.withValues(alpha: .14))),
-        );
+        if (revealSpoilers) {
+          children(
+            n,
+            st.merge(TextStyle(backgroundColor: _ink.withValues(alpha: .14))),
+          );
+        } else {
+          final outer = _hidden;
+          _hidden = true;
+          children(n, st);
+          _hidden = outer;
+        }
       case "p" || "div" || "table" || "details" || "caption":
         _block(_gap);
         children(n, st);
