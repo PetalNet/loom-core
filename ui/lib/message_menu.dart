@@ -54,17 +54,13 @@ class PlainBubble extends StatelessWidget {
   @override
   Widget build(BuildContext c) {
     final s = Theme.of(c).colorScheme;
-    final style = type(
-      15,
-      FontWeight.w400,
-      own ? s.onPrimaryContainer : s.onSurface,
-    ).copyWith(height: 20 / 15);
+    final style = bubbleText(own ? s.onPrimaryContainer : s.onSurface);
     final rich = html == null
         ? null
         : htmlSpan(html!, style, link: own ? s.onPrimaryContainer : s.primary);
     return Container(
       constraints: const BoxConstraints(maxWidth: 480),
-      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+      padding: bubblePadding,
       decoration: BoxDecoration(
         color: own ? s.primaryContainer : s.surfaceContainerHigh,
         borderRadius: BorderRadius.circular(20),

@@ -62,22 +62,20 @@ class SelectBubble extends StatelessWidget {
   @override
   Widget build(BuildContext c) {
     final s = Theme.of(c).colorScheme;
-    final style = type(
-      15,
-      FontWeight.w400,
-      own ? s.onPrimaryContainer : s.onSurface,
-    ).copyWith(height: 20 / 15);
-    final cap = math.min(480, MediaQuery.sizeOf(c).width - 32) - 26;
+    final style = bubbleText(own ? s.onPrimaryContainer : s.onSurface);
+    final cap =
+        math.min<double>(480, MediaQuery.sizeOf(c).width - 32) -
+        bubblePadding.horizontal;
     final width =
         (TextPainter(
           text: TextSpan(text: text.text, style: style),
           textDirection: TextDirection.ltr,
           textScaler: MediaQuery.textScalerOf(c),
-        )..layout(maxWidth: cap.toDouble())).width.ceilToDouble() +
+        )..layout(maxWidth: cap)).width.ceilToDouble() +
         2;
     return Container(
-      width: width + 26,
-      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+      width: width + bubblePadding.horizontal,
+      padding: bubblePadding,
       decoration: BoxDecoration(
         color: own ? s.primaryContainer : s.surfaceContainerHigh,
         borderRadius: BorderRadius.circular(20),
