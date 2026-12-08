@@ -1932,9 +1932,16 @@ class _ConversationState extends ConsumerState<Conversation> {
                         if (widePicker)
                           SizedBox(width: 384, child: attachPanel),
                       ],
+                      // Beeper's + sits in a filled circle (Parker 12-08).
                       child: SizedBox(
                         height: 48,
                         child: IconButton(
+                          style: IconButton.styleFrom(
+                            fixedSize: const Size.square(48),
+                            backgroundColor: Theme.of(
+                              c,
+                            ).colorScheme.surfaceContainer,
+                          ),
                           tooltip: attaching && !widePicker
                               ? "Keyboard"
                               : "Attachments",
@@ -1954,7 +1961,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                             child: Icon(
                               attaching && !widePicker
                                   ? Symbols.keyboard_rounded
-                                  : Symbols.add_circle_rounded,
+                                  : Symbols.add_rounded,
                               size: 24,
                             ),
                           ),
@@ -2158,17 +2165,22 @@ class _ConversationState extends ConsumerState<Conversation> {
                                     4,
                                     15,
                                   ),
-                                  // The emoji button keeps its 48 px target
+                                  // The buttons keep their 48 px targets
                                   // without making the field taller.
-                                  suffixIconConstraints:
-                                      const BoxConstraints.tightFor(
-                                        width: 48,
-                                        height: 48,
-                                      ),
+                                  suffixIconConstraints: const BoxConstraints(
+                                    minHeight: 48,
+                                    maxHeight: 48,
+                                  ),
                                   enabledBorder: InputBorder.none,
                                   focusedBorder: InputBorder.none,
                                   border: InputBorder.none,
-                                  suffixIcon: MenuAnchor(
+                                  // Beeper's field (Parker 12-08): mic or
+                                  // send inside it; the emoji button only
+                                  // where there is no emoji keyboard.
+                                  suffixIcon: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                  if (canHover(c)) MenuAnchor(
                                     controller: emojiMenu,
                                     alignmentOffset: Offset(
                                       -emojiPopoverSize.width,
@@ -2225,67 +2237,76 @@ class _ConversationState extends ConsumerState<Conversation> {
                                       ),
                                     ),
                                   ),
+                                  ValueListenableBuilder(
+                                    valueListenable: _inputState,
+                                    builder: (c, state, _) {
+                                      final cs = Theme.of(c).colorScheme;
+                                      final typed = state.$1;
+                                      final (tip, icon, action) = recording
+                                          ? (
+                                              "Stop recording",
+                                              Symbols.stop_rounded,
+                                              capturing ? null : () => media(null),
+                                            )
+                                          : typed ||
+                                                kIsWeb ||
+                                                picks.isNotEmpty ||
+                                                document != null ||
+                                                voice != null
+                                          ? (
+                                              "Send message",
+                                              Symbols.arrow_upward_rounded,
+                                              sending
+                                                  ? null
+                                                  : picks.isNotEmpty ||
+                                                        document != null ||
+                                                        voice != null
+                                                  ? sendDraft
+                                                  : typed
+                                                  ? send
+                                                  : null,
+                                            )
+                                          : (
+                                              "Record voice",
+                                              Symbols.mic_rounded,
+                                              capturing || sending ? null : () => media(null),
+                                            );
+                                      if (icon == Symbols.mic_rounded) {
+                                        return IconButton(
+                                          tooltip: tip,
+                                          color: muted(c),
+                                          onPressed: action,
+                                          icon: Icon(icon, size: 22),
+                                        );
+                                      }
+                                      return SizedBox.square(
+                                        dimension: 48,
+                                        child: Center(
+                                          child: IconButton.filled(
+                                            tooltip: tip,
+                                            style: IconButton.styleFrom(
+                                              fixedSize: const Size.square(40),
+                                              backgroundColor: cs.primaryContainer,
+                                              foregroundColor: cs.onPrimaryContainer,
+                                              disabledBackgroundColor: cs.primaryContainer,
+                                              disabledForegroundColor: cs.onPrimaryContainer
+                                                  .withValues(alpha: .5),
+                                            ),
+                                            onPressed: action,
+                                            icon: Icon(icon, size: 22),
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ],
                           ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    ValueListenableBuilder(
-                      valueListenable: _inputState,
-                      builder: (c, state, _) {
-                        final cs = Theme.of(c).colorScheme;
-                        final typed = state.$1;
-                        final (tip, icon, action) = recording
-                            ? (
-                                "Stop recording",
-                                Symbols.stop_rounded,
-                                capturing ? null : () => media(null),
-                              )
-                            : typed ||
-                                  kIsWeb ||
-                                  picks.isNotEmpty ||
-                                  document != null ||
-                                  voice != null
-                            ? (
-                                "Send message",
-                                Symbols.arrow_upward_rounded,
-                                sending
-                                    ? null
-                                    : picks.isNotEmpty ||
-                                          document != null ||
-                                          voice != null
-                                    ? sendDraft
-                                    : typed
-                                    ? send
-                                    : null,
-                              )
-                            : (
-                                "Record voice",
-                                Symbols.mic_rounded,
-                                capturing || sending ? null : () => media(null),
-                              );
-                        return SizedBox.square(
-                          dimension: 48,
-                          child: Center(
-                            child: IconButton.filled(
-                              tooltip: tip,
-                              style: IconButton.styleFrom(
-                                fixedSize: const Size.square(40),
-                                backgroundColor: cs.primaryContainer,
-                                foregroundColor: cs.onPrimaryContainer,
-                                disabledBackgroundColor: cs.primaryContainer,
-                                disabledForegroundColor: cs.onPrimaryContainer
-                                    .withValues(alpha: .5),
-                              ),
-                              onPressed: action,
-                              icon: Icon(icon, size: 22),
-                            ),
-                          ),
-                        );
-                      },
                     ),
                   ],
                 ),
