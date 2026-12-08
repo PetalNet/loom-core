@@ -134,10 +134,12 @@ class NetworkPage extends ConsumerWidget {
   @override
   Widget build(BuildContext c, WidgetRef ref) {
     final options = ref.watch(networkOptionsProvider(network));
+    // The same rounded cards as Settings, so hover follows their corners
+    // (#53).
     Widget option(NetworkOption key, String title, {String? detail}) =>
-        SwitchListTile(
-          title: Text(title),
-          subtitle: detail == null ? null : Text(detail),
+        SettingsRow(
+          title,
+          detail: detail,
           value: options.contains(key),
           onChanged: (v) => ref
               .read(networkOptionsProvider(network).notifier)
@@ -159,23 +161,25 @@ class NetworkPage extends ConsumerWidget {
                 ],
               ),
             ),
-            const Section("Inbox"),
-            option(NetworkOption.inAll, "Show in All Chats"),
-            option(NetworkOption.icon, "Show network icon"),
-            option(NetworkOption.colour, "Colour network icon"),
-            if (network == Network.discord || network == Network.slack)
+            SettingsGroup("Inbox", [
+              option(NetworkOption.inAll, "Show in All Chats"),
+              option(NetworkOption.icon, "Show network icon"),
+              option(NetworkOption.colour, "Colour network icon"),
+              if (network == Network.discord || network == Network.slack)
+                option(
+                  NetworkOption.servers,
+                  "Show servers",
+                  detail: "Include the server name in channel previews.",
+                ),
+            ]),
+            SettingsGroup("Alerts", [
               option(
-                NetworkOption.servers,
-                "Show servers",
-                detail: "Include the server name in channel previews.",
+                NetworkOption.notifications,
+                "Notifications",
+                detail:
+                    "Saved on this device. Push delivery is not connected yet.",
               ),
-            const Section("Alerts"),
-            option(
-              NetworkOption.notifications,
-              "Notifications",
-              detail:
-                  "Saved on this device. Push delivery is not connected yet.",
-            ),
+            ]),
           ],
         ),
       ),
