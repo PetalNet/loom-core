@@ -84,6 +84,17 @@ class Lightbox extends HookWidget {
     final pager = usePageController(initialPage: initial);
     final scale = useState<double>(1);
     final view = useState<Rect?>(null);
+    // What Save, Share or Copy did, in place of the subtitle for a few
+    // seconds (no snackbars, Eli).
+    final notice = useState<String?>(null);
+    useEffect(() {
+      if (notice.value == null) return null;
+      final t = Timer(const Duration(seconds: 4), () => notice.value = null);
+      return t.cancel;
+    }, [notice.value]);
+    void say(String text) {
+      if (c.mounted) notice.value = text;
+    }
     final e = items[page.value];
     final media = e.media!;
     final zoomed = scale.value > 1.02;
@@ -99,7 +110,7 @@ class Lightbox extends HookWidget {
       if (items.length > 1) "${page.value + 1} of ${items.length}",
     ].join(" · ");
     void close() => Navigator.pop(c);
-    void info() => unawaited(_info(c, e));
+    void info() => unawaited(_info(c, e, say));
     void act(ValueChanged<Event> f) {
       close();
       f(e);
@@ -196,7 +207,7 @@ class Lightbox extends HookWidget {
                                       style: type(16, FontWeight.w500, white),
                                     ),
                                     Text(
-                                      subtitle,
+                                      notice.value ?? subtitle,
                                       style: type(
                                         12,
                                         FontWeight.w400,
@@ -211,8 +222,8 @@ class Lightbox extends HookWidget {
                                 iconColor: white,
                                 onSelected: (v) => switch (v) {
                                   "Info" => info(),
-                                  "Copy image" => unawaited(_copy(c, e)),
-                                  _ => unawaited(_save(c, e)),
+                                  "Copy image" => unawaited(_copy(e, say)),
+                                  _ => unawaited(_save(e, say)),
                                 },
                                 itemBuilder: (_) => [
                                   for (final v in [
@@ -330,12 +341,12 @@ class Lightbox extends HookWidget {
                                   (
                                     "Share",
                                     Symbols.share_rounded,
-                                    () => unawaited(_share(c, e)),
+                                    () => unawaited(_share(e, say)),
                                   ),
                                   (
                                     "Save",
                                     Symbols.download_rounded,
-                                    () => unawaited(_save(c, e)),
+                                    () => unawaited(_save(e, say)),
                                   ),
                                 ])
                                   TextButton.icon(
@@ -371,14 +382,7 @@ class Lightbox extends HookWidget {
 
   String _mime(MediaInfo m) => m.mimetype ?? "image/jpeg";
 
-  void _toast(BuildContext c, String text) {
-    if (!c.mounted) return;
-    ScaffoldMessenger.maybeOf(c)
-      ?..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(text)));
-  }
-
-  Future<void> _save(BuildContext c, Event e) async {
+  Future<void> _save(Event e, ValueChanged<String> say) async {
     try {
       final m = e.media!;
       final file = XFile.fromData(
@@ -395,13 +399,13 @@ class Lightbox extends HookWidget {
             await getApplicationDocumentsDirectory();
         await file.saveTo("${dir.path}/${m.filename}");
       }
-      if (c.mounted) _toast(c, "Saved ${m.filename}");
+      say("Saved ${m.filename}");
     } on Object {
-      if (c.mounted) _toast(c, "Could not save this photo.");
+      say("Could not save this photo.");
     }
   }
 
-  Future<void> _share(BuildContext c, Event e) async {
+  Future<void> _share(Event e, ValueChanged<String> say) async {
     try {
       final m = e.media!;
       final result = await SharePlus.instance.share(
@@ -416,28 +420,30 @@ class Lightbox extends HookWidget {
           fileNameOverrides: [m.filename],
         ),
       );
-      if (result.status == ShareResultStatus.unavailable && c.mounted) {
-        _toast(c, "Sharing isn't available here. Use Save instead.");
+      if (result.status == ShareResultStatus.unavailable) {
+        say("Sharing isn't available here. Use Save instead.");
       }
     } on Object {
-      if (c.mounted) {
-        _toast(c, "Sharing isn't available here. Use Save instead.");
-      }
+      say("Sharing isn't available here. Use Save instead.");
     }
   }
 
-  Future<void> _copy(BuildContext c, Event e) async {
+  Future<void> _copy(Event e, ValueChanged<String> say) async {
     try {
       await copyImage(await _bytes(e));
-      if (c.mounted) _toast(c, "Image copied");
+      say("Image copied");
     } on Object {
-      if (c.mounted) _toast(c, "Could not copy this image.");
+      say("Could not copy this image.");
     }
   }
 
   /// The Info sheet (lbinfo): quick actions, then what Loom knows about the
   /// file and how it arrived. Rows only show for data Loom actually has.
-  Future<void> _info(BuildContext c, Event e) => showModalBottomSheet<void>(
+  Future<void> _info(
+    BuildContext c,
+    Event e,
+    ValueChanged<String> say,
+  ) => showModalBottomSheet<void>(
     context: c,
     showDragHandle: true,
     isScrollControlled: true,
@@ -495,7 +501,7 @@ class Lightbox extends HookWidget {
                         canCopyImage
                             ? () {
                                 Navigator.pop(s);
-                                unawaited(_copy(c, e));
+                                unawaited(_copy(e, say));
                               }
                             : null,
                       ),

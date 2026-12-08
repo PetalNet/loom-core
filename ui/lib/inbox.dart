@@ -44,6 +44,9 @@ class Inbox extends HookConsumerWidget {
     final filter = useState(search ? "All" : "Chats");
     final query = useState("");
     final pressed = useState<String?>(null);
+    // The chat whose last menu action failed: its row says so in place of
+    // its preview until the next action (no snackbars, Eli).
+    final failed = useState<String?>(null);
     final scroll = useScrollController();
     // Local to the fixture session; no receipt is sent.
     final read = useState<ISet<String>>(const ISetConst({}));
@@ -197,6 +200,7 @@ class Inbox extends HookConsumerWidget {
         canArchive: true,
       );
       if (picked == null) return;
+      failed.value = null;
       final rooms = r.contact.routes.map((e) => e.roomId).toList();
       try {
         for (final id in rooms) {
@@ -220,11 +224,7 @@ class Inbox extends HookConsumerWidget {
           if (picked == ChatAction.read && r.unread == 0) break;
         }
       } on Object {
-        if (c.mounted) {
-          ScaffoldMessenger.maybeOf(c)?.showSnackBar(
-            const SnackBar(content: Text("Not saved. Check the connection.")),
-          );
-        }
+        if (c.mounted) failed.value = r.contact.id;
       }
     }
 
@@ -346,6 +346,7 @@ class Inbox extends HookConsumerWidget {
                                   preview: r.latest.body,
                                   unread: unread,
                                   delivery: r.latest.delivery,
+                                  failed: failed.value == r.contact.id,
                                 ),
                               ),
                             ],
@@ -512,6 +513,7 @@ class Inbox extends HookConsumerWidget {
                               unread: unread,
                               delivery: r.latest.delivery,
                               query: query.value,
+                              failed: failed.value == r.contact.id,
                             ),
                           ),
                         ],
@@ -671,6 +673,7 @@ class _RowText extends StatelessWidget {
     required this.unread,
     this.delivery = Delivery.received,
     this.query = "",
+    this.failed = false,
   });
   final String name;
   final DateTime time;
@@ -684,6 +687,9 @@ class _RowText extends StatelessWidget {
   /// Search text: matches in the name and preview are bold, so it is
   /// obvious why a row is listed.
   final String query;
+
+  /// A pin, mute or other menu change didn't save: the preview line says so.
+  final bool failed;
 
   @override
   Widget build(BuildContext c) {
@@ -727,6 +733,23 @@ class _RowText extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 2),
+        if (failed)
+          Row(
+            spacing: 4,
+            children: [
+              Icon(Symbols.error_rounded, size: 16, color: cs.error, fill: 1),
+              Expanded(
+                child: Text(
+                  "Not saved. Check the connection.",
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: type(14, FontWeight.w400, cs.error)
+                      .copyWith(letterSpacing: .25),
+                ),
+              ),
+            ],
+          )
+        else
         Row(
           children: [
             if (own && preview.trim().isNotEmpty) ...[
@@ -798,7 +821,8 @@ class _RowText extends StatelessWidget {
       ..add(StringProperty("preview", preview))
       ..add(IntProperty("unread", unread))
       ..add(EnumProperty<Delivery>("delivery", delivery))
-      ..add(StringProperty("query", query));
+      ..add(StringProperty("query", query))
+      ..add(FlagProperty("failed", value: failed, ifTrue: "failed"));
   }
 }
 
