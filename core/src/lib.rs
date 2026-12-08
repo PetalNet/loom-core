@@ -898,20 +898,39 @@ impl LoomClient {
             let _keep = cache.1;
             futures_util::pin_mut!(stream);
             let mut cache_open = true;
-            loop {
-                tokio::select! {
-                    diffs = stream.next() => {
-                        let Some(diffs) = diffs else { break };
-                        for d in diffs {
-                            d.apply(&mut items);
+            let mut ended = false;
+            while !ended {
+                // A page or a sync wakes this several times in a row, the
+                // event cache before the timeline's diffs. Every snapshot
+                // rebuilds the whole conversation, so one goes out per burst
+                // (#100).
+                let mut window = None;
+                loop {
+                    let quiet = async {
+                        match &mut window {
+                            Some(w) => w.await,
+                            None => std::future::pending().await,
                         }
-                    }
-                    update = updates.recv(), if cache_open => {
-                        use tokio::sync::broadcast::error::RecvError;
-                        if matches!(update, Err(RecvError::Closed)) {
-                            cache_open = false;
+                    };
+                    tokio::select! {
+                        diffs = stream.next() => {
+                            let Some(diffs) = diffs else { ended = true; break };
+                            for d in diffs {
+                                d.apply(&mut items);
+                            }
                         }
+                        update = updates.recv(), if cache_open => {
+                            use tokio::sync::broadcast::error::RecvError;
+                            if matches!(update, Err(RecvError::Closed)) {
+                                cache_open = false;
+                            }
+                        }
+                        () = quiet => break,
                     }
+                    window.get_or_insert_with(|| Box::pin(sleep(std::time::Duration::from_millis(30))));
+                }
+                if ended && window.is_none() {
+                    break;
                 }
                 fetch_replies(&tl, &items, &mut fetched);
                 let events = cache.0.events().await.unwrap_or_default();
