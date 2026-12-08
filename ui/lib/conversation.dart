@@ -1482,6 +1482,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                                 read, face, group, _flash == key,
                                 Theme.of(c), MediaQuery.sizeOf(c).width,
                                 dayLabel(e.time, DateTime.now()), p.routes.length,
+                                rooms[e.roomId]?.reactions,
                               );
                               if (_rowCache[key] case (final was, final w) when was == inputs) {
                                 return w;
