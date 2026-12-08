@@ -2131,37 +2131,44 @@ class _ConversationState extends ConsumerState<Conversation> {
                                 maxLines: 6,
                                 minLines: 1,
                                 textAlignVertical: TextAlignVertical.center,
+                                // Every line is exactly 18 px with its
+                                // leading split evenly, and the field's
+                                // padding is (48 - 18) / 2 a side, so one
+                                // line sits in the middle of the 48 px pill
+                                // (#37).
                                 strutStyle: const StrutStyle(
                                   fontSize: 15,
                                   height: 1.2,
                                   leadingDistribution:
                                       TextLeadingDistribution.even,
+                                  forceStrutHeight: true,
                                 ),
                                 keyboardType: TextInputType.multiline,
                                 textCapitalization:
                                     TextCapitalization.sentences,
-                                style: type(
-                                  15,
-                                  FontWeight.w400,
+                                style: _composerText(
                                   Theme.of(c).colorScheme.onSurface,
                                 ),
                                 decoration: InputDecoration(
                                   hintText: picks.isNotEmpty
                                       ? "Add a caption"
                                       : "Message",
-                                  hintStyle: type(
-                                    15,
-                                    FontWeight.w400,
-                                    muted(c),
-                                  ),
+                                  hintStyle: _composerText(muted(c)),
                                   filled: false,
                                   isDense: true,
                                   contentPadding: const EdgeInsets.fromLTRB(
                                     16,
-                                    14,
+                                    15,
                                     4,
-                                    14,
+                                    15,
                                   ),
+                                  // The emoji button keeps its 48 px target
+                                  // without making the field taller.
+                                  suffixIconConstraints:
+                                      const BoxConstraints.tightFor(
+                                        width: 48,
+                                        height: 48,
+                                      ),
                                   enabledBorder: InputBorder.none,
                                   focusedBorder: InputBorder.none,
                                   border: InputBorder.none,
@@ -3359,6 +3366,11 @@ Widget _faceRow(Widget? face, Widget child) => face == null
           Flexible(child: child),
         ],
       );
+
+/// The composer's text and hint: 15 px on the same evenly split 18 px line
+/// as its strut, so the glyphs sit centred in the line box (#37).
+TextStyle _composerText(Color color) => type(15, FontWeight.w400, color)
+    .copyWith(height: 1.2, leadingDistribution: TextLeadingDistribution.even);
 
 String _senderLabel(Event e) =>
     e.senderName ?? (e.sender ?? "?").split(":").first.replaceFirst("@", "");
