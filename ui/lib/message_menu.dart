@@ -4,6 +4,7 @@ import "dart:ui" show ImageFilter;
 
 import "package:flutter/services.dart";
 
+import "html_body.dart";
 import "select_text.dart";
 import "style.dart";
 
@@ -39,16 +40,28 @@ class PlainBubble extends StatelessWidget {
   const new(
     this.text, {
     required this.own,
+    this.html,
     this.shadow = false,
     super.key,
   });
   final String text;
   final bool own;
+
+  /// The message's HTML, drawn as in the timeline (#29).
+  final String? html;
   final bool shadow;
 
   @override
   Widget build(BuildContext c) {
     final s = Theme.of(c).colorScheme;
+    final style = type(
+      15,
+      FontWeight.w400,
+      own ? s.onPrimaryContainer : s.onSurface,
+    ).copyWith(height: 20 / 15);
+    final rich = html == null
+        ? null
+        : htmlSpan(html!, style, link: own ? s.onPrimaryContainer : s.primary);
     return Container(
       constraints: const BoxConstraints(maxWidth: 480),
       padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
@@ -65,14 +78,7 @@ class PlainBubble extends StatelessWidget {
               ]
             : null,
       ),
-      child: Text(
-        text,
-        style: type(
-          15,
-          FontWeight.w400,
-          own ? s.onPrimaryContainer : s.onSurface,
-        ).copyWith(height: 20 / 15),
-      ),
+      child: rich == null ? Text(text, style: style) : Text.rich(rich),
     );
   }
 
@@ -82,6 +88,7 @@ class PlainBubble extends StatelessWidget {
     properties
       ..add(DiagnosticsProperty<String>("text", text))
       ..add(DiagnosticsProperty<bool>("own", own))
+      ..add(DiagnosticsProperty<String?>("html", html))
       ..add(DiagnosticsProperty<bool>("shadow", shadow));
   }
 }
@@ -269,7 +276,12 @@ class _MessageMenuState extends State<_MessageMenu> {
             constraints: BoxConstraints(
               maxWidth: math.max(widget.from.width, 120),
             ),
-            child: PlainBubble(widget.event.body, own: own, shadow: true),
+            child: PlainBubble(
+              widget.event.body,
+              own: own,
+              html: widget.event.html,
+              shadow: true,
+            ),
           ),
           Container(
             width: 220,

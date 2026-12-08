@@ -897,7 +897,7 @@ class _ConversationState extends ConsumerState<Conversation> {
           icon: Symbols.delete_rounded,
           subject: Align(
             alignment: own ? Alignment.centerRight : Alignment.centerLeft,
-            child: PlainBubble(e.body, own: own),
+            child: PlainBubble(e.body, own: own, html: e.html),
           ),
           network: net,
           note: net == Network.matrix
