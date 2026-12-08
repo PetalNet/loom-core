@@ -52,13 +52,15 @@ Future<void> initPush(
   void Function(NotificationResponse) onAction,
 ) async {
   if (!pushSupported) return;
-  await _notes.initialize(
-    settings: const InitializationSettings(
-      android: AndroidInitializationSettings("@drawable/loom_icon"),
-    ),
-    onDidReceiveNotificationResponse: onAction,
-    onDidReceiveBackgroundNotificationResponse: onAction,
-  );
+  _ready =
+      (await _notes.initialize(
+        settings: const InitializationSettings(
+          android: AndroidInitializationSettings("@drawable/loom_icon"),
+        ),
+        onDidReceiveNotificationResponse: onAction,
+        onDidReceiveBackgroundNotificationResponse: onAction,
+      )) ??
+      false;
   await UnifiedPush.initialize(
     onNewEndpoint: (endpoint, _) => unawaited(_register(endpoint.url)),
     onRegistrationFailed: (reason, _) =>
@@ -335,9 +337,12 @@ Future<void> _showMessage(
 /// The room of the notification the user last tapped, for the app to open.
 final tappedRoom = ValueNotifier<String?>(null);
 
+/// Notifications are set up ([initPush] ran); tests never set them up.
+var _ready = false;
+
 /// Sets [tappedRoom] when a notification tap started the app.
 Future<void> openLaunchNotification() async {
-  if (!pushSupported) return;
+  if (!_ready) return;
   final launch = await _notes.getNotificationAppLaunchDetails();
   final r = launch?.notificationResponse;
   if (launch?.didNotificationLaunchApp ?? false) {
