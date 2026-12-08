@@ -750,6 +750,7 @@ class DeliveryLine extends StatelessWidget {
     required this.readers,
     required this.group,
     required this.names,
+    required this.face,
     super.key,
   });
   final Event event;
@@ -761,6 +762,9 @@ class DeliveryLine extends StatelessWidget {
 
   final String Function(String userId) names;
 
+  /// A reader's photo at a size, falling back to their initial.
+  final Widget Function(String userId, double size) face;
+
   @override
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
     super.debugFillProperties(properties);
@@ -768,7 +772,10 @@ class DeliveryLine extends StatelessWidget {
       ..add(DiagnosticsProperty<Event>("event", event))
       ..add(IterableProperty<ReadReceipt>("readers", readers))
       ..add(FlagProperty("group", value: group, ifTrue: "group"))
-      ..add(ObjectFlagProperty<String Function(String)>.has("names", names));
+      ..add(ObjectFlagProperty<String Function(String)>.has("names", names))
+      ..add(
+        ObjectFlagProperty<Widget Function(String, double)>.has("face", face),
+      );
   }
 
   @override
@@ -830,7 +837,7 @@ class DeliveryLine extends StatelessWidget {
             children: [
               for (final r in readers)
                 ListTile(
-                  leading: Face(names(r.userId), size: 36),
+                  leading: face(r.userId, 36),
                   title: Text(names(r.userId)),
                   subtitle: r.ts == null
                       ? null
@@ -853,7 +860,18 @@ class DeliveryLine extends StatelessWidget {
                 for (final (i, r) in shown.indexed)
                   Positioned(
                     left: 10.0 * i,
-                    child: Face(names(r.userId), size: 16),
+                    // A surface ring parts the overlapping faces.
+                    child: DecoratedBox(
+                      position: DecorationPosition.foreground,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: Theme.of(c).colorScheme.surface,
+                          width: 1.5,
+                        ),
+                      ),
+                      child: face(r.userId, 16),
+                    ),
                   ),
               ],
             ),

@@ -1133,6 +1133,17 @@ class _ConversationState extends ConsumerState<Conversation> {
     final lastRead = list
         .where((e) => facesAt.containsKey((e.roomId, e.id)))
         .lastOrNull;
+    // Readers' names and photos come from the room's members (#34).
+    if (!direct) {
+      for (final (room, _) in facesAt.keys) {
+        if (_people.containsKey(room)) continue;
+        unawaited(
+          peopleIn(room).then((_) {
+            if (mounted) setState(() {});
+          }),
+        );
+      }
+    }
     ({bool expanded, bool delivery, TapbackEntry? retry}) footer(Event e, List<TapbackEntry> taps) {
       final key = (e.roomId, e.id);
       final open = expanded == key;
@@ -1608,7 +1619,14 @@ class _ConversationState extends ConsumerState<Conversation> {
                                             event: e,
                                             readers: facesAt[key] ?? const [],
                                             group: group,
-                                            names: (id) => _name(list, id),
+                                            names: (id) =>
+                                                _name(list, e.roomId, id, direct: direct),
+                                            face: (id, size) => _SenderFace(
+                                              session: widget.session,
+                                              name: _name(list, e.roomId, id, direct: direct),
+                                              avatar: _member(e.roomId, id)?.avatar,
+                                              size: size,
+                                            ),
                                           ),
                                         if (tapped)
                                           Padding(
@@ -2501,12 +2519,25 @@ class _ConversationState extends ConsumerState<Conversation> {
     }
   }
 
-  /// A reader's display name from their messages in this chat, else the
-  /// Matrix ID's localpart.
-  String _name(List<Event> list, String userId) =>
-      widget.person.routes.length == 1 && widget.person.kind == Kind.chats
-      ? widget.person.name
-      : userId.split(":").first.replaceFirst("@", "");
+  /// A reader from the room's members, once loaded (#34).
+  Typer? _member(String roomId, String userId) =>
+      _peopleNow[roomId]?.where((p) => p.userId == userId).firstOrNull;
+
+  /// A reader's name: their room member name, else the name on their
+  /// messages here, else in a DM the person's, else the ID's localpart. A
+  /// group's own name is never a reader's (#34).
+  String _name(
+    List<Event> list,
+    String roomId,
+    String userId, {
+    required bool direct,
+  }) =>
+      _member(roomId, userId)?.name ??
+      list.reversed
+          .where((e) => e.sender == userId && e.senderName != null)
+          .firstOrNull
+          ?.senderName ??
+      (direct ? widget.person.name : userId.split(":").first.replaceFirst("@", ""));
 
   /// Sends the picked photos (the caption rides on the first), or the file
   /// or voice draft, through the core's send queue. Bytes come from the
@@ -3356,20 +3387,26 @@ class _SenderName extends StatelessWidget {
 
 /// A 28 dp face: their Matrix avatar when they have one, else an initial.
 class _SenderFace extends StatelessWidget {
-  const new({required this.session, required this.name, this.avatar});
+  const new({
+    required this.session,
+    required this.name,
+    this.avatar,
+    this.size = 28,
+  });
   final LoomSession session;
   final String name;
   final String? avatar;
+  final double size;
 
   @override
   Widget build(BuildContext c) => SizedBox.square(
-    dimension: 28,
+    dimension: size,
     child: ClipOval(
       child: MatrixPhoto(
         session: session,
         source: avatar,
-        size: 28,
-        fallback: Face(name, size: 28),
+        size: size,
+        fallback: Face(name, size: size),
       ),
     ),
   );
@@ -3380,7 +3417,8 @@ class _SenderFace extends StatelessWidget {
     properties
       ..add(DiagnosticsProperty<LoomSession>("session", session))
       ..add(StringProperty("name", name))
-      ..add(StringProperty("avatar", avatar));
+      ..add(StringProperty("avatar", avatar))
+      ..add(DoubleProperty("size", size));
   }
 }
 
