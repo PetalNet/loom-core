@@ -95,6 +95,60 @@ class _ConversationState extends ConsumerState<Conversation> {
     _inputState.value = (draft.text.trim().isNotEmpty, shortcode(draft.value));
   }
 
+  /// Trackers stripped from links as they were typed or pasted (#172):
+  /// each cleaned link with the original it came from and the names
+  /// removed, for the helper line and its Undo. [_keepTracked] holds the
+  /// originals Undo put back, which stay as they are.
+  final _stripped = <({String clean, String original, int count})>[];
+  final _keepTracked = <String>{};
+  bool _stripping = false;
+  void _stripTrackers() {
+    if (_stripping) return;
+    final text = draft.text;
+    final found = trackedLinks(text, keep: _keepTracked);
+    _stripped.removeWhere((s) => !text.contains(s.clean));
+    if (found.isEmpty) return;
+    var out = text;
+    var sel = draft.selection;
+    // Right to left, so earlier offsets stay valid; a caret after a link
+    // moves left by what was cut from it.
+    for (final f in found.reversed) {
+      final cut = (f.end - f.start) - f.clean.length;
+      out = out.replaceRange(f.start, f.end, f.clean);
+      int moved(int o) => o >= f.end ? o - cut : o > f.start + f.clean.length ? f.start + f.clean.length : o;
+      if (sel.isValid) {
+        sel = sel.copyWith(baseOffset: moved(sel.baseOffset), extentOffset: moved(sel.extentOffset));
+      }
+      _stripped.add((
+        clean: f.clean,
+        original: text.substring(f.start, f.end),
+        count: f.removed.length,
+      ));
+    }
+    _stripping = true;
+    draft.value = draft.value.copyWith(text: out, selection: sel, composing: TextRange.empty);
+    _stripping = false;
+  }
+
+  /// Puts the stripped links back as they were, and leaves them alone.
+  void _undoStrip() {
+    var out = draft.text;
+    for (final s in _stripped) {
+      final i = out.indexOf(s.clean);
+      if (i < 0) continue;
+      out = out.replaceRange(i, i + s.clean.length, s.original);
+      _keepTracked.add(s.original);
+    }
+    _stripped.clear();
+    _stripping = true;
+    draft.value = TextEditingValue(
+      text: out,
+      selection: TextSelection.collapsed(offset: out.length),
+    );
+    _stripping = false;
+    setState(() {});
+  }
+
   final scroll = ScrollController();
   late final _drafts = RoomDrafts(
     ref.read(deviceSettingsProvider),
@@ -155,6 +209,7 @@ class _ConversationState extends ConsumerState<Conversation> {
     super.initState();
     restoreDraft();
     _updateInputState();
+    draft.addListener(_stripTrackers);
     draft.addListener(_updateInputState);
     draft.addListener(queueDraft);
     _stopPageListener = onPageExit(saveDraft);
@@ -2085,6 +2140,40 @@ class _ConversationState extends ConsumerState<Conversation> {
                   ],
                 ),
               ),
+            ),
+            ListenableBuilder(
+              listenable: draft,
+              builder: (c, _) {
+                final n = _stripped.fold(0, (a, s) => a + s.count);
+                if (n == 0) return const SizedBox.shrink();
+                final cs = Theme.of(c).colorScheme;
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(28, 0, 16, 4),
+                  child: Row(
+                    spacing: 6,
+                    children: [
+                      Icon(
+                        Symbols.verified_user_rounded,
+                        size: 16,
+                        fill: 1,
+                        color: cs.primary,
+                      ),
+                      Text(
+                        "$n tracker${n == 1 ? "" : "s"} removed",
+                        style: type(12, FontWeight.w500, muted(c)),
+                      ),
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: _undoStrip,
+                        child: const Text("Undo"),
+                      ),
+                    ],
+                  ),
+                );
+              },
             ),
             if (panel && !widePicker)
               CallbackShortcuts(

@@ -22,6 +22,39 @@ void main() {
     expect(firstLink("no links here, ftp://x.org"), isNull);
   });
 
+  test("tracked links: only trackers go, other parameters stay as written", () {
+    String clean(String text, {Set<String> keep = const {}}) {
+      var out = text;
+      for (final f in trackedLinks(text, keep: keep).reversed) {
+        out = out.replaceRange(f.start, f.end, f.clean);
+      }
+      return out;
+    }
+
+    expect(
+      clean("see https://a.com/x?utm_source=s&id=7&fbclid=Iw%20A#top now"),
+      "see https://a.com/x?id=7#top now",
+    );
+    expect(
+      trackedLinks("https://youtu.be/v?si=abc&t=30").single.removed,
+      ["si"],
+    );
+    // Only trackers: the query goes with them.
+    expect(clean("https://a.com/?UTM_Medium=x"), "https://a.com/");
+    // A Markdown link's target is cleaned, its label is not.
+    expect(
+      clean("[a.com?si=1](https://a.com/p?si=1)"),
+      "[a.com?si=1](https://a.com/p)",
+    );
+    // Similar names (sid, a bare utm) are not trackers.
+    expect(trackedLinks("https://a.com/?sid=1&utm=2"), isEmpty);
+    // Links the user chose to keep.
+    expect(
+      clean("https://a.com/?si=1", keep: {"https://a.com/?si=1"}),
+      "https://a.com/?si=1",
+    );
+  });
+
   // The preview loads an asset and decodes it, which needs real async.
   Future<void> show(WidgetTester t, String url, {required bool whole}) =>
       t.runAsync(() async {

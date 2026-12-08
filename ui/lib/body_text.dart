@@ -114,11 +114,57 @@ int _bareEnd(Match m) {
     final end = markdown ? m.end : _bareEnd(m);
     final uri = Uri.tryParse(markdown ? m[2]! : text.substring(m.start, end));
     if (uri == null || uri.host.isEmpty) continue;
-    final whole = !markdown && text.substring(0, m.start).trim().isEmpty &&
+    final whole =
+        !markdown &&
+        text.substring(0, m.start).trim().isEmpty &&
         text.substring(end).trim().isEmpty;
     return (uri: uri, whole: whole);
   }
   return null;
+}
+
+/// Whether a query parameter only tracks who shared or clicked a link
+/// (#172's list; the preview service uses the same one).
+bool isTracker(String name) {
+  final n = name.toLowerCase();
+  return n.startsWith("utm_") ||
+      const {"fbclid", "gclid", "igsh", "si", "ref_src", "mc_eid"}.contains(n);
+}
+
+/// The web links in [text] that carry trackers, except those in [keep]:
+/// where each sits, the link without them, and the names removed. Other
+/// parameters keep their order and spelling.
+List<({int start, int end, String clean, List<String> removed})> trackedLinks(
+  String text, {
+  Set<String> keep = const {},
+}) {
+  final out = <({int start, int end, String clean, List<String> removed})>[];
+  for (final m in _link.allMatches(text)) {
+    final markdown = m[2] != null;
+    // A Markdown link ends "(target)"; its target sits before the ")".
+    final end = markdown ? m.end - 1 : _bareEnd(m);
+    final start = markdown ? end - m[2]!.length : m.start;
+    final url = text.substring(start, end);
+    if (keep.contains(url)) continue;
+    final q = url.indexOf("?");
+    if (q < 0) continue;
+    final hash = url.indexOf("#", q);
+    final query = url.substring(q + 1, hash < 0 ? url.length : hash);
+    final removed = <String>[];
+    final kept = <String>[];
+    for (final part in query.split("&")) {
+      if (part.isEmpty) continue;
+      final name = Uri.decodeQueryComponent(part.split("=").first);
+      isTracker(name) ? removed.add(name) : kept.add(part);
+    }
+    if (removed.isEmpty) continue;
+    final clean =
+        url.substring(0, q) +
+        (kept.isEmpty ? "" : "?${kept.join("&")}") +
+        (hash < 0 ? "" : url.substring(hash));
+    out.add((start: start, end: end, clean: clean, removed: removed));
+  }
+  return out;
 }
 
 final _styled = RegExp(r"[\u{1D400}-\u{1D7FF}\u210E]", unicode: true);

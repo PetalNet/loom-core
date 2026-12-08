@@ -112,4 +112,44 @@ void main() {
     await t.pumpAndSettle();
     expect(session.bodies, ["on my way", "ETA 5m"]);
   });
+
+  testWidgets("trackers are stripped as a link is typed, and Undo restores it",
+      (t) async {
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel("com.llfbandit.record/messages"),
+      (_) async => null,
+    );
+    final session = _SlowSend();
+    final person = session.book.contacts.firstWhere((p) => p.id == "ines");
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [accountProvider.overrideWithBuild((_, _) => session)],
+        child: MaterialApp(
+          home: Conversation(
+            session: session,
+            person: person,
+            initialRoom: person.routes.first.roomId,
+            tick: () {},
+          ),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    final field = find.byType(TextField);
+    const tracked = "https://news.example/a?utm_source=x&id=2&fbclid=y";
+    await t.enterText(field, "look $tracked");
+    await t.pump();
+    String text() => t.widget<TextField>(field).controller!.text;
+    expect(text(), "look https://news.example/a?id=2");
+    expect(find.text("2 trackers removed"), findsOneWidget);
+
+    await t.tap(find.text("Undo"));
+    await t.pump();
+    expect(text(), "look $tracked");
+    expect(find.text("2 trackers removed"), findsNothing);
+    // Typing on does not strip the restored link again.
+    await t.enterText(field, "look $tracked ok");
+    await t.pump();
+    expect(text(), "look $tracked ok");
+  });
 }
