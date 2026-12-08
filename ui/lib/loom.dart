@@ -2,6 +2,8 @@ import "dart:async";
 import "dart:math" as math;
 import "dart:typed_data";
 
+import "package:collection/collection.dart";
+
 import "dto.dart";
 export "dto.dart";
 
@@ -517,11 +519,25 @@ String plain(String body) => !body.contains("&")
           .replaceAll("&#x27;", "'")
           .replaceAll("&amp;", "&");
 
-List<Event> roomEvents(String me, String roomId, List<TimelineEntry> entries) =>
-    entries
-        .where((e) => e.kind != "state")
-        .map(
-          (e) => (
+const _deep = DeepCollectionEquality();
+
+/// The room's events from its timeline entries. An event that didn't change
+/// since [before] keeps its old record, so its row is reused instead of
+/// rebuilt on every snapshot (#100).
+List<Event> roomEvents(
+  String me,
+  String roomId,
+  List<TimelineEntry> entries, {
+  List<Event> before = const [],
+}) {
+  final old = {for (final e in before) e.id: e};
+  return entries.where((e) => e.kind != "state").map((e) {
+    final was = old[e.id];
+    // Snapshots carry new collections each time; keep the old ones when
+    // equal, so the records compare equal too.
+    T same<T>(T? kept, T next) =>
+        kept != null && _deep.equals(kept, next) ? kept : next;
+    final Event now = (
             id: e.id,
             roomId: roomId,
             body: e.kind == "utd"
@@ -542,29 +558,30 @@ List<Event> roomEvents(String me, String roomId, List<TimelineEntry> entries) =>
                     _ => Delivery.sent,
                   },
             readAt: null,
-            reactions: e.reactions,
+            reactions: same(was?.reactions, e.reactions),
             media: e.media,
             reply: e.reply,
-            readers: [
+            readers: same(was?.readers, [
               for (final r in e.readReceipts)
                 if (r.userId != me) r,
-            ],
+            ]),
             rejected: e.delivery == "failed_permanent"
                 ? (e.bridgeStatus?.message ??
                       e.bridgeStatus?.reason ??
                       "Not delivered")
                 : null,
-            myReactions: e.reactionStates,
-            tapbacks: e.tapbacks,
+            myReactions: same(was?.myReactions, e.reactionStates),
+            tapbacks: same(was?.tapbacks, e.tapbacks),
             eventId: e.eventId,
             geo: e.geoUri,
             html: e.html,
             sender: e.sender,
             senderName: e.senderName,
             senderAvatar: e.senderAvatar,
-          ),
-        )
-        .toList();
+          );
+    return now == was ? was! : now;
+  }).toList();
+}
 
 /// Optional event relations not exposed by the spike DTO. Keys are room + event.
 abstract interface class EventAnnotations {
