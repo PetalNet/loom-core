@@ -1521,17 +1521,13 @@ class _ConversationState extends ConsumerState<Conversation> {
                                                                 MediaQuery.sizeOf(
                                                                       c,
                                                                     ).width *
-                                                                    .78,
+                                                                    .70,
                                                               ),
                                                             ),
                                                             padding: _isTile(e)
                                                                 ? EdgeInsets
                                                                       .zero
-                                                                : const EdgeInsets.symmetric(
-                                                                    horizontal:
-                                                                        13,
-                                                                    vertical: 9,
-                                                                  ),
+                                                                : bubblePadding,
                                                             decoration: BoxDecoration(
                                                               color:
                                                                   e.delivery ==
@@ -2385,7 +2381,7 @@ class _ConversationState extends ConsumerState<Conversation> {
         : own
         ? scheme.onPrimaryContainer
         : scheme.onSurface;
-    final bodyStyle = type(15, FontWeight.w400, ink).copyWith(height: 20 / 15);
+    final bodyStyle = bubbleText(ink);
     final media = e.media;
     return Column(
       crossAxisAlignment: own && _isTile(e)
@@ -2438,7 +2434,7 @@ class _ConversationState extends ConsumerState<Conversation> {
               constraints: BoxConstraints(
                 maxWidth: math.max(220, MediaView.tileSize(c, media).width),
               ),
-              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+              padding: bubblePadding,
               decoration: BoxDecoration(
                 color: own ? _sent(c) : _received(c),
                 borderRadius: BorderRadius.circular(20),
@@ -3486,6 +3482,9 @@ class _HoverActions extends HookWidget {
   Widget build(BuildContext c) {
     final hover = useState(false);
     final cs = Theme.of(c).colorScheme;
+    // On a phone the bar never shows, and the room it keeps would narrow
+    // every bubble (Parker 12-08).
+    if (!canHover(c)) return child;
     Widget action(IconData icon, String tip, VoidCallback onTap) => IconButton(
       tooltip: tip,
       onPressed: onTap,

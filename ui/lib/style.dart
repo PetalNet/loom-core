@@ -500,6 +500,20 @@ TextStyle type(
   FontWeight weight = FontWeight.w400,
   Color? color,
 ]) => TextStyle(fontSize: size, fontWeight: weight, color: color, height: 1.24);
+/// A desktop-like screen with a pointer that hovers: not a phone or tablet
+/// (on the web, defaultTargetPlatform is the browser's OS), and not a
+/// phone-width window.
+bool canHover(BuildContext c) =>
+    defaultTargetPlatform != TargetPlatform.android &&
+    defaultTargetPlatform != TargetPlatform.iOS &&
+    MediaQuery.sizeOf(c).width >= 600;
+
+/// A message bubble's text: 16 px on 21 px lines, and its padding, which
+/// with one line make Beeper's 41 dp bubble (Parker 12-08).
+TextStyle bubbleText(Color color) =>
+    type(16, FontWeight.w400, color).copyWith(height: 21 / 16);
+const bubblePadding = EdgeInsets.symmetric(horizontal: 14, vertical: 10);
+
 String clock(DateTime t) =>
     '${t.hour % 12 == 0 ? 12 : t.hour % 12}:${t.minute.toString().padLeft(2, '0')}';
 Duration motion(BuildContext c) => MediaQuery.disableAnimationsOf(c)

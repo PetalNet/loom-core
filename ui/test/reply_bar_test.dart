@@ -1,3 +1,4 @@
+import "package:flutter/foundation.dart";
 import "package:flutter/gestures.dart";
 import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
@@ -12,6 +13,9 @@ void main() {
   Future<MockLoom> open(WidgetTester t, String id) async {
     await t.binding.setSurfaceSize(const Size(1280, 800));
     addTearDown(() => t.binding.setSurfaceSize(null));
+    // Desktop: hover actions show only where a pointer can hover.
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel("com.llfbandit.record/messages"),
       (_) async => null,
