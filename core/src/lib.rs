@@ -1811,7 +1811,9 @@ async fn summarize(room: &matrix_sdk::Room, accounts: &serde_json::Value) -> Roo
             Some(p) if p.avatar_url.is_some() => p.avatar_url.clone(),
             peer => dm_avatar(room, &bridge.excluded, peer.as_ref().map(|p| p.user_id.as_str())).await,
         },
-        None => None,
+        // A two-person room that isn't a DM (Beeper's "PetalCat", outside
+        // m.direct) shows the other person's photo, as Element does (#118).
+        None => sole_other_avatar(room, &bridge.excluded).await,
     };
     let last_read = match ((**room).latest_event().event_id(), room.client().user_id()) {
         (Some(id), Some(me)) if last_sender.as_deref() == Some(me.as_str()) => {
@@ -1910,6 +1912,22 @@ async fn has_other_people(room: &matrix_sdk::Room, excluded: &std::collections::
             && m["content"]["com.beeper.bridge.is_bridge_bot"] != true
     });
     people.take(2).count() == 2
+}
+
+/// The avatar of the only other joined person in a room without its own
+/// avatar, leaving out this account, the bridge's users and its bots.
+async fn sole_other_avatar(room: &matrix_sdk::Room, excluded: &std::collections::HashSet<String>) -> Option<matrix_sdk::ruma::OwnedMxcUri> {
+    let me = room.own_user_id().as_str();
+    let mut others = raw_state(room, "m.room.member").await.into_iter().filter(|m| {
+        m["content"]["membership"] == "join"
+            && m["state_key"].as_str().is_some_and(|u| u != me && !excluded.contains(u))
+            && m["content"]["com.beeper.bridge.is_bridge_bot"] != true
+    });
+    let only = others.next()?;
+    if others.next().is_some() {
+        return None;
+    }
+    only["content"]["avatar_url"].as_str().and_then(|u| u.try_into().ok())
 }
 
 /// [`RoomSummary::faces`]: joined people other than this account and the
@@ -2617,6 +2635,45 @@ mod tests {
         assert!(got[0].avatar.is_none() && got[1].avatar.is_some());
         assert!(faces("!avatar:mx.test").await.is_empty(), "the room's own avatar wins");
         assert!(faces("!dm:mx.test").await.is_empty(), "a DM shows its partner");
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    #[tokio::test]
+    /// A two-person room outside m.direct without its own avatar shows the
+    /// other person's photo, as Element does (#118); a bridge bot doesn't
+    /// count, and a room with two other people shows none.
+    async fn two_person_rooms_take_the_other_persons_photo() {
+        use matrix_sdk::test_utils::mocks::MatrixMockServer;
+        use serde_json::json;
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let loom = super::LoomClient::new(client.clone(), std::env::temp_dir());
+        let me = client.user_id().unwrap().to_string();
+        let member = |id: &str, extra: serde_json::Value| {
+            let mut content = json!({"membership": "join"});
+            content.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            json!({"type": "m.room.member", "state_key": id, "sender": id, "event_id": format!("${id}"),
+                "origin_server_ts": 1, "content": content})
+        };
+        let cat = member("@petalcat:mx.test", json!({"avatar_url": "mxc://mx.test/cat"}));
+        let bot = member("@bot:mx.test", json!({"com.beeper.bridge.is_bridge_bot": true, "avatar_url": "mxc://mx.test/bot"}));
+        let ines = member("@ines:mx.test", json!({"avatar_url": "mxc://mx.test/ines"}));
+        let room = |events: Vec<serde_json::Value>| json!({"state": {"events": events}});
+        server.mock_sync().respond_with_code_and_json(200, json!({"next_batch": "s1", "rooms": {"join": {
+            "!pair:mx.test": room(vec![member(&me, json!({})), cat.clone()]),
+            "!bridged:mx.test": room(vec![member(&me, json!({})), cat.clone(), bot]),
+            "!three:mx.test": room(vec![member(&me, json!({})), cat, ines]),
+        }}})).mount().await;
+        client.sync_once(Default::default()).await.unwrap();
+        let mut avatar = std::collections::HashMap::new();
+        for id in ["!pair:mx.test", "!bridged:mx.test", "!three:mx.test"] {
+            let r = super::summarize(&loom.room(id).unwrap(), &serde_json::Value::Null).await;
+            assert!(!r.is_direct, "{id} is not in m.direct");
+            avatar.insert(id, r.avatar.is_some_and(|a| a.contains("mxc://mx.test/cat")));
+        }
+        assert!(avatar["!pair:mx.test"]);
+        assert!(avatar["!bridged:mx.test"], "the bridge bot is not the other person");
+        assert!(!avatar["!three:mx.test"]);
     }
 
     #[test]
