@@ -521,66 +521,124 @@ String plain(String body) => !body.contains("&")
 
 const _deep = DeepCollectionEquality();
 
-/// The room's events from its timeline entries. An event that didn't change
-/// since [before] keeps its old record, so its row is reused instead of
-/// rebuilt on every snapshot (#100).
-List<Event> roomEvents(
-  String me,
-  String roomId,
-  List<TimelineEntry> entries, {
-  List<Event> before = const [],
-}) {
-  final old = {for (final e in before) e.id: e};
-  return entries.where((e) => e.kind != "state").map((e) {
-    final was = old[e.id];
-    // Snapshots carry new collections each time; keep the old ones when
-    // equal, so the records compare equal too.
-    T same<T>(T? kept, T next) =>
-        kept != null && _deep.equals(kept, next) ? kept : next;
+/// Collections from two snapshots: equal by content. Most are empty, which
+/// skips the generic comparison.
+bool _sameIn(Object a, Object b) => switch ((a, b)) {
+  (final Map<Object?, Object?> x, final Map<Object?, Object?> y)
+      when x.isEmpty && y.isEmpty =>
+    true,
+  (final List<Object?> x, final List<Object?> y) when x.isEmpty && y.isEmpty =>
+    true,
+  _ => _deep.equals(a, b),
+};
+
+/// Two snapshots of one timeline entry say the same thing.
+bool _sameEntry(TimelineEntry a, TimelineEntry b) =>
+    a.id == b.id &&
+    a.body == b.body &&
+    a.ts == b.ts &&
+    a.kind == b.kind &&
+    a.isOwn == b.isOwn &&
+    a.sender == b.sender &&
+    a.senderName == b.senderName &&
+    a.senderAvatar == b.senderAvatar &&
+    a.sendState == b.sendState &&
+    a.delivery == b.delivery &&
+    a.eventId == b.eventId &&
+    a.replyTo == b.replyTo &&
+    a.edited == b.edited &&
+    a.threadRoot == b.threadRoot &&
+    a.geoUri == b.geoUri &&
+    a.html == b.html &&
+    a.bridgeStatus == b.bridgeStatus &&
+    a.editStatus == b.editStatus &&
+    a.redactionStatus == b.redactionStatus &&
+    a.media == b.media &&
+    a.reply == b.reply &&
+    _sameIn(a.reactions, b.reactions) &&
+    _sameIn(a.myReactions, b.myReactions) &&
+    _sameIn(a.reactionStates, b.reactionStates) &&
+    _sameIn(a.reactionBridge, b.reactionBridge) &&
+    _sameIn(a.tapbacks, b.tapbacks) &&
+    _sameIn(a.readBy, b.readBy) &&
+    _sameIn(a.readReceipts, b.readReceipts);
+
+/// A room's events from its timeline snapshots. Each snapshot is mostly the
+/// last one again, so an entry that didn't change keeps its old event
+/// without being mapped again, and its row is reused rather than rebuilt
+/// (#100).
+class RoomEvents {
+  new(this.me, this.roomId);
+  final String me;
+  final String roomId;
+  var _last = <String, (TimelineEntry, Event)>{};
+
+  List<Event> call(List<TimelineEntry> entries) {
+    final last = _last;
+    final next = <String, (TimelineEntry, Event)>{};
+    final events = <Event>[];
+    for (final e in entries) {
+      if (e.kind == "state") continue;
+      final was = last[e.id];
+      final event = was != null && _sameEntry(was.$1, e)
+          ? was.$2
+          : _event(e, was?.$2);
+      next[e.id] = (e, event);
+      events.add(event);
+    }
+    _last = next;
+    return events;
+  }
+
+  Event _event(TimelineEntry e, Event? was) {
+    // Keep the old collections when equal, so an event whose entry changed
+    // elsewhere can still compare equal to the old one.
+    T same<T extends Object>(T? kept, T next) =>
+        kept != null && _sameIn(kept, next) ? kept : next;
     final Event now = (
-            id: e.id,
-            roomId: roomId,
-            body: e.kind == "utd"
-                ? "Unable to decrypt this message"
-                : e.kind == "redacted"
-                ? "Message removed"
-                : plain(e.body),
-            time: DateTime.fromMillisecondsSinceEpoch(e.ts.toInt()),
-            delivery: !_messageKinds.contains(e.kind)
-                ? Delivery.system
-                : !e.isOwn
-                ? Delivery.received
-                : switch (e.delivery ?? e.sendState) {
-                    "failed" || "failed_permanent" => Delivery.failed,
-                    "sending" => Delivery.queued,
-                    _ when e.readBy.any((id) => id != me) => Delivery.read,
-                    "delivered" => Delivery.delivered,
-                    _ => Delivery.sent,
-                  },
-            readAt: null,
-            reactions: same(was?.reactions, e.reactions),
-            media: e.media,
-            reply: e.reply,
-            readers: same(was?.readers, [
-              for (final r in e.readReceipts)
-                if (r.userId != me) r,
-            ]),
-            rejected: e.delivery == "failed_permanent"
-                ? (e.bridgeStatus?.message ??
-                      e.bridgeStatus?.reason ??
-                      "Not delivered")
-                : null,
-            myReactions: same(was?.myReactions, e.reactionStates),
-            tapbacks: same(was?.tapbacks, e.tapbacks),
-            eventId: e.eventId,
-            geo: e.geoUri,
-            html: e.html,
-            sender: e.sender,
-            senderName: e.senderName,
-            senderAvatar: e.senderAvatar,
-          );
+      id: e.id,
+      roomId: roomId,
+      body: e.kind == "utd"
+          ? "Unable to decrypt this message"
+          : e.kind == "redacted"
+          ? "Message removed"
+          : plain(e.body),
+      time: DateTime.fromMillisecondsSinceEpoch(e.ts.toInt()),
+      delivery: !_messageKinds.contains(e.kind)
+          ? Delivery.system
+          : !e.isOwn
+          ? Delivery.received
+          : switch (e.delivery ?? e.sendState) {
+              "failed" || "failed_permanent" => Delivery.failed,
+              "sending" => Delivery.queued,
+              _ when e.readBy.any((id) => id != me) => Delivery.read,
+              "delivered" => Delivery.delivered,
+              _ => Delivery.sent,
+            },
+      readAt: null,
+      reactions: same(was?.reactions, e.reactions),
+      media: e.media,
+      reply: e.reply,
+      readers: same(was?.readers, [
+        for (final r in e.readReceipts)
+          if (r.userId != me) r,
+      ]),
+      rejected: e.delivery == "failed_permanent"
+          ? (e.bridgeStatus?.message ??
+                e.bridgeStatus?.reason ??
+                "Not delivered")
+          : null,
+      myReactions: same(was?.myReactions, e.reactionStates),
+      tapbacks: same(was?.tapbacks, e.tapbacks),
+      eventId: e.eventId,
+      geo: e.geoUri,
+      html: e.html,
+      sender: e.sender,
+      senderName: e.senderName,
+      senderAvatar: e.senderAvatar,
+    );
     return now == was ? was! : now;
-  }).toList();
+  }
 }
 
 /// Optional event relations not exposed by the spike DTO. Keys are room + event.

@@ -401,13 +401,12 @@ class Timeline extends _$Timeline {
         );
       }
     }
-    var before = const <Event>[];
-    return applyEdits(snapshots(session.timeline(roomId: roomId))).map(
-      (entries) =>
-          // A fresh list nothing mutates later; wrapping it skips a copy of
-          // the whole history on every snapshot (#100).
-          (before = roomEvents(me, roomId, entries, before: before)).lockUnsafe,
-    );
+    final events = RoomEvents(me, roomId);
+    // A fresh list nothing mutates later; wrapping it skips a copy of the
+    // whole history on every snapshot (#100).
+    return applyEdits(
+      snapshots(session.timeline(roomId: roomId)),
+    ).map((entries) => events(entries).lockUnsafe);
   }
 }
 
