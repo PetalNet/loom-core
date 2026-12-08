@@ -52,13 +52,15 @@ Future<void> initPush(
   void Function(NotificationResponse) onAction,
 ) async {
   if (!pushSupported) return;
-  await _notes.initialize(
-    settings: const InitializationSettings(
-      android: AndroidInitializationSettings("@drawable/loom_icon"),
-    ),
-    onDidReceiveNotificationResponse: onAction,
-    onDidReceiveBackgroundNotificationResponse: onAction,
-  );
+  _ready =
+      (await _notes.initialize(
+        settings: const InitializationSettings(
+          android: AndroidInitializationSettings("@drawable/loom_icon"),
+        ),
+        onDidReceiveNotificationResponse: onAction,
+        onDidReceiveBackgroundNotificationResponse: onAction,
+      )) ??
+      false;
   await UnifiedPush.initialize(
     onNewEndpoint: (endpoint, _) => unawaited(_register(endpoint.url)),
     onRegistrationFailed: (reason, _) =>
@@ -332,11 +334,32 @@ Future<void> _showMessage(
   );
 }
 
-/// Reply, Mark as read or Mute from a notification. Runs in a background
-/// isolate when the app is closed, from an entry point in main.dart.
+/// The room of the notification the user last tapped, for the app to open.
+final tappedRoom = ValueNotifier<String?>(null);
+
+/// Notifications are set up ([initPush] ran); tests never set them up.
+var _ready = false;
+
+/// Sets [tappedRoom] when a notification tap started the app.
+Future<void> openLaunchNotification() async {
+  if (!_ready) return;
+  final launch = await _notes.getNotificationAppLaunchDetails();
+  final r = launch?.notificationResponse;
+  if (launch?.didNotificationLaunchApp ?? false) {
+    if (r != null && r.actionId == null) tappedRoom.value = r.payload;
+  }
+}
+
+/// A tap opens the notification's room. Reply, Mark as read or Mute run in
+/// a background isolate when the app is closed, from an entry point in
+/// main.dart.
 Future<void> notificationAction(NotificationResponse r) async {
   final roomId = r.payload;
-  if (roomId == null || r.actionId == null) return;
+  if (roomId == null) return;
+  if (r.actionId == null) {
+    tappedRoom.value = roomId;
+    return;
+  }
   DartPluginRegistrant.ensureInitialized();
   final session = await LiveSession.restore();
   if (session == null) return;
