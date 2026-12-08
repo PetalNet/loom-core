@@ -592,6 +592,34 @@ class Lightbox extends HookWidget {
   }
 }
 
+/// The density a PNG declares in its pHYs chunk, as a device scale
+/// (144 dpi is 2), or null when it declares none or is not a PNG.
+double? declaredScale(Uint8List b) {
+  if (b.length < 8 || b[0] != 0x89 || b[1] != 0x50) return null;
+  final d = ByteData.sublistView(b);
+  var i = 8;
+  while (i + 8 <= b.length) {
+    final len = d.getUint32(i);
+    final type = String.fromCharCodes(b.sublist(i + 4, i + 8));
+    if (type == "IDAT" || type == "IEND") return null;
+    if (type == "pHYs" && len == 9 && i + 17 <= b.length) {
+      // Unit 1 is metres; 72 dpi is about 2835 px/m.
+      if (b[i + 16] != 1) return null;
+      final s = d.getUint32(i + 8) / 2834.6;
+      // Round to the nearest half: 72 dpi is 1, 144 is 2, 216 is 3.
+      final r = (s * 2).round() / 2;
+      return r >= 1 ? r : null;
+    }
+    i += 12 + len;
+  }
+  return null;
+}
+
+/// How many logical pixels one image pixel takes at 100% (#159): a
+/// declared density wins, otherwise one image pixel is one device pixel.
+double imageScale(Uint8List b, double devicePixelRatio) =>
+    declaredScale(b) ?? devicePixelRatio;
+
 /// Full-size bytes per source, shared by the page, the strip and the
 /// minimap while the lightbox is open.
 final _full = <String, Future<Uint8List>>{};
@@ -626,6 +654,12 @@ class _Photo extends HookWidget {
     final last = useRef<VoidCallback?>(null);
     final w = media.width ?? 0;
     final h = media.height ?? 0;
+    final dpr = MediaQuery.devicePixelRatioOf(c);
+    // Rebuilds only when the zoom crosses whole steps, not every frame.
+    final zoom = useListenableSelector(
+      ctrl,
+      () => (ctrl.value.getMaxScaleOnAxis() * 4).round() / 4,
+    );
     return LayoutBuilder(
       builder: (c, box) {
         final size = box.biggest;
@@ -650,14 +684,33 @@ class _Photo extends HookWidget {
         }
 
         if (bytes.data case final data?) {
-          final image = Image.memory(data, gaplessPlayback: true);
+          // Pixel for pixel at 100% (#159), only ever scaled down to fit.
+          // Sharp (nearest-neighbour) once a zoom passes 100%, smooth below.
+          final px = imageScale(data, dpr);
+          final fit = w > 0 && h > 0
+              ? math.min(
+                  1,
+                  math.min(size.width / (w / px), size.height / (h / px)),
+                )
+              : 1.0;
+          final image = FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Image.memory(
+              data,
+              scale: px,
+              gaplessPlayback: true,
+              filterQuality: fit * zoom * dpr / px > 1.001
+                  ? FilterQuality.none
+                  : FilterQuality.high,
+            ),
+          );
           // Tall screenshots fit the width and scroll; panoramas fit the
-          // height and pan (lightbox2, "Tall or wide").
+          // height and pan (lightbox2, "Tall or wide"). Neither is stretched.
           if (w > 0 && h > 0 && h / w > 2.2) {
             return SingleChildScrollView(
               child: SizedBox(
                 width: size.width,
-                child: Image.memory(data, fit: BoxFit.fitWidth),
+                child: Center(child: image),
               ),
             );
           }
@@ -666,7 +719,7 @@ class _Photo extends HookWidget {
               scrollDirection: Axis.horizontal,
               child: SizedBox(
                 height: size.height,
-                child: Image.memory(data, fit: BoxFit.fitHeight),
+                child: Center(child: image),
               ),
             );
           }
