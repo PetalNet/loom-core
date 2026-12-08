@@ -442,6 +442,18 @@ impl LoomSession {
         on_rt(async move { c.send_text(&room_id, &body).await }).await
     }
 
+    /// People who can be @mentioned in a room, sorted by name.
+    pub async fn mention_candidates(&self, room_id: String) -> Result<Vec<Typer>> {
+        let c = self.inner.clone();
+        on_rt(async move {
+            Ok(c.mention_candidates(&room_id).await?
+                .into_iter()
+                .map(|t| Typer { user_id: t.user_id, name: t.name, avatar: t.avatar })
+                .collect())
+        })
+        .await
+    }
+
     /// Sends an m.location message with a `geo:` URI (RFC 5870).
     pub async fn send_location(&self, room_id: String, body: String, geo_uri: String) -> Result<()> {
         let c = self.inner.clone();

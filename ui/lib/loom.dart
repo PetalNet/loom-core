@@ -71,6 +71,10 @@ abstract interface class LoomSession {
   /// The people typing in the room right now, never this account; a new
   /// list on every change.
   Stream<List<Typer>> typing({required String roomId});
+
+  /// The people who can be @mentioned in the room, sorted by name: its
+  /// members other than this account and the bridge's bots (#140).
+  Future<List<Typer>> mentionCandidates({required String roomId});
   Future<void> setMuted({required String roomId, required bool on});
   Future<void> markUnread({required String roomId});
 

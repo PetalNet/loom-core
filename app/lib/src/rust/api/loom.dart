@@ -87,6 +87,9 @@ abstract class LoomSession implements RustOpaqueInterface {
     int? height,
   });
 
+  /// People who can be @mentioned in a room, sorted by name.
+  Future<List<Typer>> mentionCandidates({required String roomId});
+
   /// New messages the account's push rules say should notify, while the
   /// app is open (web notifications, #95). Subscribe once per session.
   Stream<InAppNotice> notifications();

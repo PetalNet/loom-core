@@ -208,6 +208,10 @@ class LiveSession implements LoomSession {
   }
 
   @override
+  Future<List<Typer>> mentionCandidates({required String roomId}) =>
+      ready.then((h) => h.mentionCandidates(roomId: roomId));
+
+  @override
   Future<void> setMuted({required String roomId, required bool on}) =>
       ready.then((h) => h.setMuted(roomId: roomId, on_: on));
   @override
