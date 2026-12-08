@@ -213,10 +213,35 @@ class _ConversationState extends ConsumerState<Conversation> {
     _reply = saved.reply;
   }
 
-  /// Unread count across this person's rooms when the chat opened; the
-  /// jump-up pill shows until it is used or the first unread is reached.
+  /// Unread count across this person's rooms when the chat opened (the
+  /// SDK's count of others' messages); the pill shows until it is used or
+  /// the first unread has been on screen (#28).
   int unreadAtOpen = 0;
   GlobalKey? firstUnread;
+
+  /// The first unread is built and below the view, so the pill points down.
+  bool unreadBelow = false;
+
+  /// Hides the pill once the first unread is on screen, and turns its arrow
+  /// to where that message is. A row not built yet is up in history.
+  void _checkUnread() {
+    if (unreadAtOpen == 0 || !mounted) return;
+    final row = firstUnread?.currentContext?.findRenderObject() as RenderBox?;
+    final area = _timelineArea.currentContext?.findRenderObject() as RenderBox?;
+    if (area == null || !area.hasSize) return;
+    if (row == null || !row.attached || !row.hasSize) {
+      if (unreadBelow) setState(() => unreadBelow = false);
+      return;
+    }
+    final top = area.localToGlobal(Offset.zero).dy;
+    final bottom = top + area.size.height - _under;
+    final rowTop = row.localToGlobal(Offset.zero).dy;
+    if (rowTop + row.size.height > top && rowTop < bottom) {
+      setState(() => unreadAtOpen = 0);
+    } else if ((rowTop >= bottom) != unreadBelow) {
+      setState(() => unreadBelow = rowTop >= bottom);
+    }
+  }
   bool scrolledUp = false;
   bool freshBelow = false;
 
@@ -287,6 +312,7 @@ class _ConversationState extends ConsumerState<Conversation> {
           !atStart) {
         unawaited(older());
       }
+      _checkUnread();
       final p = scroll.hasClients ? scroll.position : null;
       _pinned = p == null || p.pixels <= p.minScrollExtent + 1;
       final up = p != null && p.pixels - p.minScrollExtent > 240;
@@ -1124,10 +1150,13 @@ class _ConversationState extends ConsumerState<Conversation> {
           (e.roomId, e.id): _rows[(e.roomId, e.id)] ?? GlobalKey(),
     };
     _rowCache.removeWhere((k, _) => !_rows.containsKey(k));
-    final unread = unreadAtOpen > 0 && unreadAtOpen <= list.length
-        ? list[list.length - unreadAtOpen]
-        : null;
-    firstUnread = unread == null ? null : _rows[(unread.roomId, unread.id)];
+    final unread = firstUnreadIndex(list, unreadAtOpen);
+    firstUnread = unread == null
+        ? null
+        : _rows[(list[unread].roomId, list[unread].id)];
+    if (unread != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _checkUnread());
+    }
     final originals = {
       for (final (i, e) in list.indexed)
         if (e.eventId != null && e.delivery != Delivery.system)
@@ -1702,14 +1731,15 @@ class _ConversationState extends ConsumerState<Conversation> {
                   ],
                   // Jump up (jumpdown2, P2): a tonal pill under the header that
                   // jumps to the first unread from when the chat was opened.
-                  if (unreadAtOpen > 0 && list.length >= unreadAtOpen)
+                  if (firstUnreadIndex(list, unreadAtOpen) case final i?)
                     Positioned(
                       top: 8,
                       left: 0,
                       right: 0,
                       child: Center(
                         child: _JumpPill(
-                          "$unreadAtOpen unread since ${clock(list[list.length - unreadAtOpen].time)}",
+                          "$unreadAtOpen unread since ${clock(list[i].time)}",
+                          down: unreadBelow,
                           onTap: () => unawaited(jumpToUnread(list.length)),
                         ),
                       ),
@@ -2604,6 +2634,7 @@ class _ConversationState extends ConsumerState<Conversation> {
       ..add(DiagnosticsProperty<Event?>("reactTo", reactTo))
       ..add(DiagnosticsProperty<FocusNode>("field", field))
       ..add(IntProperty("unreadAtOpen", unreadAtOpen))
+      ..add(FlagProperty("unreadBelow", value: unreadBelow, ifTrue: "unread below"))
       ..add(DiagnosticsProperty<GlobalKey>("firstUnread", firstUnread))
       ..add(DiagnosticsProperty<bool>("scrolledUp", scrolledUp))
       ..add(DiagnosticsProperty<bool>("freshBelow", freshBelow))
@@ -2616,12 +2647,28 @@ class _ConversationState extends ConsumerState<Conversation> {
   }
 }
 
+/// The index in [list] (oldest first) of the first of the [unread] newest
+/// messages from others: the SDK counts only those, not your own messages
+/// or room events, so they are skipped when counting back. Null when there
+/// is none or the list doesn't reach back that far yet.
+int? firstUnreadIndex(List<Event> list, int unread) {
+  if (unread <= 0) return null;
+  var left = unread;
+  for (var i = list.length - 1; i >= 0; i--) {
+    if (list[i].delivery == Delivery.received && --left == 0) return i;
+  }
+  return null;
+}
+
 /// Combined timeline: where one network's stretch starts, its logo, name and
 /// a hairline (Parker 23:58, bookend A).
 class _JumpPill extends StatelessWidget {
-  const new(this.label, {required this.onTap});
+  const new(this.label, {required this.onTap, this.down = false});
   final String label;
   final VoidCallback onTap;
+
+  /// The unread is below the view, not up in history.
+  final bool down;
 
   @override
   Widget build(BuildContext c) {
@@ -2640,7 +2687,11 @@ class _JumpPill extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             spacing: 6,
             children: [
-              Icon(Symbols.arrow_upward_rounded, size: 18, color: s.onSurface),
+              Icon(
+                down ? Symbols.arrow_downward_rounded : Symbols.arrow_upward_rounded,
+                size: 18,
+                color: s.onSurface,
+              ),
               Text(label, style: type(13, FontWeight.w500, s.onSurface)),
             ],
           ),
@@ -2654,7 +2705,8 @@ class _JumpPill extends StatelessWidget {
     super.debugFillProperties(properties);
     properties
       ..add(StringProperty("label", label))
-      ..add(ObjectFlagProperty<VoidCallback>.has("onTap", onTap));
+      ..add(ObjectFlagProperty<VoidCallback>.has("onTap", onTap))
+      ..add(FlagProperty("down", value: down, ifTrue: "down"));
   }
 }
 
