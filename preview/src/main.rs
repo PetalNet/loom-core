@@ -1,8 +1,14 @@
 //! loom-preview: link previews for Loom, fetched on the server so a client
 //! never contacts the linked site.
 //!
-//! GET /preview?url=…  → JSON { url, final_url, removed, title, site_name,
-//!                              description, image, image_width, image_height }
+//! GET /preview?url=…[&shown=<domain>]
+//!                     → JSON { url, final_url, removed, lookalike, title,
+//!                              site_name, description, image, image_width,
+//!                              image_height }
+//!   `shown` is the domain the message's link text displays, if any; with
+//!   og:url, og:site_name and a list of often-imitated sites it is what a
+//!   lookalike final site is checked against (see lookalike.rs). A lookalike
+//!   gets no title, description or image.
 //! GET /image/<key>    → the preview image, re-hosted from the cache.
 //!
 //! Every hop of a redirect chain is checked before it is fetched: http(s)
@@ -19,6 +25,7 @@
 //!                         (default "", for example "/_preview")
 
 mod fetch;
+mod lookalike;
 mod page;
 mod trackers;
 
@@ -45,6 +52,10 @@ pub struct Preview {
     pub final_url: String,
     /// Tracker parameter names removed from the final URL.
     pub removed: Vec<String>,
+    /// The site the final link imitates (a domain or site name), when it is a
+    /// lookalike; such a preview has no title, description or image.
+    #[serde(default)]
+    pub lookalike: Option<String>,
     pub title: Option<String>,
     pub site_name: Option<String>,
     pub description: Option<String>,
@@ -140,7 +151,12 @@ fn handle(req: tiny_http::Request, cfg: &Config) {
             let _ = req.respond(json(400, r#"{"error":"url missing"}"#.into()));
             return;
         };
-        match preview(&target, cfg) {
+        let shown = u
+            .query_pairs()
+            .find(|(k, _)| k == "shown")
+            .and_then(|(_, v)| url::Url::parse(&format!("http://{v}/")).ok())
+            .and_then(|s| s.host_str().map(str::to_owned));
+        match preview(&target, shown.as_deref(), cfg) {
             Ok(Some(p)) => {
                 let _ = req.respond(json(200, serde_json::to_string(&p).unwrap()));
             }
@@ -181,9 +197,12 @@ fn handle(req: tiny_http::Request, cfg: &Config) {
 }
 
 /// A cached or fresh preview. Err only for a URL this service refuses.
-fn preview(target: &str, cfg: &Config) -> Result<Option<Preview>, String> {
+fn preview(target: &str, shown: Option<&str>, cfg: &Config) -> Result<Option<Preview>, String> {
     let start = fetch::checked_url(target)?;
-    let file = cfg.cache.join("pages").join(key(start.as_str()));
+    let file = cfg
+        .cache
+        .join("pages")
+        .join(key(&format!("{start}\n{}", shown.unwrap_or(""))));
     if let Ok(raw) = std::fs::read(&file) {
         if let Ok(c) = serde_json::from_slice::<Cached>(&raw) {
             if now().saturating_sub(c.at) < cfg.ttl {
@@ -191,7 +210,7 @@ fn preview(target: &str, cfg: &Config) -> Result<Option<Preview>, String> {
             }
         }
     }
-    let result = build(start.clone(), cfg);
+    let result = build(start.clone(), shown, cfg);
     // Refusals mid-chain (a redirect into the LAN) and fetch failures are
     // cached as "no preview" too, so they are not retried on every view.
     let preview = result.unwrap_or_else(|e| {
@@ -218,13 +237,50 @@ fn preview(target: &str, cfg: &Config) -> Result<Option<Preview>, String> {
     Ok(preview)
 }
 
-fn build(start: url::Url, cfg: &Config) -> Result<Option<Preview>, String> {
-    let page = fetch::follow(start.clone(), MAX_PAGE, true)?;
+fn build(start: url::Url, shown: Option<&str>, cfg: &Config) -> Result<Option<Preview>, String> {
+    let mut last = start.clone();
+    let page = match fetch::follow_tracking(start.clone(), MAX_PAGE, true, &mut last) {
+        Ok(page) => page,
+        // Lookalike sites often refuse previews (a bad certificate, a 403);
+        // where the link leads is still worth a warning.
+        Err(e) => {
+            let (cleaned, removed) = trackers::clean(&last);
+            let refs: Vec<_> = shown.map(lookalike::Reference::Host).into_iter().collect();
+            let Some(imitates) = cleaned.host_str().and_then(|h| lookalike::check(h, &refs)) else {
+                return Err(e);
+            };
+            return Ok(Some(Preview {
+                url: start.to_string(),
+                final_url: cleaned.to_string(),
+                removed,
+                lookalike: Some(imitates),
+                ..Preview::default()
+            }));
+        }
+    };
     let (final_url, removed) = trackers::clean(&page.url);
     if !page.mime.contains("html") {
         return Ok(None);
     }
     let meta = page::parse(&String::from_utf8_lossy(&page.body), &page.url);
+    let page_host = meta.page_url.as_ref().and_then(|u| u.host_str());
+    let mut refs: Vec<lookalike::Reference> = Vec::new();
+    refs.extend(shown.map(lookalike::Reference::Host));
+    refs.extend(page_host.map(lookalike::Reference::Host));
+    refs.extend(meta.site_name.as_deref().map(lookalike::Reference::Name));
+    if let Some(imitates) = final_url
+        .host_str()
+        .and_then(|h| lookalike::check(h, &refs))
+    {
+        // Nothing from the page is shown, not even its image.
+        return Ok(Some(Preview {
+            url: start.to_string(),
+            final_url: final_url.to_string(),
+            removed,
+            lookalike: Some(imitates),
+            ..Preview::default()
+        }));
+    }
     let mut image = None;
     let (mut w, mut h) = (meta.image_width, meta.image_height);
     if let Some(src) = &meta.image {
@@ -251,6 +307,7 @@ fn build(start: url::Url, cfg: &Config) -> Result<Option<Preview>, String> {
         url: start.to_string(),
         final_url: final_url.to_string(),
         removed,
+        lookalike: None,
         title: meta.title,
         site_name: meta.site_name,
         description: meta.description,

@@ -7,10 +7,12 @@ export "dto.dart";
 
 /// What a linked page says about itself (#172). `url` is where the link
 /// ends up, after redirects and without trackers, `removed` names the
-/// trackers taken out, and `image` is downloaded.
+/// trackers taken out, and `image` is downloaded. `lookalike` names the
+/// site a lookalike link imitates; such a preview has no title or image.
 typedef LinkPreview = ({
   Uri url,
   List<String> removed,
+  String? lookalike,
   String? title,
   String? siteName,
   Uint8List? image,
@@ -112,7 +114,8 @@ abstract interface class LoomSession {
 
   /// The preview service's card for a web link (the device never fetches
   /// the page), or null when it has none or no service is configured.
-  Future<LinkPreview?> linkPreview({required String url});
+  /// [shown] is the domain the message's link text displays, if any.
+  Future<LinkPreview?> linkPreview({required String url, String? shown});
 
   /// Downloaded and decrypted bytes for `MediaInfo.source` or `.thumbnail`.
   Future<List<int>> mediaBytes({

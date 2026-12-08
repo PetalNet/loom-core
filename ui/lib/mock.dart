@@ -894,12 +894,13 @@ class MockLoom implements LoomSession, EventAnnotations {
       throw UnsupportedError("Media sending is unavailable in preview.");
   /// Previews for the demo articles; anything else has none.
   @override
-  Future<LinkPreview?> linkPreview({required String url}) async {
+  Future<LinkPreview?> linkPreview({required String url, String? shown}) async {
     final uri = Uri.parse(url);
     if (uri.host != "www.androidauthority.com") return null;
     return (
       url: Uri.parse(url.split("?").first),
       removed: [...uri.queryParameters.keys],
+      lookalike: null,
       title: "Google Messages for web could get a new UI, RCS group "
           "controls, and mentions",
       siteName: "Android Authority",
