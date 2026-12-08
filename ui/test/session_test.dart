@@ -89,6 +89,7 @@ class _SameNames extends MockLoom {
     for (final id in ["!one:x", "!two:x"])
       RoomSummary(
         faces: const [],
+reactions: true,
         id: id,
         name: "Alex",
         unread: BigInt.one,
@@ -657,6 +658,7 @@ void main() {
       bool archived = false,
     }) => RoomSummary(
       faces: const [],
+reactions: true,
       id: id,
       name: name,
       lastTs: BigInt.from(ts),

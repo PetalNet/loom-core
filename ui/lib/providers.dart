@@ -277,6 +277,7 @@ Map<String, Object?> _room(RoomSummary r) => {
   "mute": r.muted,
   "arch": r.archived,
   "local": r.localBridge,
+  "react": r.reactions,
   "av": r.avatar,
   "faces": [
     for (final f in r.faces) {"u": f.userId, "n": f.name, "a": f.avatar},
@@ -310,6 +311,7 @@ RoomSummary _roomFrom(Map<String, Object?> m) => RoomSummary(
   muted: m["mute"] as bool? ?? false,
   archived: m["arch"] as bool? ?? false,
   localBridge: m["local"] as String?,
+  reactions: m["react"] as bool? ?? true,
   avatar: m["av"] as String?,
   faces: [
     for (final f

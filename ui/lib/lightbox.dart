@@ -28,6 +28,7 @@ class Lightbox extends HookWidget {
     required this.sender,
     required this.avatar,
     required this.network,
+    required this.reacts,
     required this.onReply,
     required this.onReact,
     super.key,
@@ -46,6 +47,9 @@ class Lightbox extends HookWidget {
 
   /// The network an event came through.
   final Network Function(Event) network;
+
+  /// Whether an event's network takes reactions (#35).
+  final bool Function(Event) reacts;
   final ValueChanged<Event> onReply;
   final ValueChanged<Event> onReact;
 
@@ -57,6 +61,7 @@ class Lightbox extends HookWidget {
     required String Function(Event) sender,
     required Widget Function(Event) avatar,
     required Network Function(Event) network,
+    required bool Function(Event) reacts,
     required ValueChanged<Event> onReply,
     required ValueChanged<Event> onReact,
   }) => Navigator.of(c, rootNavigator: true).push(
@@ -70,6 +75,7 @@ class Lightbox extends HookWidget {
         sender: sender,
         avatar: avatar,
         network: network,
+        reacts: reacts,
         onReply: onReply,
         onReact: onReact,
       ),
@@ -333,11 +339,12 @@ class Lightbox extends HookWidget {
                                     Symbols.reply_rounded,
                                     () => act(onReply),
                                   ),
-                                  (
-                                    "React",
-                                    Symbols.add_reaction_rounded,
-                                    () => act(onReact),
-                                  ),
+                                  if (reacts(e))
+                                    (
+                                      "React",
+                                      Symbols.add_reaction_rounded,
+                                      () => act(onReact),
+                                    ),
                                   (
                                     "Share",
                                     Symbols.share_rounded,
@@ -593,6 +600,7 @@ class Lightbox extends HookWidget {
       ..add(ObjectFlagProperty<String Function(Event)>.has("sender", sender))
       ..add(ObjectFlagProperty<Widget Function(Event)>.has("avatar", avatar))
       ..add(ObjectFlagProperty<Network Function(Event)>.has("network", network))
+      ..add(ObjectFlagProperty<bool Function(Event)>.has("reacts", reacts))
       ..add(ObjectFlagProperty<ValueChanged<Event>>.has("onReply", onReply))
       ..add(ObjectFlagProperty<ValueChanged<Event>>.has("onReact", onReact));
   }

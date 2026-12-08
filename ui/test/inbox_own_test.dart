@@ -10,6 +10,7 @@ void main() {
     RoomSummary room(String id, String sender, {bool read = false}) =>
         RoomSummary(
           faces: const [],
+reactions: true,
           id: id,
           name: id,
           lastSender: sender,

@@ -52,6 +52,8 @@ pub struct RoomSummary {
     /// A group without an avatar: up to two of its people, most recently
     /// active first, for a stacked-faces avatar.
     pub faces: Vec<Typer>,
+    /// The network takes reactions (`com.beeper.room_features`).
+    pub reactions: bool,
 }
 
 /// Someone typing; `avatar` is a media source for `LoomSession.mediaBytes`.
@@ -358,6 +360,7 @@ impl LoomSession {
                             local_bridge: r.local_bridge,
                             avatar: r.avatar,
                             faces: r.faces.into_iter().map(|t| Typer { user_id: t.user_id, name: t.name, avatar: t.avatar }).collect(),
+                            reactions: r.reactions,
                         })
                         .collect(),
                 );
