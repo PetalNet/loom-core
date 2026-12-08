@@ -27,6 +27,7 @@ import "expandable_body.dart";
 import "lightbox.dart";
 import "link_card.dart";
 import "location.dart";
+import "mentions.dart";
 import "message_menu.dart";
 import "message_parts.dart";
 import "photo.dart";
@@ -93,6 +94,45 @@ class _ConversationState extends ConsumerState<Conversation> {
   final _inputState = ValueNotifier<(bool, String?)>((false, null));
   void _updateInputState() {
     _inputState.value = (draft.text.trim().isNotEmpty, shortcode(draft.value));
+    _mentionQuery.value = _caretOk(draft.value)
+        ? mentionQuery(draft.text, draft.selection.start)
+        : null;
+  }
+
+  /// The "@name" being typed (#140), its room's people once loaded, and the
+  /// names picked from them per room, which become mentions at send.
+  final _mentionQuery = ValueNotifier<String?>(null);
+  final _people = <String, Future<List<Typer>>>{};
+  final _peopleNow = <String, List<Typer>>{};
+  final _picked = <String, Map<String, String>>{};
+
+  Future<List<Typer>> peopleIn(String roomId) => _people.putIfAbsent(
+    roomId,
+    () => widget.session
+        .mentionCandidates(roomId: roomId)
+        .then((p) => _peopleNow[roomId] = p, onError: (Object _) => <Typer>[]),
+  );
+
+  /// Up to five people whose name, a word of it, or user ID starts with [q].
+  List<Typer> mentionMatches(List<Typer> people, String q) {
+    final l = q.toLowerCase();
+    bool hit(Typer p) =>
+        p.name.toLowerCase().split(RegExp(r"\s+")).any((w) => w.startsWith(l)) ||
+        p.name.toLowerCase().startsWith(l) ||
+        p.userId.toLowerCase().startsWith("@$l");
+    return people.where(hit).take(5).toList();
+  }
+
+  void completeMention(String query, Typer person) {
+    final end = draft.selection.start;
+    final start = end - query.length - 1;
+    final name = "@${person.name} ";
+    (_picked[route.roomId] ??= {})[person.name] = person.userId;
+    draft.value = TextEditingValue(
+      text: draft.text.replaceRange(start, end, name),
+      selection: TextSelection.collapsed(offset: start + name.length),
+    );
+    field.requestFocus();
   }
 
   /// Trackers stripped from links as they were typed or pasted (#172):
@@ -448,13 +488,14 @@ class _ConversationState extends ConsumerState<Conversation> {
     r"(?:^|\s):([a-z0-9_+\-]+)$",
     caseSensitive: false,
   );
+  bool _caretOk(TextEditingValue v) =>
+      field.hasFocus &&
+      v.selection.isValid &&
+      v.selection.isCollapsed &&
+      v.composing.isCollapsed;
+
   String? shortcode(TextEditingValue v) {
-    if (!field.hasFocus ||
-        !v.selection.isValid ||
-        !v.selection.isCollapsed ||
-        !v.composing.isCollapsed) {
-      return null;
-    }
+    if (!_caretOk(v)) return null;
     return _shortcode
         .firstMatch(v.text.substring(0, v.selection.start))
         ?.group(1);
@@ -692,19 +733,21 @@ class _ConversationState extends ConsumerState<Conversation> {
     field.dispose();
     _emojiFocus.dispose();
     _inputState.dispose();
+    _mentionQuery.dispose();
     scroll.dispose();
     super.dispose();
   }
 
   Future<void> send() async {
-    final text = draft.text.trim();
-    if (text.isEmpty) return;
+    final raw = draft.text.trim();
+    if (raw.isEmpty) return;
     widget.tick();
     setState(() => error = null);
     final target = route;
     final quoted = replyTo;
+    final text = withMentions(raw, _picked[target.roomId] ?? const {});
     if (editing case final e?) {
-      if (text == e.body) return cancelEdit();
+      if (raw == e.body) return cancelEdit();
       if (await submitEdit(ref, widget.session, e, text)) {
         if (mounted) cancelEdit();
       } else if (mounted) {
@@ -727,13 +770,13 @@ class _ConversationState extends ConsumerState<Conversation> {
           body: text,
         );
       } on Object {
-        putBack(target, text, quoted);
+        putBack(target, raw, quoted);
         if (mounted) setState(() => error = "Reply not sent.");
       }
       return;
     }
     if (!await submitText(ref, widget.session, target.roomId, text)) {
-      putBack(target, text, null);
+      putBack(target, raw, null);
       return;
     }
     if (mounted && route == target) {
@@ -1784,6 +1827,31 @@ class _ConversationState extends ConsumerState<Conversation> {
                 );
               },
             ),
+            ValueListenableBuilder(
+              valueListenable: _mentionQuery,
+              builder: (c, query, _) {
+                if (query == null) return const SizedBox.shrink();
+                return FutureBuilder(
+                  future: peopleIn(route.roomId),
+                  builder: (c, people) {
+                    final matches = mentionMatches(people.data ?? [], query);
+                    if (matches.isEmpty) return const SizedBox.shrink();
+                    return SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          for (final p in matches)
+                            TextButton(
+                              onPressed: () => completeMention(query, p),
+                              child: Text("@${p.name}"),
+                            ),
+                        ],
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
             // Composer per the mocks: add_circle, a 48 dp surfaceContainer
             // field with the emoji button, and a separate 48 dp
             // primaryContainer circle (mic when empty on devices that can
@@ -1879,6 +1947,16 @@ class _ConversationState extends ConsumerState<Conversation> {
                               const SingleActivator(
                                 LogicalKeyboardKey.enter,
                               ): () {
+                                if (_mentionQuery.value case final q?) {
+                                  final first = mentionMatches(
+                                    _peopleNow[route.roomId] ?? [],
+                                    q,
+                                  ).firstOrNull;
+                                  if (first != null) {
+                                    completeMention(q, first);
+                                    return;
+                                  }
+                                }
                                 final prefix = shortcode(draft.value);
                                 if (prefix != null) {
                                   final alias = shortcodeMatches(

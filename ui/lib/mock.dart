@@ -676,6 +676,26 @@ class MockLoom implements LoomSession, EventAnnotations {
     _updates.add(null);
   }
 
+  /// The chat's person, then whoever else has written in it.
+  @override
+  Future<List<Typer>> mentionCandidates({required String roomId}) async {
+    final contact = _people.firstWhere(
+      (p) => p.routes.any((r) => r.roomId == roomId),
+    );
+    final people = <String, Typer>{
+      "@${contact.id}:example.org": Typer(
+        userId: "@${contact.id}:example.org",
+        name: contact.name,
+      ),
+    };
+    for (final e in _events[contact.id] ?? const <Event>[]) {
+      if (e.sender case final id? when e.delivery == Delivery.received) {
+        people.putIfAbsent(id, () => Typer(userId: id, name: e.senderName ?? id));
+      }
+    }
+    return people.values.toList()..sort((a, b) => a.name.compareTo(b.name));
+  }
+
   /// The preview's typing demo: Inés in her DM, Theo in Weekend walks.
   @override
   Stream<List<Typer>> typing({required String roomId}) => Stream.value(

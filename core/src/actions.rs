@@ -65,7 +65,7 @@ impl LoomClient {
     ) -> Result<bool> {
         let tl = self.timeline(room_id).await?;
         if let (ItemAction::Reply(body), Ok(original)) = (&action, EventId::parse(item_id)) {
-            tl.send_reply(Message::text_markdown(body.clone()), original).await.sdk()?;
+            tl.send_reply(crate::markdown_message(&body), original).await.sdk()?;
             return Ok(true);
         }
         let items = tl.items().await;
@@ -83,13 +83,13 @@ impl LoomClient {
             ItemAction::Edit(body) => {
                 tl.edit(
                     &id,
-                    EditedContent::RoomMessage(Message::text_markdown(body)),
+                    EditedContent::RoomMessage(crate::markdown_message(&body)),
                 )
                 .await.sdk()?;
                 Ok(true)
             }
             ItemAction::Reply(body) => {
-                tl.send_reply(Message::text_markdown(body), remote()?)
+                tl.send_reply(crate::markdown_message(&body), remote()?)
                     .await.sdk()?;
                 Ok(true)
             }

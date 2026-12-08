@@ -24,7 +24,7 @@ use matrix_sdk::{
     Client, SessionMeta, SessionTokens,
     authentication::matrix::MatrixSession,
     encryption::{BackupDownloadStrategy, EncryptionSettings},
-    ruma::{OwnedRoomId, events::room::message::RoomMessageEventContent},
+    ruma::{OwnedRoomId, events::room::message::{RoomMessageEventContent, RoomMessageEventContentWithoutRelation}},
     config::SyncSettings,
     ruma::events::{StateEventType, room::message::MessageType},
     sliding_sync::VersionBuilder,
@@ -989,9 +989,24 @@ impl LoomClient {
     pub async fn send_text(&self, room_id: &str, body: &str) -> Result<()> {
         self.timeline(room_id)
             .await?
-            .send(RoomMessageEventContent::text_markdown(body).into())
+            .send(markdown_message(body).with_relation(None).into())
             .await.sdk()?;
         Ok(())
+    }
+
+    /// The people who can be @mentioned in a room (#140): its joined
+    /// members other than this account, the bridge's bots and this account's
+    /// own bridged ghost, by name. Loads the full member list once.
+    pub async fn mention_candidates(&self, room_id: &str) -> Result<Vec<Typer>> {
+        let room = self.room(room_id)?;
+        if !room.are_members_synced() {
+            room.sync_members().await.sdk()?;
+        }
+        let accounts = self.client.account().account_data_raw("com.beeper.bridge_state".into()).await
+            .ok().flatten().and_then(|raw| raw.deserialize_as::<serde_json::Value>().ok()).unwrap_or_default();
+        let mut people = joined_people(&room, &bridge_info(&room, &accounts).await.excluded).await;
+        people.sort_by_key(|p| p.name.to_lowercase());
+        Ok(people)
     }
 
     /// Sends an m.location message; `geo_uri` is an RFC 5870 `geo:` URI.
@@ -1095,6 +1110,48 @@ fn profile_name(p: &TimelineDetails<Profile>) -> Option<String> {
         TimelineDetails::Ready(p) => p.display_name.clone(),
         _ => None,
     }
+}
+
+/// Each `[label](https://matrix.to/#/@user:server)` link in Markdown: the
+/// bytes it spans, its label and the user it names.
+fn mention_links(md: &str) -> Vec<(std::ops::Range<usize>, &str, &str)> {
+    const TO: &str = "](https://matrix.to/#/@";
+    let mut out = Vec::new();
+    let mut from = 0;
+    while let Some(at) = md[from..].find(TO).map(|i| i + from) {
+        let user = at + TO.len() - 1;
+        let Some(close) = md[user..].find(')').map(|i| i + user) else { break };
+        if let Some(open) = md[..at].rfind('[')
+            && !md[open + 1..at].contains([']', '\n'])
+        {
+            out.push((open..close + 1, &md[open + 1..at], &md[user..close]));
+        }
+        from = close + 1;
+    }
+    out
+}
+
+/// Markdown text whose matrix.to user links are mentions (#140): they go in
+/// `m.mentions`, so those people are notified, and the plain body shows each
+/// link's label instead of the link.
+pub(crate) fn markdown_message(body: &str) -> RoomMessageEventContentWithoutRelation {
+    use matrix_sdk::ruma::{OwnedUserId, events::Mentions};
+    let content = RoomMessageEventContentWithoutRelation::text_markdown(body);
+    let links = mention_links(body);
+    let users: std::collections::BTreeSet<OwnedUserId> =
+        links.iter().filter_map(|(_, _, user)| OwnedUserId::try_from(*user).ok()).collect();
+    if users.is_empty() {
+        return content;
+    }
+    let mut plain = body.to_owned();
+    for (range, label, _) in links.iter().rev() {
+        plain.replace_range(range.clone(), label);
+    }
+    let mut content = content.add_mentions(Mentions::with_user_ids(users));
+    if let MessageType::Text(t) = &mut content.msgtype {
+        t.body = plain;
+    }
+    content
 }
 
 /// A text, notice or emote message's HTML `formatted_body`. The timeline has
@@ -2031,13 +2088,10 @@ async fn sole_other_avatar(room: &matrix_sdk::Room, excluded: &std::collections:
     only["content"]["avatar_url"].as_str().and_then(|u| u.try_into().ok())
 }
 
-/// [`RoomSummary::faces`]: joined people other than this account and the
-/// bridge's bots and users, recent message senders first (from the events
-/// already in memory), then the rest of the roster.
-async fn group_faces(room: &matrix_sdk::Room, excluded: &std::collections::HashSet<String>) -> Vec<Typer> {
-    const FACES: usize = 2;
+/// Joined people other than this account and the bridge's bots and users.
+async fn joined_people(room: &matrix_sdk::Room, excluded: &std::collections::HashSet<String>) -> Vec<Typer> {
     let me = room.own_user_id().as_str();
-    let people: Vec<Typer> = raw_state(room, "m.room.member").await.into_iter().filter_map(|m| {
+    raw_state(room, "m.room.member").await.into_iter().filter_map(|m| {
         let user = m["state_key"].as_str()?;
         let c = &m["content"];
         (c["membership"] == "join" && user != me && !excluded.contains(user)
@@ -2047,7 +2101,15 @@ async fn group_faces(room: &matrix_sdk::Room, excluded: &std::collections::HashS
                 || user.trim_start_matches('@').split(':').next().unwrap_or(user).to_owned(), ToOwned::to_owned),
             avatar: c["avatar_url"].as_str().and_then(|u| avatar_source(<&matrix_sdk::ruma::MxcUri>::from(u))),
         })
-    }).collect();
+    }).collect()
+}
+
+/// [`RoomSummary::faces`]: joined people other than this account and the
+/// bridge's bots and users, recent message senders first (from the events
+/// already in memory), then the rest of the roster.
+async fn group_faces(room: &matrix_sdk::Room, excluded: &std::collections::HashSet<String>) -> Vec<Typer> {
+    const FACES: usize = 2;
+    let people = joined_people(room, excluded).await;
     if people.len() < 2 {
         return people;
     }
@@ -2940,6 +3002,24 @@ mod tests {
         // Beeper unarchives by writing at_order 0 with a fresh at_ts.
         assert!(!super::is_archived(&json!({"at_order": 0, "at_ts": 9000}), Some(1000)));
         assert!(!super::is_archived(&json!({}), Some(1000)));
+    }
+
+    #[test]
+    fn mention_links_notify_and_read_as_names() {
+        use matrix_sdk::ruma::events::room::message::MessageType;
+        let sent = super::markdown_message(
+            "hi [Alice](https://matrix.to/#/@alice:x.org), [Bob B](https://matrix.to/#/@bob:y.net) and [a site](https://x.org)");
+        let users: Vec<String> = sent.mentions.as_ref().unwrap().user_ids.iter().map(ToString::to_string).collect();
+        assert_eq!(users, ["@alice:x.org", "@bob:y.net"]);
+        let MessageType::Text(t) = &sent.msgtype else { panic!("not text") };
+        assert_eq!(t.body, "hi Alice, Bob B and [a site](https://x.org)");
+        let html = &t.formatted.as_ref().unwrap().body;
+        assert!(html.contains(r#"<a href="https://matrix.to/#/@alice:x.org">Alice</a>"#), "{html}");
+        // No mention: Markdown as before, with no m.mentions.
+        let plain = super::markdown_message("**hi** [a site](https://x.org)");
+        assert!(plain.mentions.is_none());
+        let MessageType::Text(t) = &plain.msgtype else { panic!("not text") };
+        assert_eq!(t.body, "**hi** [a site](https://x.org)");
     }
 
     #[test]
