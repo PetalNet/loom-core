@@ -1,0 +1,19 @@
+name: loom_conversations
+description: Android conversation shortcuts and bubbles for Loom's notifications (#123).
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ^3.10.0
+  flutter: ">=3.38.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: dev.petalnet.loom_conversations
+        pluginClass: LoomConversationsPlugin
