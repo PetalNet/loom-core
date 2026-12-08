@@ -105,6 +105,16 @@ class SettingsPage extends ConsumerWidget {
                   ),
               ],
             ),
+            SettingsGroup("About", [
+              SettingsRow(
+                "Open-source licenses",
+                detail: "Flutter packages, Rust crates and fonts in Loom",
+                onTap: () => showLicensePage(
+                  context: c,
+                  applicationName: "Loom",
+                ),
+              ),
+            ]),
             const SizedBox(height: 12),
             Padding(
               padding: const EdgeInsets.all(20),
