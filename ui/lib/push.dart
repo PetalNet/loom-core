@@ -332,11 +332,29 @@ Future<void> _showMessage(
   );
 }
 
-/// Reply, Mark as read or Mute from a notification. Runs in a background
-/// isolate when the app is closed, from an entry point in main.dart.
+/// The room of the notification the user last tapped, for the app to open.
+final tappedRoom = ValueNotifier<String?>(null);
+
+/// Sets [tappedRoom] when a notification tap started the app.
+Future<void> openLaunchNotification() async {
+  if (!pushSupported) return;
+  final launch = await _notes.getNotificationAppLaunchDetails();
+  final r = launch?.notificationResponse;
+  if (launch?.didNotificationLaunchApp ?? false) {
+    if (r != null && r.actionId == null) tappedRoom.value = r.payload;
+  }
+}
+
+/// A tap opens the notification's room. Reply, Mark as read or Mute run in
+/// a background isolate when the app is closed, from an entry point in
+/// main.dart.
 Future<void> notificationAction(NotificationResponse r) async {
   final roomId = r.payload;
-  if (roomId == null || r.actionId == null) return;
+  if (roomId == null) return;
+  if (r.actionId == null) {
+    tappedRoom.value = roomId;
+    return;
+  }
   DartPluginRegistrant.ensureInitialized();
   final session = await LiveSession.restore();
   if (session == null) return;

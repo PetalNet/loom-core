@@ -78,6 +78,20 @@ class LoomApp extends HookConsumerWidget {
       ),
     );
     useEffect(() => router.dispose, [router]);
+    // A tapped notification opens its room (#123).
+    useEffect(() {
+      void open() {
+        final room = tappedRoom.value;
+        if (room == null) return;
+        tappedRoom.value = null;
+        router.go(Uri(pathSegments: ["", "room", room]).toString());
+      }
+
+      tappedRoom.addListener(open);
+      open();
+      unawaited(openLaunchNotification());
+      return () => tappedRoom.removeListener(open);
+    }, [router]);
     return MaterialApp.router(
       routerConfig: router,
       debugShowCheckedModeBanner: false,
