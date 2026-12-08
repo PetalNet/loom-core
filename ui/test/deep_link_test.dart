@@ -1,3 +1,5 @@
+import "package:checks/checks.dart";
+import "package:flutter_checks/flutter_checks.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:loom_ui_shell/conversation.dart";
@@ -25,7 +27,7 @@ void main() {
       ),
     );
     await t.pump();
-    expect(Splash.onScreen, greaterThan(0), reason: "starts on the splash");
+    check(Splash.onScreen, because: "starts on the splash").isGreaterThan(0);
     await t.pump(const Duration(milliseconds: 300));
     await t.pumpAndSettle();
   }
@@ -37,7 +39,7 @@ void main() {
     t,
   ) async {
     await open(t, "/room/!x:example.org", () => later(null));
-    expect(Splash.onScreen, 0);
+    check(Splash.onScreen).equals(0);
   });
 
   testWidgets("a room link opens that room once the session is up", (t) async {
@@ -48,16 +50,16 @@ void main() {
         .first
         .roomId;
     await open(t, "/room/$room", () => later(session));
-    expect(Splash.onScreen, 0);
-    expect(find.byType(Conversation), findsOneWidget);
+    check(Splash.onScreen).equals(0);
+    check(find.byType(Conversation)).findsOne();
   });
 
   testWidgets("a link to a room that isn't there falls back to the inbox", (
     t,
   ) async {
     await open(t, "/room/!gone:example.org", () => later(MockLoom()));
-    expect(Splash.onScreen, 0);
-    expect(find.byType(Inbox), findsOneWidget);
-    expect(find.byType(Conversation), findsNothing);
+    check(Splash.onScreen).equals(0);
+    check(find.byType(Inbox)).findsOne();
+    check(find.byType(Conversation)).findsNothing();
   });
 }

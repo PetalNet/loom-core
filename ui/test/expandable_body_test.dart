@@ -1,3 +1,5 @@
+import "package:checks/checks.dart";
+import "package:flutter_checks/flutter_checks.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:loom_ui_shell/expandable_body.dart";
 import "package:material_ui/material_ui.dart";
@@ -36,22 +38,22 @@ void main() {
     );
     final body = find.byType(ExpandableBody);
     await show(170);
-    expect(find.text("Show more"), findsNothing);
-    expect(t.getSize(body).height, 170);
+    check(find.text("Show more")).findsNothing();
+    check(t.getSize(body).height).equals(170);
 
     await show(171);
     final top = t.getTopLeft(body).dy;
-    expect(t.getSize(body).height, 160); // 15 body lines + the control.
-    expect(t.getTopLeft(find.text("Show more")).dy, top + 150);
+    check(t.getSize(body).height).equals(160); // 15 body lines + the control.
+    check(t.getTopLeft(find.text("Show more")).dy).equals(top + 150);
     await t.tap(find.text("Show more"));
     await t.pumpAndSettle();
-    expect(t.getTopLeft(body).dy, closeTo(top, .5));
-    expect(t.getSize(body).height, 190); // 18 body lines + the control.
-    expect(t.getTopLeft(find.text("Show less")).dy, closeTo(top + 180, .5));
+    check(t.getTopLeft(body).dy).isCloseTo(top, .5);
+    check(t.getSize(body).height).equals(190); // 18 body lines + the control.
+    check(t.getTopLeft(find.text("Show less")).dy).isCloseTo(top + 180, .5);
     await t.tap(find.text("Show less"));
     await t.pumpAndSettle();
-    expect(t.getTopLeft(body).dy, closeTo(top, .5));
-    expect(t.getSize(body).height, 160);
+    check(t.getTopLeft(body).dy).isCloseTo(top, .5);
+    check(t.getSize(body).height).equals(160);
   });
 
   testWidgets("collapsing a scrolled tall message keeps its control visible", (
@@ -82,18 +84,16 @@ void main() {
     final less = find.text("Show less");
     await t.tap(more);
     await t.pumpAndSettle();
-    expect(t.getTopLeft(body).dy, closeTo(top, .5));
+    check(t.getTopLeft(body).dy).isCloseTo(top, .5);
 
     await Scrollable.ensureVisible(t.element(less), alignment: .5);
     await t.pumpAndSettle();
-    expect(
-      t.getTopLeft(body).dy,
-      lessThan(t.getTopLeft(find.byType(ListView)).dy),
-    );
+    check(t.getTopLeft(body).dy)
+        .isLessThan(t.getTopLeft(find.byType(ListView)).dy);
     final controlY = t.getCenter(less).dy;
     await t.tap(less);
     await t.pumpAndSettle();
-    expect(more.hitTestable(), findsOneWidget);
-    expect(t.getCenter(more).dy, closeTo(controlY, .5));
+    check(more.hitTestable()).findsOne();
+    check(t.getCenter(more).dy).isCloseTo(controlY, .5);
   });
 }

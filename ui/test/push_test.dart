@@ -1,3 +1,4 @@
+import "package:checks/checks.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:loom_ui_shell/push.dart";
 
@@ -17,18 +18,18 @@ void main() {
     for (var ts = 1; ts <= stackLimit + 2; ts++) {
       shown = stack(shown, m(ts));
     }
-    expect(shown.map((s) => s.ts), [
+    check(shown.map((s) => s.ts)).deepEquals([
       for (var ts = 3; ts <= stackLimit + 2; ts++) ts,
     ]);
   });
 
   test("a redelivered push does not repeat its message", () {
     final once = stack([m(1), m(2, sender: "@parker:x")], m(2));
-    expect(once.map((s) => (s.ts, s.senderId)), [
+    check(once.map((s) => (s.ts, s.senderId))).deepEquals([
       (1, "@eli:x"),
       (2, "@parker:x"),
       (2, "@eli:x"),
     ]);
-    expect(stack(once, m(2)).length, 3);
+    check(stack(once, m(2)).length).equals(3);
   });
 }

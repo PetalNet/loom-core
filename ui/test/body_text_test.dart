@@ -1,3 +1,4 @@
+import "package:checks/checks.dart";
 import "package:flutter/gestures.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:loom_ui_shell/body_text.dart";
@@ -9,8 +10,8 @@ void main() {
         "𝐀: [httpbin docs](https://example.org/x?q=1) or "
         "[https://example.org](https://www.example.org/y/)";
     const visible = "A: httpbin docs or example.org/y";
-    expect(previewOf(raw), visible);
-    expect(bodySpan(raw, const TextStyle()).toPlainText(), visible);
+    check(previewOf(raw)).equals(visible);
+    check(bodySpan(raw, const TextStyle()).toPlainText()).equals(visible);
   });
 
   test("an invalid HTTP destination leaves the label without a tap target", () {
@@ -25,8 +26,8 @@ void main() {
         return tap;
       },
     );
-    expect(span.toPlainText(), "bad ok");
-    expect(urls, [Uri.parse("https://example.org")]);
+    check(span.toPlainText()).equals("bad ok");
+    check(urls).deepEquals([Uri.parse("https://example.org")]);
   });
 
   test("bare web addresses link as written, without trailing punctuation", () {
@@ -52,11 +53,9 @@ void main() {
         return tap;
       },
     );
-    expect(
-      span.toPlainText(),
-      raw.replaceFirst("[docs](https://example.org/c)", "docs"),
-    );
-    expect(urls.map((u) => u.toString()), [
+    check(span.toPlainText())
+        .equals(raw.replaceFirst("[docs](https://example.org/c)", "docs"));
+    check(urls.map((u) => u.toString())).deepEquals([
       "https://www.androidauthority.com/google-messages-web-3742511/",
       "https://example.org/a",
       "https://example.org/b",

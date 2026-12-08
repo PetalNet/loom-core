@@ -1,3 +1,4 @@
+import "package:checks/checks.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:loom_ui_shell/loom.dart";
 import "package:loom_ui_shell/style.dart";
@@ -41,13 +42,13 @@ void main() {
       "matrix": Network.matrix,
     };
     for (final MapEntry(key: id, value: network) in ids.entries) {
-      expect(networkOf(id), network, reason: id);
+      check(networkOf(id), because: id).equals(network);
     }
   });
 
   test("only an unknown bridge is called Bridge", () {
-    expect(networkOf("beeper.com/dummy"), Network.bridge);
-    expect(networkOf("bridge"), Network.bridge);
+    check(networkOf("beeper.com/dummy")).equals(Network.bridge);
+    check(networkOf("bridge")).equals(Network.bridge);
   });
 
   // #146: an on-device bridge's room has no timeline on the server.
@@ -86,7 +87,7 @@ void main() {
       room("!d:ba_1.local-gvoice.localhost", local: "gvoice", pinned: true),
     ]);
     final body = {for (final r in rows) r.latest.roomId: r.latest.body};
-    expect(body, {
+    check(body).deepEquals({
       "!a:ba_1.local-gvoice.localhost":
           "Google Voice messages are on another device",
       "!b:ba_1.local-gvoice.localhost": "hi",
@@ -96,11 +97,9 @@ void main() {
     });
     // The pins grid shows pinned Chats rows; a pinned local room is one.
     final pinned = rows.singleWhere((r) => r.pinned);
-    expect(
-      (pinned.latest.roomId, pinned.folder),
-      ("!d:ba_1.local-gvoice.localhost", Folder.inbox),
-    );
-    expect(rows.every((r) => r.folder == Folder.inbox), isTrue);
+    check((pinned.latest.roomId, pinned.folder))
+        .equals(("!d:ba_1.local-gvoice.localhost", Folder.inbox));
+    check(rows.every((r) => r.folder == Folder.inbox)).isTrue();
   });
 
   // Pins follow Beeper's m.favourite order, not recency (Parker, 12-06).
@@ -137,7 +136,7 @@ void main() {
     ];
     final rows = PeopleBook([], {}, {}, fromRooms: true).inbox("@me:x", rooms);
     final sorted = byPinOrder(rows, {for (final r in rooms) r.id: r});
-    expect(sorted.map((r) => r.latest.roomId), [
+    check(sorted.map((r) => r.latest.roomId)).deepEquals([
       "!elisha:x",
       "!notes:x",
       "!weather:x",
@@ -181,16 +180,14 @@ void main() {
     ];
     final rows = PeopleBook([], {}, {}, fromRooms: true).inbox("@me:x", rooms);
     final sorted = byPinOrder(rows, {for (final r in rooms) r.id: r});
-    expect(sorted.length, 5, reason: "Eli's two rooms are one tile");
-    expect(
-      sorted.map((r) => r.contact.routes.map((x) => x.roomId).toSet()),
-      [
-        {"!a:beeper.com"},
-        {"!eli-sms:beeper.local", "!eli-gv:ba_1.local-gvoice.localhost"},
-        {"!homelab:mx.petalcat.dev"},
-        {"!b:beeper.local"},
-        {"!new:beeper.local"},
-      ],
-    );
+    check(sorted.length, because: "Eli's two rooms are one tile").equals(5);
+    check(sorted.map((r) => r.contact.routes.map((x) => x.roomId).toSet()))
+        .deepEquals([
+          {"!a:beeper.com"},
+          {"!eli-sms:beeper.local", "!eli-gv:ba_1.local-gvoice.localhost"},
+          {"!homelab:mx.petalcat.dev"},
+          {"!b:beeper.local"},
+          {"!new:beeper.local"},
+        ]);
   });
 }

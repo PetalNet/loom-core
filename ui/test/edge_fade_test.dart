@@ -1,3 +1,5 @@
+import "package:checks/checks.dart";
+import "package:flutter_checks/flutter_checks.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:loom_ui_shell/conversation.dart";
@@ -40,11 +42,11 @@ void main() {
     final session = MockLoom();
     await show(t, session, Inbox(session: session));
     final viewport = t.getRect(find.byType(CustomScrollView));
-    expect(t.getRect(top).top, viewport.top);
-    expect(t.getRect(bottom).bottom, viewport.bottom);
+    check(t.getRect(top).top).equals(viewport.top);
+    check(t.getRect(bottom).bottom).equals(viewport.bottom);
     await t.tap(find.byTooltip("Search"));
     await t.pumpAndSettle();
-    expect(find.byType(ScrollEdgeFade), findsNothing);
+    check(find.byType(ScrollEdgeFade)).findsNothing();
   });
 
   testWidgets("history fades below the header and above the composer", (
@@ -65,14 +67,14 @@ void main() {
     final list = find.byWidgetPredicate(
       (w) => w is CustomScrollView && w.reverse,
     );
-    expect(t.getRect(top).top, t.getRect(list).top);
+    check(t.getRect(top).top).equals(t.getRect(list).top);
 
     // History runs on under the composer (Eli 12-05, #155), and the edge is
     // there at rest, not only once scrolled up: nothing pops in.
     final composer = t.getRect(find.byType(TextField));
-    expect(t.getRect(list).bottom, greaterThan(composer.bottom));
+    check(t.getRect(list).bottom).isGreaterThan(composer.bottom);
     final rest = t.getRect(bottom);
-    expect(rest.bottom, t.getRect(list).bottom);
+    check(rest.bottom).equals(t.getRect(list).bottom);
     // At rest the newest message sits clear of the fade.
     final newest = find
         .descendant(of: list, matching: find.byType(RichText))
@@ -80,24 +82,24 @@ void main() {
         .map((e) => t.getRect(find.byWidget(e.widget)).bottom)
         .where((y) => y < composer.top)
         .reduce((a, b) => a > b ? a : b);
-    expect(newest, lessThanOrEqualTo(rest.top));
+    check(newest).isLessOrEqual(rest.top);
     // An eased ramp, not a linear two-stop fade that ends in a hard edge.
     final fade =
         (t.widget<DecoratedBox>(bottom).decoration as BoxDecoration).gradient!
             as LinearGradient;
-    expect(fade.colors.length, greaterThan(2));
-    expect(fade.colors.last.a, 0);
+    check(fade.colors.length).isGreaterThan(2);
+    check(fade.colors.last.a).equals(0);
 
     final scroll = t.widget<CustomScrollView>(list).controller!;
-    expect(scroll.position.maxScrollExtent, greaterThan(260));
+    check(scroll.position.maxScrollExtent).isGreaterThan(260);
     scroll.jumpTo(260);
     await t.pumpAndSettle();
-    expect(t.getRect(bottom), rest);
-    expect(top, findsOneWidget);
+    check(t.getRect(bottom)).equals(rest);
+    check(top).findsOne();
 
     scroll.jumpTo(0);
     await t.pumpAndSettle();
-    expect(top, findsOneWidget);
-    expect(t.getRect(bottom), rest);
+    check(top).findsOne();
+    check(t.getRect(bottom)).equals(rest);
   });
 }

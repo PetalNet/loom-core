@@ -1,7 +1,9 @@
 import "dart:async";
 
+import "package:checks/checks.dart";
 import "package:flutter/foundation.dart";
 import "package:flutter/services.dart";
+import "package:flutter_checks/flutter_checks.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:loom_ui_shell/conversation.dart";
@@ -62,14 +64,14 @@ void main() {
 
     await t.tap(find.byTooltip("Send message"));
     await t.pump();
-    expect(session.pending, hasLength(1));
-    expect(hides(), isEmpty, reason: "closed while the send was pending");
+    check(session.pending).length.equals(1);
+    check(hides(), because: "closed while the send was pending").isEmpty();
 
     session.pending.single.complete();
     await t.pumpAndSettle();
-    expect(hides(), isEmpty, reason: "closed after the send");
-    expect(t.widget<TextField>(field).focusNode!.hasFocus, isTrue);
-    expect(t.widget<TextField>(field).controller!.text, isEmpty);
+    check(hides(), because: "closed after the send").isEmpty();
+    check(t.widget<TextField>(field).focusNode!.hasFocus).isTrue();
+    check(t.widget<TextField>(field).controller!.text).isEmpty();
   });
 
   testWidgets("text typed during a send becomes the next message alone", (
@@ -100,17 +102,17 @@ void main() {
     await t.pump();
     await t.tap(find.byTooltip("Send message"));
     await t.pump();
-    expect(t.widget<TextField>(field).controller!.text, isEmpty);
+    check(t.widget<TextField>(field).controller!.text).isEmpty();
     await t.enterText(field, "ETA 5m");
     await t.pump();
     session.pending.single.complete();
     await t.pumpAndSettle();
-    expect(t.widget<TextField>(field).controller!.text, "ETA 5m");
+    check(t.widget<TextField>(field).controller!.text).equals("ETA 5m");
     await t.tap(find.byTooltip("Send message"));
     await t.pump();
     session.pending.last.complete();
     await t.pumpAndSettle();
-    expect(session.bodies, ["on my way", "ETA 5m"]);
+    check(session.bodies).deepEquals(["on my way", "ETA 5m"]);
   });
 
   testWidgets("trackers are stripped as a link is typed, and Undo restores it",
@@ -140,16 +142,16 @@ void main() {
     await t.enterText(field, "look $tracked");
     await t.pump();
     String text() => t.widget<TextField>(field).controller!.text;
-    expect(text(), "look https://news.example/a?id=2");
-    expect(find.text("2 trackers removed"), findsOneWidget);
+    check(text()).equals("look https://news.example/a?id=2");
+    check(find.text("2 trackers removed")).findsOne();
 
     await t.tap(find.text("Undo"));
     await t.pump();
-    expect(text(), "look $tracked");
-    expect(find.text("2 trackers removed"), findsNothing);
+    check(text()).equals("look $tracked");
+    check(find.text("2 trackers removed")).findsNothing();
     // Typing on does not strip the restored link again.
     await t.enterText(field, "look $tracked ok");
     await t.pump();
-    expect(text(), "look $tracked ok");
+    check(text()).equals("look $tracked ok");
   });
 }

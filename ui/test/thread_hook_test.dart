@@ -1,4 +1,7 @@
+import "package:checks/checks.dart";
+import "package:flutter_checks/flutter_checks.dart";
 import "package:flutter_test/flutter_test.dart";
+import "package:legacy_checks/legacy_checks.dart";
 import "package:loom_ui_shell/message_parts.dart";
 import "package:material_ui/material_ui.dart";
 
@@ -24,9 +27,9 @@ void main() {
     await show(onward: false);
     await t.enterText(find.byType(TextField), "draft");
     await show(onward: true);
-    expect(find.text("draft"), findsOneWidget);
+    check(find.text("draft")).findsOne();
     await show(onward: false);
-    expect(find.text("draft"), findsOneWidget);
+    check(find.text("draft")).findsOne();
   });
 
   testWidgets(
@@ -55,13 +58,15 @@ void main() {
             ),
           ),
         );
-        expect(
-          t.renderObject<RenderBox>(find.byType(ThreadLine)),
-          paints..something(
-            (method, args) =>
-                method == #drawPath &&
-                (args.first as Path).getBounds().bottom == (attach ? 80 : 50),
-          ),
+        // `paints` has no checks equivalent; its pattern is a Matcher.
+        check(t.renderObject<RenderBox>(find.byType(ThreadLine))).legacyMatcher(
+          (paints..something(
+                (method, args) =>
+                    method == #drawPath &&
+                    (args.first as Path).getBounds().bottom ==
+                        (attach ? 80 : 50),
+              ))
+              as Matcher,
         );
       }
     },

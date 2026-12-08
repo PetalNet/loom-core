@@ -1,3 +1,4 @@
+import "package:checks/checks.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:loom_ui_shell/conversation.dart";
@@ -53,7 +54,7 @@ void main() {
     final before = t.getRect(reading).top;
     await session.sendText(roomId: room, body: "Arrived while you read");
     await t.pumpAndSettle();
-    expect(t.getRect(reading).top, before);
+    check(t.getRect(reading).top).equals(before);
 
     // At the newest message: the next one comes into view.
     scroll.jumpTo(scroll.position.minScrollExtent);
@@ -61,7 +62,7 @@ void main() {
     await session.sendText(roomId: room, body: "Arrived at the bottom");
     await t.pumpAndSettle();
     final fresh = t.getRect(find.text("Arrived at the bottom"));
-    expect(fresh.bottom, lessThanOrEqualTo(viewport.bottom));
-    expect(fresh.top, greaterThan(viewport.top));
+    check(fresh.bottom).isLessOrEqual(viewport.bottom);
+    check(fresh.top).isGreaterThan(viewport.top);
   });
 }

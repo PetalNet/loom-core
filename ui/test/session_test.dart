@@ -985,10 +985,9 @@ void ageTests() {
         check(r.bottom).isLessOrEqual(box.bottom);
       }
     }
-    await expectLater(
+    await check(
       find.byKey(const Key("badges")),
-      matchesGoldenFile("goldens/avatar_badges.png"),
-    );
+    ).matchesGoldenFileStringPath("goldens/avatar_badges.png");
   });
 
   testWidgets("selection uses primary handles and wash (smartcopy2)", (
@@ -1021,10 +1020,9 @@ void ageTests() {
     check(
       theme(night: true).textSelectionTheme.selectionHandleColor,
     ).equals(scheme.primary);
-    await expectLater(
+    await check(
       find.byKey(const Key("app")),
-      matchesGoldenFile("goldens/selection_handles.png"),
-    );
+    ).matchesGoldenFileStringPath("goldens/selection_handles.png");
   });
 
   test("geo: URIs parse with accuracy and reject out-of-range points", () {

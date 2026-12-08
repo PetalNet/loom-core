@@ -1,3 +1,4 @@
+import "package:checks/checks.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:loom_ui_shell/conversation.dart";
 import "package:loom_ui_shell/loom.dart";
@@ -37,10 +38,10 @@ void main() {
       e("u3", Delivery.received),
       e("mine2", Delivery.sent),
     ];
-    expect(list[firstUnreadIndex(list, 3)!].id, "u1");
-    expect(list[firstUnreadIndex(list, 1)!].id, "u3");
-    expect(firstUnreadIndex(list, 0), isNull);
+    check(list[firstUnreadIndex(list, 3)!].id).equals("u1");
+    check(list[firstUnreadIndex(list, 1)!].id).equals("u3");
+    check(firstUnreadIndex(list, 0)).isNull();
     // More unread than loaded: not reachable yet.
-    expect(firstUnreadIndex(list, 5), isNull);
+    check(firstUnreadIndex(list, 5)).isNull();
   });
 }

@@ -1,5 +1,7 @@
+import "package:checks/checks.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter/services.dart";
+import "package:flutter_checks/flutter_checks.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:loom_ui_shell/conversation.dart";
@@ -83,14 +85,14 @@ void main() {
     );
     await show(t, [event("original", inRoom: inGroup), groupReply], who: group);
     await t.pumpAndSettle();
-    expect(find.text("quoted text"), findsNothing);
+    check(find.text("quoted text")).findsNothing();
     await show(t, [
       event("original", inRoom: inGroup),
       event("between", inRoom: inGroup),
       groupReply,
     ], who: group);
     await t.pumpAndSettle();
-    expect(find.text("quoted text"), findsOneWidget);
+    check(find.text("quoted text")).findsOne();
   });
 
   testWidgets("retapping a quote renews its flash, then fades in place", (
@@ -121,17 +123,17 @@ void main() {
     final quote = find.text("quoted text");
     await t.tap(quote);
     await t.pumpAndSettle();
-    expect(alpha(), greaterThan(0));
+    check(alpha()).isGreaterThan(0);
     await t.pump(const Duration(milliseconds: 650));
     await t.tap(quote);
     await t.pumpAndSettle();
     await t.pump(const Duration(milliseconds: 600));
-    expect(alpha(), greaterThan(0));
+    check(alpha()).isGreaterThan(0);
     await t.pump(const Duration(milliseconds: 650));
     await t.pump(const Duration(milliseconds: 150));
-    expect(alpha(), greaterThan(0)); // Still fading, not a remounted row.
+    check(alpha()).isGreaterThan(0); // Still fading, not a remounted row.
     await t.pumpAndSettle();
-    expect(alpha(), 0);
+    check(alpha()).equals(0);
   });
 
   testWidgets("tapping a tile toggles its time and still opens it", (t) async {
@@ -153,22 +155,22 @@ void main() {
       findRichText: true,
       skipOffstage: false,
     );
-    expect(stamp, findsNothing);
+    check(stamp).findsNothing();
     final navigator = t.state<NavigatorState>(find.byType(Navigator).first);
     Future<void> tapAndClose() async {
       await t.tap(find.byType(MediaView));
       await t.pump();
       await t.pump(const Duration(milliseconds: 500));
-      expect(find.text("report.pdf"), findsOneWidget);
+      check(find.text("report.pdf")).findsOne();
       navigator.pop();
       await t.pump();
       await t.pump(const Duration(milliseconds: 500));
     }
 
     await tapAndClose();
-    expect(stamp, findsOneWidget);
+    check(stamp).findsOne();
     await tapAndClose();
-    expect(stamp, findsNothing);
+    check(stamp).findsNothing();
   });
 
   testWidgets("a photo sent as a reply is a bare tile under its quote", (
@@ -188,7 +190,7 @@ void main() {
       ),
     ]);
     await t.pump();
-    expect(find.text("quoted text"), findsOneWidget);
-    expect(t.widget<MediaView>(find.byType(MediaView)).radius, 20);
+    check(find.text("quoted text")).findsOne();
+    check(t.widget<MediaView>(find.byType(MediaView)).radius).equals(20);
   });
 }

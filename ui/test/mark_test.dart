@@ -1,3 +1,4 @@
+import "package:checks/checks.dart";
 import "package:flutter_svg/flutter_svg.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:loom_ui_shell/style.dart";
@@ -17,7 +18,7 @@ void main() {
   }
 
   testWidgets("the Matrix badge follows the theme", (t) async {
-    expect(await badge(t, night: false), "assets/badges/matrix.svg");
-    expect(await badge(t, night: true), "assets/badges/matrix-dark.svg");
+    check(await badge(t, night: false)).equals("assets/badges/matrix.svg");
+    check(await badge(t, night: true)).equals("assets/badges/matrix-dark.svg");
   });
 }

@@ -1,8 +1,10 @@
 import "dart:convert";
 import "dart:io";
 
+import "package:checks/checks.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter/services.dart";
+import "package:flutter_checks/flutter_checks.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:image_picker/image_picker.dart" show XFile;
@@ -78,17 +80,17 @@ void main() {
     (t.state(find.byType(Conversation)) as dynamic).addPhotos(files);
     await t.pump();
     final staged = find.byType(StagedPicks);
-    expect(staged, findsOneWidget);
+    check(staged).findsOne();
     for (final name in ["a.png", "b.png", "c.png"]) {
-      expect(find.byTooltip("Remove $name"), findsOneWidget);
+      check(find.byTooltip("Remove $name")).findsOne();
     }
-    expect(find.text("Add a caption"), findsOneWidget);
+    check(find.text("Add a caption")).findsOne();
 
     await t.tap(find.byTooltip("Remove b.png"));
     await t.pump();
-    expect(find.byTooltip("Remove b.png"), findsNothing);
-    expect(find.byTooltip("Remove a.png"), findsOneWidget);
-    expect(find.byTooltip("Remove c.png"), findsOneWidget);
+    check(find.byTooltip("Remove b.png")).findsNothing();
+    check(find.byTooltip("Remove a.png")).findsOne();
+    check(find.byTooltip("Remove c.png")).findsOne();
 
     await t.enterText(find.byType(TextField), "trip");
     await t.tap(find.byTooltip("Send message"));
@@ -97,7 +99,7 @@ void main() {
       await t.pump();
     }
     // The caption rides on the first photo only.
-    expect(session.sent, [("a.png", "trip"), ("c.png", null)]);
-    expect(staged, findsNothing);
+    check(session.sent).deepEquals([("a.png", "trip"), ("c.png", null)]);
+    check(staged).findsNothing();
   });
 }
