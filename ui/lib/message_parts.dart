@@ -550,7 +550,7 @@ typedef ReplyLine = ({bool into, bool onward, bool hook});
 /// the other reply can still navigate via its quote. A span joins only
 /// bubbles that sit beside the gutter ([gutter]), except that a reply
 /// beside it may start at one of your bubbles on the far side ([ringed]),
-/// where the line starts at a ring as in Beeper (Parker 12-08). A line
+/// where the line loops once as it passes (threadcont, Parker 12-03). A line
 /// behind a bubble with no face column would hook into nothing, so those
 /// replies keep their quote instead.
 List<ReplyLine> nearbyReplyLines(
@@ -600,8 +600,8 @@ List<ReplyLine> nearbyReplyLines(
 /// outline-variant colour joining a quoted reply to its original. [into]
 /// means the line enters from the item above, [onward] that it leaves
 /// below. Where it starts it curves in from the bubble; where it ends it
-/// hooks toward it; at a [ring], one of your bubbles on the far side, it
-/// starts at a small ring instead. [x] is the stroke's position from the start edge,
+/// hooks toward it; at a [ring], one of your bubbles on the far side, the
+/// line loops once instead. [x] is the stroke's position from the start edge,
 /// [reach] how far the curve reaches toward the bubble, and [gap] the
 /// spacing above this item that the line has to bridge.
 class ThreadLine extends HookWidget {
@@ -622,8 +622,8 @@ class ThreadLine extends HookWidget {
   final bool hook;
   final bool ring;
 
-  /// Where a ringed line starts instead of at its ring: the original's
-  /// face beside the reply's pill, as in threads4 and Beeper.
+  /// Where a looped line starts instead of at its loop: the original's
+  /// face beside the reply's pill, as in the threadcont mock and Beeper.
   final GlobalKey? from;
   final double x;
   final double reach;
@@ -718,21 +718,25 @@ class _ThreadPainter extends CustomPainter {
       ..color = color
       ..strokeWidth = 2.75
       ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
       ..style = PaintingStyle.stroke;
     final path = Path();
     if (into) {
       path.moveTo(px, -gap);
     } else if (ring) {
-      // Starts at your bubble across the way: a ring on the line.
-      const radius = 6.0;
-      if (start?.call() case final top? when top + 3 < mid - radius) {
+      // Passes your bubble across the way: the line itself loops once,
+      // ported from the locked threadcont mock's path (Parker 12-03 00:39),
+      // where y is the bubble's centre and the run stops 8 above it.
+      if (start?.call() case final top? when top + 4 < mid - 8) {
         path
-          ..moveTo(px, top + 3)
-          ..lineTo(px, mid - radius);
+          ..moveTo(px, top + 4)
+          ..lineTo(px, mid - 8);
+      } else {
+        path.moveTo(px, mid - 8);
       }
       path
-        ..addOval(Rect.fromCircle(center: Offset(px, mid), radius: radius))
-        ..moveTo(px, mid + radius);
+        ..cubicTo(px, mid + 4, px + dir * 10, mid + 6, px + dir * 10, mid - 1)
+        ..cubicTo(px + dir * 10, mid - 8, px - dir, mid - 6, px, mid + 3);
     } else {
       // Starts at the original: curve in from beside its bubble.
       path
