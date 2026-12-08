@@ -110,7 +110,7 @@ fn default_store() -> String {
     "store".to_owned()
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct RoomSummary {
     pub id: String,
     pub name: String,
@@ -668,6 +668,9 @@ impl LoomClient {
                     }
                     out.push(summarize(&room, &accounts).await);
                 }
+                let favourites = client.account().account_data_raw(FAVOURITES_ORDER.into()).await
+                    .ok().flatten().and_then(|raw| raw.deserialize_as::<serde_json::Value>().ok());
+                apply_favourites_order(&mut out, favourites.as_ref());
                 // Newest message first, by the time each row shows. Ranking
                 // by homeserver sequence put rows out of time order wherever
                 // a room's sequence and timestamp disagreed (backfilled or
@@ -1952,6 +1955,25 @@ async fn group_faces(room: &matrix_sdk::Room, excluded: &std::collections::HashS
 /// Beeper's name for a room only this account is in.
 const NOTES_TO_SELF: &str = "Notes to self";
 
+/// Beeper's pin order: global account data mapping a list name to room IDs
+/// in order (Eli's account, 12-06). British spelling, unlike the spec's tag.
+const FAVOURITES_ORDER: &str = "com.beeper.favourites_order";
+
+/// Orders pins as Beeper does when the account has [`FAVOURITES_ORDER`]:
+/// each pinned room's `pin_order` becomes its index in the "Inbox" list.
+/// The list only orders; it does not pin. IDs of unpinned, left or unknown
+/// rooms are ignored, and a pinned room missing from it gets no order, so it
+/// follows the listed ones by recency. Without the event the `m.favourite`
+/// tag order stays.
+fn apply_favourites_order(rows: &mut [RoomSummary], content: Option<&serde_json::Value>) {
+    let Some(list) = content.and_then(|c| c["Inbox"].as_array()) else { return };
+    let index: std::collections::HashMap<&str, usize> =
+        list.iter().enumerate().rev().filter_map(|(i, id)| Some((id.as_str()?, i))).collect();
+    for r in rows.iter_mut().filter(|r| r.favourite) {
+        r.pin_order = index.get(r.id.as_str()).map(|&i| i as f64);
+    }
+}
+
 /// How long a room everyone else left stays in Chats after its last activity.
 const ALONE_ARCHIVE: u64 = 7 * 24 * 60 * 60 * 1000;
 
@@ -2624,6 +2646,49 @@ mod tests {
         assert_eq!(strip("> quoting a poem\nand my take"), "> quoting a poem\nand my take");
         assert_eq!(strip("> only a quote"), "> only a quote");
         assert_eq!(strip("plain"), "plain");
+    }
+
+    /// Beeper keeps pin order in `com.beeper.favourites_order` (shape from
+    /// Eli's account, 12-06): it orders the pinned rooms, it does not pick
+    /// them. Ten listed IDs, six pinned rooms: six ordered pins.
+    #[test]
+    fn favourites_order_orders_pins_without_choosing_them() {
+        use serde_json::json;
+        let row = |id: &str, favourite: bool, tag: Option<f64>| super::RoomSummary {
+            id: id.to_owned(), favourite, pin_order: tag, ..Default::default()
+        };
+        let gv = "!Pin7:ba_K47WAKEPuijlgFx2I5_Eggcv41Y.local-gvoice.localhost";
+        let rooms = || vec![
+            row("!lRMD:beeper.local", true, Some(0.9)),
+            row("!eoZ4:beeper.local", true, None),
+            row("!2zKE:beeper.local", false, None), // listed, no longer pinned
+            row(gv, true, None),
+            row("!SuTttEVQceZrHCCAnl:mx.petalcat.dev", true, Some(0.1)),
+            row("!wzghhFnoUrExHPpHuz:beeper.com", true, None),
+            row("!new:beeper.local", true, Some(0.05)), // pinned, not listed yet
+            row("!plain:beeper.local", false, Some(0.3)),
+        ];
+        let order = json!({"Inbox": ["!wzghhFnoUrExHPpHuz:beeper.com", "!left:beeper.local", gv,
+            "!2zKE:beeper.local", "!SuTttEVQceZrHCCAnl:mx.petalcat.dev", "!gone:mx.petalcat.dev",
+            "!eoZ4:beeper.local", "!unknown:beeper.com", "!lRMD:beeper.local", "!old:beeper.local"]});
+        let mut rows = rooms();
+        super::apply_favourites_order(&mut rows, Some(&order));
+        let mut pins: Vec<_> = rows.iter().filter(|r| r.favourite).map(|r| (r.pin_order, r.id.as_str())).collect();
+        pins.sort_by(|a, b| a.0.unwrap_or(f64::INFINITY).total_cmp(&b.0.unwrap_or(f64::INFINITY)));
+        assert_eq!(pins, [
+            (Some(0.0), "!wzghhFnoUrExHPpHuz:beeper.com"),
+            (Some(2.0), gv),
+            (Some(4.0), "!SuTttEVQceZrHCCAnl:mx.petalcat.dev"),
+            (Some(6.0), "!eoZ4:beeper.local"),
+            (Some(8.0), "!lRMD:beeper.local"),
+            // Its tag order (0.05) no longer counts: Beeper's list wins.
+            (None, "!new:beeper.local"),
+        ]);
+        // Without the event, the m.favourite tag order stays (#174).
+        let mut rows = rooms();
+        super::apply_favourites_order(&mut rows, None);
+        assert_eq!(rows[0].pin_order, Some(0.9));
+        assert_eq!(rows[6].pin_order, Some(0.05));
     }
 
     #[test]
