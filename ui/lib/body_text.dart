@@ -107,18 +107,36 @@ int _bareEnd(Match m) {
 }
 
 /// The first web link in [text], with whether it is all of the message
-/// (ignoring surrounding space), for a preview card under it.
-({Uri uri, bool whole})? firstLink(String text) {
+/// (ignoring surrounding space) and the domain a Markdown label shows
+/// instead of the link ("[paypal.com](https://…)"), for a preview card.
+({Uri uri, bool whole, String? shown})? firstLink(String text) {
   for (final m in _link.allMatches(text)) {
     final markdown = m[2] != null;
     final end = markdown ? m.end : _bareEnd(m);
     final uri = Uri.tryParse(markdown ? m[2]! : text.substring(m.start, end));
     if (uri == null || uri.host.isEmpty) continue;
-    final whole = !markdown && text.substring(0, m.start).trim().isEmpty &&
+    final whole =
+        !markdown &&
+        text.substring(0, m.start).trim().isEmpty &&
         text.substring(end).trim().isEmpty;
-    return (uri: uri, whole: whole);
+    return (
+      uri: uri,
+      whole: whole,
+      shown: markdown ? _shownDomain(m[1]!) : null,
+    );
   }
   return null;
+}
+
+/// The domain a link label displays: "paypal.com", "www.paypal.com/login"
+/// or "https://paypal.com"; null for ordinary words.
+String? _shownDomain(String label) {
+  final t = label.trim();
+  if (!RegExp(r"^(https?://)?[^\s/]+\.[^\s/.]{2,}(/\S*)?$").hasMatch(t)) {
+    return null;
+  }
+  final host = Uri.tryParse(t.contains("://") ? t : "https://$t")?.host;
+  return host == null || host.isEmpty ? null : host;
 }
 
 final _styled = RegExp(r"[\u{1D400}-\u{1D7FF}\u210E]", unicode: true);

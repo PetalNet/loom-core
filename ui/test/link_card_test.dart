@@ -20,6 +20,14 @@ void main() {
     // A Markdown link shows its label, so the text around it stays.
     expect(firstLink("[read](https://y.org)")!.whole, isFalse);
     expect(firstLink("no links here, ftp://x.org"), isNull);
+    // The domain a Markdown label shows, for lookalike checks.
+    expect(firstLink("[paypal.com](https://bit.ly/x)")!.shown, "paypal.com");
+    expect(
+      firstLink("[https://www.paypal.com/x](https://bit.ly/x)")!.shown,
+      "www.paypal.com",
+    );
+    expect(firstLink("[read this](https://bit.ly/x)")!.shown, isNull);
+    expect(firstLink("https://bit.ly/x")!.shown, isNull);
   });
 
   // The preview loads an asset and decodes it, which needs real async.
@@ -104,6 +112,45 @@ void main() {
     expect(find.text("REMOVED"), findsNothing);
     expect(find.text("Open link"), findsOneWidget);
   });
+  testWidgets("a lookalike site gets a warning instead of a preview", (
+    t,
+  ) async {
+    await t.runAsync(() async {
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: LinkCard(
+              session: _Lookalike(),
+              uri: Uri.parse("https://bit.ly/3xAa"),
+              whole: true,
+              own: false,
+              bubble: const Text("bubble"),
+            ),
+          ),
+        ),
+      );
+      for (var i = 0; i < 20; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        await t.pump();
+      }
+    });
+    expect(
+      find.text(
+        "Lookalike site. The bit.ly link lands on androidauth0rity-login.com, "
+        "which imitates androidauthority.com. No preview was loaded.",
+      ),
+      findsOneWidget,
+    );
+    expect(find.byType(Image), findsNothing);
+    // Tapping the card shows the details rather than opening the site.
+    await t.tap(find.textContaining("Lookalike site."));
+    await t.pump();
+    expect(find.text("REALLY GOES TO"), findsOneWidget);
+    expect(find.text("Open anyway"), findsOneWidget);
+    await t.tap(find.text("Don't open"));
+    await t.pump();
+    expect(find.text("REALLY GOES TO"), findsNothing);
+  });
   testWidgets("without a preview the bubble's own link stays", (t) async {
     await show(t, "https://example.org/nothing", whole: true);
     expect(find.text("bubble"), findsOneWidget);
@@ -150,6 +197,24 @@ void main() {
       },
     );
 
+    test(
+      "a lookalike comes back with no preview, and the shown domain is sent",
+      () async {
+        final p = (await fetchLinkPreview(
+          service(200, {
+            "final_url": "https://androidauth0rity-login.com/",
+            "lookalike": "androidauthority.com",
+          }),
+          base,
+          "https://bit.ly/x",
+          shown: "androidauthority.com",
+        ))!;
+        expect(p.lookalike, "androidauthority.com");
+        expect(p.title, isNull);
+        expect(asked.single.queryParameters["shown"], "androidauthority.com");
+      },
+    );
+
     test("no preview and a refused link show no card", () async {
       for (final status in [404, 422]) {
         expect(
@@ -182,10 +247,30 @@ void main() {
 /// A short link the service followed to another site.
 class _Redirecting extends MockLoom {
   @override
-  Future<LinkPreview?> linkPreview({required String url}) async => (
+  Future<LinkPreview?> linkPreview({
+    required String url,
+    String? shown,
+  }) async => (
     url: Uri.parse("https://www.androidauthority.com/story-3742511/"),
     removed: const <String>[],
+    lookalike: null,
     title: "Story",
+    siteName: null,
+    image: null,
+  );
+}
+
+/// A short link the service found landing on a lookalike of another site.
+class _Lookalike extends MockLoom {
+  @override
+  Future<LinkPreview?> linkPreview({
+    required String url,
+    String? shown,
+  }) async => (
+    url: Uri.parse("https://androidauth0rity-login.com/verify"),
+    removed: const <String>[],
+    lookalike: "androidauthority.com",
+    title: null,
     siteName: null,
     image: null,
   );

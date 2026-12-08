@@ -264,13 +264,18 @@ class LiveSession implements LoomSession {
   final _http = http.Client();
   final _previews = <String, Future<LinkPreview?>>{};
   @override
-  Future<LinkPreview?> linkPreview({required String url}) async {
+  Future<LinkPreview?> linkPreview({required String url, String? shown}) async {
     final base = previewService;
     if (base == null) return null;
     try {
-      return await (_previews[url] ??= fetchLinkPreview(_http, base, url));
+      return await (_previews["$url\n${shown ?? ""}"] ??= fetchLinkPreview(
+        _http,
+        base,
+        url,
+        shown: shown,
+      ));
     } on Object {
-      _previews.remove(url)?.ignore();
+      _previews.remove("$url\n${shown ?? ""}")?.ignore();
       rethrow;
     }
   }

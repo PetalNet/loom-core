@@ -55,8 +55,21 @@ fn agent() -> &'static ureq::Agent {
 
 /// Fetches [start], following up to MAX_HOPS redirects, each checked.
 pub fn follow(start: Url, cap: u64, html: bool) -> Result<Fetched, String> {
+    let mut last = start.clone();
+    follow_tracking(start, cap, html, &mut last)
+}
+
+/// [follow], leaving in [last] the last checked hop it reached, so a caller
+/// can still judge where a link leads when the site there will not answer.
+pub fn follow_tracking(
+    start: Url,
+    cap: u64,
+    html: bool,
+    last: &mut Url,
+) -> Result<Fetched, String> {
     let mut url = start;
     for _ in 0..=MAX_HOPS {
+        *last = url.clone();
         let accept = if html {
             "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5"
         } else {

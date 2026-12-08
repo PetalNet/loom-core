@@ -2113,6 +2113,7 @@ class _ConversationState extends ConsumerState<Conversation> {
     return LinkCard(
       session: widget.session,
       uri: link.uri,
+      shown: link.shown,
       whole: link.whole,
       own: own,
       bubble: bubble,

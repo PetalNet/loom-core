@@ -3,7 +3,9 @@
 // 1.91:1, the page title, and a source row with a mini thumbnail, the domain
 // and the path. The preview comes from the preview service, never the device.
 // When the service removed trackers or the link redirects to another site, a
-// shield on the source row opens compact details in place.
+// shield on the source row opens compact details in place. A lookalike site
+// gets an error banner instead of a preview, and opening it takes a second
+// tap ("Open anyway").
 import "dart:async";
 
 import "package:flutter_hooks/flutter_hooks.dart";
@@ -21,11 +23,15 @@ class LinkCard extends HookWidget {
     required this.whole,
     required this.own,
     required this.bubble,
+    this.shown,
     super.key,
   });
   final LoomSession session;
   final Uri uri;
   final bool whole;
+
+  /// The domain the message's link text displays, if any.
+  final String? shown;
   final bool own;
   final Widget bubble;
 
@@ -37,6 +43,7 @@ class LinkCard extends HookWidget {
     properties
       ..add(DiagnosticsProperty<LoomSession>("session", session))
       ..add(DiagnosticsProperty<Uri>("uri", uri))
+      ..add(StringProperty("shown", shown))
       ..add(FlagProperty("whole", value: whole, ifTrue: "whole"))
       ..add(FlagProperty("own", value: own, ifTrue: "own"));
   }
@@ -46,7 +53,10 @@ class LinkCard extends HookWidget {
     final dark = Theme.of(c).brightness == Brightness.dark;
     final open = useState(false);
     final loaded = useMemoized(() async {
-      final preview = await session.linkPreview(url: uri.toString());
+      final preview = await session.linkPreview(
+        url: uri.toString(),
+        shown: shown,
+      );
       if (preview == null) return null;
       var image = preview.image;
       ColorScheme? tint;
@@ -61,9 +71,11 @@ class LinkCard extends HookWidget {
           image = null;
         }
       }
-      if (image == null && preview.title == null) return null;
+      if (image == null && preview.title == null && preview.lookalike == null) {
+        return null;
+      }
       return (preview: preview, image: image, tint: tint);
-    }, [session, uri, dark]);
+    }, [session, uri, shown, dark]);
     // The bubble alone until it loads: its link is already tappable.
     final data = useFuture(loaded).data;
     if (data == null) return bubble;
@@ -75,7 +87,9 @@ class LinkCard extends HookWidget {
     final domain = _site(target);
     final redirected = domain != _site(uri);
     final removed = data.preview.removed;
-    final flagged = redirected || removed.isNotEmpty;
+    final imitates = data.preview.lookalike;
+    final flagged = redirected || removed.isNotEmpty || imitates != null;
+    final shield = imitates != null ? scheme.error : scheme.primary;
     final path =
         "${target.path == "/" ? "" : target.path}"
         "${target.hasQuery ? "?${target.query}" : ""}";
@@ -90,13 +104,23 @@ class LinkCard extends HookWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             InkWell(
-              onTap: () => unawaited(
-                launchUrl(target, mode: LaunchMode.externalApplication),
-              ),
+              // A lookalike opens only from its details ("Open anyway").
+              onTap: imitates != null
+                  ? () => open.value = !open.value
+                  : () => unawaited(
+                      launchUrl(target, mode: LaunchMode.externalApplication),
+                    ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (imitates != null)
+                    _Warning(
+                      text:
+                          "Lookalike site. ${redirected ? "The ${_site(uri)} link lands on" : "This link goes to"} "
+                          "$domain, which imitates $imitates. No preview was "
+                          "loaded.",
+                    ),
                   if (data.image case final image?)
                     AspectRatio(
                       aspectRatio: 1.91,
@@ -171,13 +195,15 @@ class LinkCard extends HookWidget {
                                       : "Link details",
                                   style: IconButton.styleFrom(
                                     backgroundColor: open.value
-                                        ? scheme.primary.withValues(alpha: .16)
+                                        ? shield.withValues(alpha: .16)
                                         : null,
                                   ),
                                   icon: Icon(
-                                    Symbols.verified_user_rounded,
+                                    imitates != null
+                                        ? Symbols.shield_rounded
+                                        : Symbols.verified_user_rounded,
                                     fill: open.value ? 1 : 0,
-                                    color: scheme.primary,
+                                    color: shield,
                                   ),
                                 ),
                             ],
@@ -197,6 +223,8 @@ class LinkCard extends HookWidget {
                   target: target,
                   redirected: redirected,
                   removed: removed,
+                  lookalike: imitates != null,
+                  onClose: () => open.value = false,
                 ),
               ),
           ],
@@ -211,6 +239,51 @@ class LinkCard extends HookWidget {
       mainAxisSize: MainAxisSize.min,
       spacing: 2,
       children: [bubble, card],
+    );
+  }
+}
+
+/// The lookalike banner: an error container above the source row.
+class _Warning extends StatelessWidget {
+  const new({required this.text});
+  final String text;
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties.add(StringProperty("text", text));
+  }
+
+  @override
+  Widget build(BuildContext c) {
+    final scheme = Theme.of(c).colorScheme;
+    return ColoredBox(
+      color: scheme.errorContainer,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 12,
+          children: [
+            Icon(
+              Symbols.warning_rounded,
+              size: 20,
+              fill: 1,
+              color: scheme.onErrorContainer,
+            ),
+            Expanded(
+              child: Text(
+                text,
+                style: type(
+                  14,
+                  FontWeight.w400,
+                  scheme.onErrorContainer,
+                ).copyWith(height: 20 / 14),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -236,11 +309,17 @@ class _Details extends StatelessWidget {
     required this.target,
     required this.redirected,
     required this.removed,
+    required this.lookalike,
+    required this.onClose,
   });
   final Uri sent;
   final Uri target;
   final bool redirected;
   final List<String> removed;
+  final bool lookalike;
+
+  /// Collapses the details: "Don't open" on a lookalike.
+  final VoidCallback onClose;
 
   @override
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
@@ -249,7 +328,9 @@ class _Details extends StatelessWidget {
       ..add(DiagnosticsProperty<Uri>("sent", sent))
       ..add(DiagnosticsProperty<Uri>("target", target))
       ..add(FlagProperty("redirected", value: redirected, ifTrue: "redirected"))
-      ..add(IterableProperty<String>("removed", removed));
+      ..add(IterableProperty<String>("removed", removed))
+      ..add(FlagProperty("lookalike", value: lookalike, ifTrue: "lookalike"))
+      ..add(ObjectFlagProperty<VoidCallback>.has("onClose", onClose));
   }
 
   @override
@@ -338,6 +419,8 @@ class _Details extends StatelessWidget {
                         redirected
                             ? "Redirect checked by the preview server, not "
                                   "your device."
+                            : lookalike
+                            ? "Checked by the preview server, not your device."
                             : "Cleaned by the preview server. Nothing "
                                   "fetched by your device.",
                         style: type(12, FontWeight.w400, muted),
@@ -350,32 +433,67 @@ class _Details extends StatelessWidget {
                 alignment: WrapAlignment.end,
                 spacing: 8,
                 runSpacing: 8,
-                children: [
-                  OutlinedButton(
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: button.minimumSize,
-                      padding: button.padding,
-                      tapTargetSize: button.tapTargetSize,
-                    ),
-                    onPressed: () => unawaited(
-                      launchUrl(sent, mode: LaunchMode.externalApplication),
-                    ),
-                    child: const Text("Open original"),
-                  ),
-                  FilledButton(
-                    style: FilledButton.styleFrom(
-                      minimumSize: button.minimumSize,
-                      padding: button.padding,
-                      tapTargetSize: button.tapTargetSize,
-                    ),
-                    onPressed: () => unawaited(
-                      launchUrl(target, mode: LaunchMode.externalApplication),
-                    ),
-                    child: Text(
-                      removed.isEmpty ? "Open link" : "Open clean link",
-                    ),
-                  ),
-                ],
+                children: lookalike
+                    ? [
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            minimumSize: button.minimumSize,
+                            padding: button.padding,
+                            tapTargetSize: button.tapTargetSize,
+                            foregroundColor: on,
+                          ),
+                          onPressed: () => unawaited(
+                            launchUrl(
+                              target,
+                              mode: LaunchMode.externalApplication,
+                            ),
+                          ),
+                          child: const Text("Open anyway"),
+                        ),
+                        FilledButton(
+                          style: FilledButton.styleFrom(
+                            minimumSize: button.minimumSize,
+                            padding: button.padding,
+                            tapTargetSize: button.tapTargetSize,
+                            backgroundColor: scheme.error,
+                            foregroundColor: scheme.onError,
+                          ),
+                          onPressed: onClose,
+                          child: const Text("Don't open"),
+                        ),
+                      ]
+                    : [
+                        OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: button.minimumSize,
+                            padding: button.padding,
+                            tapTargetSize: button.tapTargetSize,
+                          ),
+                          onPressed: () => unawaited(
+                            launchUrl(
+                              sent,
+                              mode: LaunchMode.externalApplication,
+                            ),
+                          ),
+                          child: const Text("Open original"),
+                        ),
+                        FilledButton(
+                          style: FilledButton.styleFrom(
+                            minimumSize: button.minimumSize,
+                            padding: button.padding,
+                            tapTargetSize: button.tapTargetSize,
+                          ),
+                          onPressed: () => unawaited(
+                            launchUrl(
+                              target,
+                              mode: LaunchMode.externalApplication,
+                            ),
+                          ),
+                          child: Text(
+                            removed.isEmpty ? "Open link" : "Open clean link",
+                          ),
+                        ),
+                      ],
               ),
             ],
           ),
