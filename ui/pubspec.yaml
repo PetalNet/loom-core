@@ -82,6 +82,7 @@ flutter:
     - assets/NotoColorEmoji-OFL.txt
     - assets/SchibstedGrotesk-OFL.txt
     - assets/IBMPlexMono-OFL.txt
+    - assets/licenses/
     - assets/avatars/
     - assets/media/
     - third_party/gemoji/LICENSE

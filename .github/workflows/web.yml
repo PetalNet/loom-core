@@ -39,6 +39,21 @@ jobs:
         with:
           persist-credentials: false
 
+      # The licences screen lists the core's Rust crates (#113) from
+      # ui/assets/licenses/rust.json, which tool/rust_licenses.py writes from
+      # app/rust's lockfile. Fail when a dependency change left it stale.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: cargo-registry-licences-${{ hashFiles('app/rust/Cargo.lock') }}
+          restore-keys: cargo-registry-licences-
+
+      - name: Check the Rust licence list is current
+        working-directory: .
+        run: python3 tool/rust_licenses.py --check
+
       - name: Prepare Flutter
         run: |
           version=3.50.1

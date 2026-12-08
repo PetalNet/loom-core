@@ -13,6 +13,7 @@ import "package:loom_spike/src/rust/api/loom.dart" as rust;
 import "package:shared_preferences/shared_preferences.dart";
 
 import "account.dart";
+import "licenses.dart";
 import "live.dart";
 import "onboarding.dart";
 import "providers.dart";
@@ -30,6 +31,7 @@ Future<void> _notificationAction(NotificationResponse r) =>
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   usePathUrlStrategy();
+  registerLicenses();
   // Notifications failing to set up must never keep the app from opening.
   try {
     await initPush(_notificationAction);
