@@ -2517,9 +2517,11 @@ class _ConversationState extends ConsumerState<Conversation> {
     );
   }
 
-  /// A photo or video without a quote: a bare rounded tile, no bubble.
+  /// A photo or video: a bare rounded tile, no bubble (#119). A reply's
+  /// original sits above it as a pill, so a reply can be a tile too, unless
+  /// the original's photo thumbnail has to sit in the bubble with it.
   bool _isTile(Event e) =>
-      e.reply == null &&
+      (e.reply?.media == null || !QuoteThumb.shows(e.reply!.media!)) &&
       e.delivery != Delivery.failed &&
       e.media != null &&
       MediaView.isTile(e.media!);
