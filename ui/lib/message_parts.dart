@@ -293,9 +293,10 @@ class QuoteThumb extends HookWidget {
   }
 }
 
-/// The replied-to message as Beeper draws it (Parker 12-08): an outlined
-/// pill above the reply on its sender's side, up to two muted lines, with
-/// their [name] over it in their [hue] unless it was yours.
+/// The replied-to message as Beeper places it (Parker 12-08): a pill above
+/// the reply on its sender's side, up to two lines, with their [name] over
+/// it in their [hue] unless it was yours. It wears threads4's root ghost
+/// style: a thin outline and on-surface-variant text.
 class ReplyQuoteView extends StatelessWidget {
   const new({
     required this.quote,
@@ -347,10 +348,7 @@ class ReplyQuoteView extends StatelessWidget {
         Container(
           padding: const EdgeInsetsDirectional.fromSTEB(14, 7, 6, 7),
           decoration: BoxDecoration(
-            border: Border.all(
-              color: Theme.of(c).colorScheme.outlineVariant,
-              width: 1.5,
-            ),
+            border: Border.all(color: Theme.of(c).colorScheme.outline),
             borderRadius: BorderRadius.circular(20),
           ),
           child: Row(
@@ -365,7 +363,11 @@ class ReplyQuoteView extends StatelessWidget {
                       final m? when QuoteThumb.shows(m) => QuoteThumb.label(m),
                       _ => previewOf(plain(quote.body ?? "…")),
                     },
-                    style: type(14, FontWeight.w400, muted(c)),
+                    style: type(
+                      14,
+                      FontWeight.w400,
+                      Theme.of(c).colorScheme.onSurfaceVariant,
+                    ),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -612,12 +614,17 @@ class ThreadLine extends HookWidget {
     required this.gap,
     required this.buildRow,
     this.ring = false,
+    this.from,
     super.key,
   });
   final bool into;
   final bool onward;
   final bool hook;
   final bool ring;
+
+  /// Where a ringed line starts instead of at its ring: the original's
+  /// face beside the reply's pill, as in threads4 and Beeper.
+  final GlobalKey? from;
   final double x;
   final double reach;
   final double gap;
@@ -631,6 +638,7 @@ class ThreadLine extends HookWidget {
       ..add(DiagnosticsProperty<bool>("onward", onward))
       ..add(DiagnosticsProperty<bool>("hook", hook))
       ..add(DiagnosticsProperty<bool>("ring", ring))
+      ..add(DiagnosticsProperty<GlobalKey?>("from", from))
       ..add(ObjectFlagProperty<Widget Function(Key)>.has("buildRow", buildRow))
       ..add(DoubleProperty("x", x))
       ..add(DoubleProperty("reach", reach))
@@ -647,6 +655,12 @@ class ThreadLine extends HookWidget {
       if (bubble is! RenderBox || !bubble.attached || !bubble.hasSize || row is! RenderBox || !row.attached) return null;
       return bubble.localToGlobal(bubble.size.center(Offset.zero), ancestor: row).dy;
     });
+    final start = useMemoized(() => () {
+      final face = from?.currentContext?.findRenderObject();
+      final row = c.findRenderObject();
+      if (face is! RenderBox || !face.attached || !face.hasSize || row is! RenderBox || !row.attached) return null;
+      return face.localToGlobal(face.size.bottomCenter(Offset.zero), ancestor: row).dy;
+    }, [from]);
     return CustomPaint(
     painter: !into && !onward
         ? null
@@ -655,6 +669,7 @@ class ThreadLine extends HookWidget {
             onward: onward,
             hook: hook,
             ring: ring,
+            start: from == null ? null : start,
             bubbleCenter: hook ? center : null,
             x: x,
             reach: reach,
@@ -673,6 +688,7 @@ class _ThreadPainter extends CustomPainter {
     required this.onward,
     required this.hook,
     required this.ring,
+    required this.start,
     required this.bubbleCenter,
     required this.x,
     required this.reach,
@@ -684,6 +700,7 @@ class _ThreadPainter extends CustomPainter {
   final bool onward;
   final bool hook;
   final bool ring;
+  final double? Function()? start;
   final bool rtl;
   final double? Function()? bubbleCenter;
   final double x;
@@ -708,6 +725,11 @@ class _ThreadPainter extends CustomPainter {
     } else if (ring) {
       // Starts at your bubble across the way: a ring on the line.
       const radius = 6.0;
+      if (start?.call() case final top? when top + 3 < mid - radius) {
+        path
+          ..moveTo(px, top + 3)
+          ..lineTo(px, mid - radius);
+      }
       path
         ..addOval(Rect.fromCircle(center: Offset(px, mid), radius: radius))
         ..moveTo(px, mid + radius);
@@ -739,6 +761,7 @@ class _ThreadPainter extends CustomPainter {
       o.onward != onward ||
       o.hook != hook ||
       o.ring != ring ||
+      o.start != start ||
       o.bubbleCenter != bubbleCenter ||
       o.x != x ||
       o.reach != reach ||

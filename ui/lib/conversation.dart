@@ -476,6 +476,10 @@ class _ConversationState extends ConsumerState<Conversation> {
   (String, String)? _flash;
   Map<(String, String), GlobalKey> _rows = {};
 
+  /// The original's face beside each reply's pill, where its thread
+  /// line starts.
+  final _pillFaces = <(String, String), GlobalKey>{};
+
   /// Each row's last widget and the inputs it was built from (#100).
   final _rowCache = <(String, String), (Object, Widget)>{};
 
@@ -1423,6 +1427,11 @@ class _ConversationState extends ConsumerState<Conversation> {
                                   onward: lines[i].onward,
                                   hook: lines[i].hook,
                                   ring: own,
+                                  from: own &&
+                                          lines[i].onward &&
+                                          !lines[i].into
+                                      ? _pillFaces[key] ??= GlobalKey()
+                                      : null,
                                   x: 14,
                                   reach: 16,
                                   gap: prev == null
@@ -1474,9 +1483,11 @@ class _ConversationState extends ConsumerState<Conversation> {
                                             i,
                                             original,
                                             list,
-                                            faces:
-                                                rooms[e.roomId]?.isDirect ==
-                                                false,
+                                            face: rooms[e.roomId]?.isDirect ==
+                                                    false
+                                                ? _pillFaces[key] ??=
+                                                      GlobalKey()
+                                                : null,
                                           ),
                                         // A 1:1 header already says who it is.
                                         if (face && firstInRun)
@@ -1937,15 +1948,13 @@ class _ConversationState extends ConsumerState<Conversation> {
                         if (widePicker)
                           SizedBox(width: 384, child: attachPanel),
                       ],
-                      // Beeper's + sits in a filled circle (Parker 12-08).
+                      // Beeper's place and 48 dp target, the mocks' plain
+                      // outlined add_circle (stock2, threads4).
                       child: SizedBox(
                         height: 48,
                         child: IconButton(
                           style: IconButton.styleFrom(
                             fixedSize: const Size.square(48),
-                            backgroundColor: Theme.of(
-                              c,
-                            ).colorScheme.surfaceContainer,
                           ),
                           tooltip: attaching && !widePicker
                               ? "Keyboard"
@@ -1966,7 +1975,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                             child: Icon(
                               attaching && !widePicker
                                   ? Symbols.keyboard_rounded
-                                  : Symbols.add_rounded,
+                                  : Symbols.add_circle_rounded,
                               size: 24,
                             ),
                           ),
@@ -2276,14 +2285,6 @@ class _ConversationState extends ConsumerState<Conversation> {
                                               Symbols.mic_rounded,
                                               capturing || sending ? null : () => media(null),
                                             );
-                                      if (icon == Symbols.mic_rounded) {
-                                        return IconButton(
-                                          tooltip: tip,
-                                          color: muted(c),
-                                          onPressed: action,
-                                          icon: Icon(icon, size: 22),
-                                        );
-                                      }
                                       return SizedBox.square(
                                         dimension: 48,
                                         child: Center(
@@ -2396,28 +2397,20 @@ class _ConversationState extends ConsumerState<Conversation> {
     int i,
     int? original,
     List<Event> list, {
-    required bool faces,
+    GlobalKey? face,
   }) {
     final mine = q.sender == widget.session.userId();
-    return Align(
-      alignment: mine
-          ? AlignmentDirectional.centerEnd
-          : AlignmentDirectional.centerStart,
-      child: Padding(
-        padding: EdgeInsetsDirectional.only(
-          start: !mine && faces ? 36 : 0,
-          bottom: 4,
-        ),
-        child: ConstrainedBox(
+    final name =
+        q.senderName ?? (q.sender ?? "").split(":").first.replaceFirst("@", "");
+    final pill = Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: ConstrainedBox(
           constraints: BoxConstraints(
             maxWidth: math.min(_messageWidth, MediaQuery.sizeOf(c).width * .70),
           ),
           child: ReplyQuoteView(
             quote: q,
-            name: mine
-                ? null
-                : q.senderName ??
-                      (q.sender ?? "").split(":").first.replaceFirst("@", ""),
+            name: mine ? null : name,
             hue: nameHue(q.sender ?? q.senderName ?? ""),
             session: widget.session,
             onTap: original == null
@@ -2427,7 +2420,36 @@ class _ConversationState extends ConsumerState<Conversation> {
                   ),
           ),
         ),
-      ),
+    );
+    if (mine) {
+      return Align(alignment: AlignmentDirectional.centerEnd, child: pill);
+    }
+    if (face == null) {
+      return Align(alignment: AlignmentDirectional.centerStart, child: pill);
+    }
+    // In a group the original's small face stands in the face column
+    // beside the pill, where the thread line starts (threads4, Beeper).
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        SizedBox(
+          width: 36,
+          child: Padding(
+            padding: const EdgeInsetsDirectional.only(start: 5, bottom: 13),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: _SenderFace(
+                key: face,
+                session: widget.session,
+                name: name,
+                avatar: original == null ? null : list[original].senderAvatar,
+                size: 18,
+              ),
+            ),
+          ),
+        ),
+        Flexible(child: pill),
+      ],
     );
   }
 
@@ -3460,6 +3482,7 @@ class _SenderFace extends StatelessWidget {
     required this.name,
     this.avatar,
     this.size = 28,
+    super.key,
   });
   final LoomSession session;
   final String name;
