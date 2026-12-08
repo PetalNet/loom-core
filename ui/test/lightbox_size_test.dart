@@ -1,6 +1,7 @@
 import "dart:typed_data";
 import "dart:ui" as ui;
 
+import "package:checks/checks.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:loom_ui_shell/lightbox.dart";
 import "package:loom_ui_shell/mock.dart";
@@ -126,27 +127,27 @@ Future<Size> _shown(
 void main() {
   test("a PNG's declared density becomes its scale", () async {
     final retina = await _png(4, 4, dpi: 144);
-    expect(declaredScale(retina), 2);
-    expect(declaredScale(await _png(4, 4, dpi: 72)), 1);
-    expect(declaredScale(await _png(4, 4)), isNull);
-    expect(declaredScale(Uint8List.fromList([0xff, 0xd8, 0xff, 0xe0])), isNull);
+    check(declaredScale(retina)).equals(2);
+    check(declaredScale(await _png(4, 4, dpi: 72))).equals(1);
+    check(declaredScale(await _png(4, 4))).isNull();
+    check(declaredScale(Uint8List.fromList([0xff, 0xd8, 0xff, 0xe0]))).isNull();
     // No declaration: one image pixel is one device pixel.
-    expect(imageScale(await _png(4, 4), 3), 3);
-    expect(imageScale(retina, 3), 2);
+    check(imageScale(await _png(4, 4), 3)).equals(3);
+    check(imageScale(retina, 3)).equals(2);
   });
 
   testWidgets("a small image opens at its natural size, not upscaled", (
     t,
   ) async {
     final png = await t.runAsync(() => _png(200, 150));
-    expect(await _shown(t, png!, 200, 150), const Size(200, 150));
+    check(await _shown(t, png!, 200, 150)).equals(const Size(200, 150));
   });
 
   testWidgets("a 2x screenshot on a 2x display shows at its 1x size", (
     t,
   ) async {
     final png = await t.runAsync(() => _png(400, 300, dpi: 144));
-    expect(await _shown(t, png!, 400, 300, dpr: 2), const Size(200, 150));
+    check(await _shown(t, png!, 400, 300, dpr: 2)).equals(const Size(200, 150));
   });
 
   testWidgets("a tall screenshot narrower than the page is not stretched", (
@@ -154,13 +155,13 @@ void main() {
   ) async {
     final png = await t.runAsync(() => _png(300, 900));
     final size = await _shown(t, png!, 300, 900);
-    expect(size.width, 300);
+    check(size.width).equals(300);
   });
 
   testWidgets("a large image still shrinks to fit", (t) async {
     final png = await t.runAsync(() => _png(2400, 1800));
     final size = await _shown(t, png!, 2400, 1800);
-    expect(size.width, lessThanOrEqualTo(1200));
-    expect(size.height, lessThanOrEqualTo(900));
+    check(size.width).isLessOrEqual(1200);
+    check(size.height).isLessOrEqual(900);
   });
 }

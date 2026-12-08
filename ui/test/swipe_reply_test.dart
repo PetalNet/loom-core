@@ -1,3 +1,4 @@
+import "package:checks/checks.dart";
 import "package:flutter/gestures.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:loom_ui_shell/message_parts.dart";
@@ -35,22 +36,22 @@ void main() {
       final sign = own ? -1.0 : 1.0;
       await t.drag(bubble, Offset(-sign * 90, 10));
       await t.pumpAndSettle();
-      expect(parentDrags, 1);
-      expect(replies, 0);
+      check(parentDrags).equals(1);
+      check(replies).equals(0);
       final drag = await t.startGesture(rest.center);
       await drag.moveBy(Offset(sign * 25, 0));
       await drag.moveBy(Offset(sign * 18, 0));
       await t.pump();
       final arrow = t.getRect(find.byIcon(Icons.reply_rounded));
       final moving = t.getRect(bubble);
-      expect(arrow.left, greaterThanOrEqualTo(own ? moving.right : rest.left));
-      expect(arrow.right, lessThanOrEqualTo(own ? rest.right : moving.left));
+      check(arrow.left).isGreaterOrEqual(own ? moving.right : rest.left);
+      check(arrow.right).isLessOrEqual(own ? rest.right : moving.left);
       await drag.moveBy(Offset(sign * 50, 0));
       await drag.up();
       await t.pumpAndSettle();
-      expect(replies, 1);
-      expect(parentDrags, 1);
-      expect(t.getRect(bubble), rest);
+      check(replies).equals(1);
+      check(parentDrags).equals(1);
+      check(t.getRect(bubble)).equals(rest);
     });
 
     testWidgets("own=$own: a sideways scroll replies, a mouse drag never", (
@@ -82,7 +83,7 @@ void main() {
         kind: PointerDeviceKind.mouse,
       );
       await t.pumpAndSettle();
-      expect(replies, 0);
+      check(replies).equals(0);
 
       Future<void> scroll(Offset delta) async {
         for (var i = 0; i < 4; i++) {
@@ -97,13 +98,13 @@ void main() {
 
       // Mostly vertical: the list's scroll, never a reply.
       await scroll(Offset(-sign * 20, 50));
-      expect(replies, 0);
+      check(replies).equals(0);
       // Away from the reply side does nothing either.
       await scroll(Offset(sign * 20, 0));
-      expect(replies, 0);
+      check(replies).equals(0);
       // Fingers toward the reply side: the content follows them.
       await scroll(Offset(-sign * 20, 1));
-      expect(replies, 1);
+      check(replies).equals(1);
     });
   }
 }

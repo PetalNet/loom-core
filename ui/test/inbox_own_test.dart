@@ -1,3 +1,5 @@
+import "package:checks/checks.dart";
+import "package:flutter_checks/flutter_checks.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:loom_ui_shell/main.dart";
@@ -39,9 +41,9 @@ reactions: true,
     ]);
     Delivery of(String id) =>
         rows.firstWhere((r) => r.latest.roomId == id).latest.delivery;
-    expect(of("!sent:x"), Delivery.sent);
-    expect(of("!read:x"), Delivery.read);
-    expect(of("!theirs:x"), Delivery.received);
+    check(of("!sent:x")).equals(Delivery.sent);
+    check(of("!read:x")).equals(Delivery.read);
+    check(of("!theirs:x")).equals(Delivery.received);
   });
 
   testWidgets("your latest message leads its row with You:", (t) async {
@@ -59,13 +61,13 @@ reactions: true,
     final sent = find.byWidgetPredicate(
       (w) => w is Icon && w.semanticLabel == "Sent",
     );
-    expect(row("Here’s the track I meant."), findsOneWidget);
-    expect(sent, findsNothing);
+    check(row("Here’s the track I meant.")).findsOne();
+    check(sent).findsNothing();
 
     await session.sendText(roomId: lev.routes.first.roomId, body: "On it.");
     await t.pumpAndSettle();
-    expect(row("You: On it."), findsOneWidget);
-    expect(sent, findsOneWidget);
+    check(row("You: On it.")).findsOne();
+    check(sent).findsOne();
   });
 
   testWidgets("channels sit under their server, else their network", (t) async {
@@ -100,8 +102,8 @@ reactions: true,
     for (final (a, b) in [
       for (var i = 1; i < order.length; i++) (order[i - 1], order[i]),
     ]) {
-      expect(y(a), lessThan(y(b)), reason: "$a above $b");
+      check(y(a), because: "$a above $b").isLessThan(y(b));
     }
-    expect(find.text("Field Notes"), findsOneWidget);
+    check(find.text("Field Notes")).findsOne();
   });
 }

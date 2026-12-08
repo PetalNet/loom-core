@@ -1,5 +1,6 @@
 import "dart:io";
 
+import "package:checks/checks.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
@@ -104,11 +105,9 @@ void main() {
     await t.pumpAndSettle();
 
     // The original, not the thumbnail or a resized copy.
-    expect(session.asked, [(source, null, null)]);
-    expect(suggested, "audit.md");
-    expect(
-      File("${dir.path}/audit.md").readAsStringSync(),
-      "# outsider audit\n",
-    );
+    check(session.asked).deepEquals([(source, null, null)]);
+    check(suggested).equals("audit.md");
+    check(File("${dir.path}/audit.md").readAsStringSync())
+        .equals("# outsider audit\n");
   });
 }

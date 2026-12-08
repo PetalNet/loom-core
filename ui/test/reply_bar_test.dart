@@ -1,6 +1,8 @@
+import "package:checks/checks.dart";
 import "package:flutter/foundation.dart";
 import "package:flutter/gestures.dart";
 import "package:flutter/services.dart";
+import "package:flutter_checks/flutter_checks.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:loom_ui_shell/conversation.dart";
@@ -69,7 +71,7 @@ void main() {
   testWidgets("the reply bar names who wrote it, never the chat", (t) async {
     await open(t, "weekenders");
     await replyTo(t, "It should be dry by Saturday.");
-    expect(bar(t), ["Theo Ellis", "It should be dry by Saturday."]);
+    check(bar(t)).deepEquals(["Theo Ellis", "It should be dry by Saturday."]);
   });
 
   testWidgets("without a sender the reply bar shows only the preview", (
@@ -78,7 +80,7 @@ void main() {
     // Inés's preview messages carry no sender name; her chat is "Inés Park".
     await open(t, "ines");
     await replyTo(t, "See you by the west doors.");
-    expect(bar(t), ["See you by the west doors."]);
+    check(bar(t)).deepEquals(["See you by the west doors."]);
   });
 
   testWidgets("Esc closes the emoji popover, then the reply, keeping the draft", (
@@ -92,21 +94,20 @@ void main() {
 
     await t.tap(find.byTooltip("Emoji"));
     await t.pumpAndSettle();
-    expect(find.byType(EmojiPanel), findsOneWidget);
+    check(find.byType(EmojiPanel)).findsOne();
     await t.sendKeyEvent(LogicalKeyboardKey.escape);
     await t.pumpAndSettle();
-    expect(find.byType(EmojiPanel), findsNothing);
-    expect(find.byTooltip("Cancel reply"), findsOneWidget);
+    check(find.byType(EmojiPanel)).findsNothing();
+    check(find.byTooltip("Cancel reply")).findsOne();
 
     // Closing the popover hands focus back to the composer.
     await t.sendKeyEvent(LogicalKeyboardKey.escape);
     await t.pumpAndSettle();
-    expect(find.byTooltip("Cancel reply"), findsNothing);
-    expect(t.widget<TextField>(field).controller!.text, "count me in");
-    expect(
+    check(find.byTooltip("Cancel reply")).findsNothing();
+    check(t.widget<TextField>(field).controller!.text).equals("count me in");
+    check(
       t.widget<TextField>(field).focusNode!.hasFocus,
-      isTrue,
-      reason: "Esc must not blur the composer",
-    );
+      because: "Esc must not blur the composer",
+    ).isTrue();
   });
 }

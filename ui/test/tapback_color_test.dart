@@ -1,3 +1,4 @@
+import "package:checks/checks.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:loom_ui_shell/style.dart";
 import "package:loom_ui_shell/tapback.dart";
@@ -44,8 +45,8 @@ void main() {
         "❤️": [ines],
       },
     );
-    expect(fill(e, "❤️"), nameHue(ines));
-    expect(fill(e, "❤️"), isNot(cs.primary));
+    check(fill(e, "❤️")).equals(nameHue(ines));
+    check(fill(e, "❤️")).not((it) => it.equals(cs.primary));
   });
 
   test("my reaction on their message keeps my colour", () {
@@ -56,7 +57,7 @@ void main() {
       },
       mine: {"👍": "sent"},
     );
-    expect(fill(e, "👍"), cs.primary);
+    check(fill(e, "👍")).equals(cs.primary);
   });
 
   test("several reactors take the first one's colour, unless one is me", () {
@@ -68,7 +69,7 @@ void main() {
       },
       mine: {"👍": "sent"},
     );
-    expect(fill(e, "😂"), nameHue(theo));
-    expect(fill(e, "👍"), cs.primary);
+    check(fill(e, "😂")).equals(nameHue(theo));
+    check(fill(e, "👍")).equals(cs.primary);
   });
 }

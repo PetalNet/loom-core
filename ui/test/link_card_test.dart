@@ -1,5 +1,7 @@
 import "dart:convert";
 
+import "package:checks/checks.dart";
+import "package:flutter_checks/flutter_checks.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:http/http.dart" as http;
 import "package:http/testing.dart";
@@ -12,22 +14,21 @@ import "package:loom_ui_shell/style.dart";
 void main() {
   test("the first web link, and whether it is the whole message", () {
     final only = firstLink("  https://www.androidauthority.com/a-b-123/ ")!;
-    expect(only.uri.host, "www.androidauthority.com");
-    expect(only.whole, isTrue);
+    check(only.uri.host).equals("www.androidauthority.com");
+    check(only.whole).isTrue();
     final inText = firstLink("see (https://x.org/a), then [b](https://y.org)")!;
-    expect(inText.uri.toString(), "https://x.org/a");
-    expect(inText.whole, isFalse);
+    check(inText.uri.toString()).equals("https://x.org/a");
+    check(inText.whole).isFalse();
     // A Markdown link shows its label, so the text around it stays.
-    expect(firstLink("[read](https://y.org)")!.whole, isFalse);
-    expect(firstLink("no links here, ftp://x.org"), isNull);
+    check(firstLink("[read](https://y.org)")!.whole).isFalse();
+    check(firstLink("no links here, ftp://x.org")).isNull();
     // The domain a Markdown label shows, for lookalike checks.
-    expect(firstLink("[paypal.com](https://bit.ly/x)")!.shown, "paypal.com");
-    expect(
-      firstLink("[https://www.paypal.com/x](https://bit.ly/x)")!.shown,
-      "www.paypal.com",
-    );
-    expect(firstLink("[read this](https://bit.ly/x)")!.shown, isNull);
-    expect(firstLink("https://bit.ly/x")!.shown, isNull);
+    check(firstLink("[paypal.com](https://bit.ly/x)")!.shown)
+        .equals("paypal.com");
+    check(firstLink("[https://www.paypal.com/x](https://bit.ly/x)")!.shown)
+        .equals("www.paypal.com");
+    check(firstLink("[read this](https://bit.ly/x)")!.shown).isNull();
+    check(firstLink("https://bit.ly/x")!.shown).isNull();
   });
 
   test("tracked links: only trackers go, other parameters stay as written", () {
@@ -39,28 +40,20 @@ void main() {
       return out;
     }
 
-    expect(
-      clean("see https://a.com/x?utm_source=s&id=7&fbclid=Iw%20A#top now"),
-      "see https://a.com/x?id=7#top now",
-    );
-    expect(
-      trackedLinks("https://youtu.be/v?si=abc&t=30").single.removed,
-      ["si"],
-    );
+    check(clean("see https://a.com/x?utm_source=s&id=7&fbclid=Iw%20A#top now"))
+        .equals("see https://a.com/x?id=7#top now");
+    check(trackedLinks("https://youtu.be/v?si=abc&t=30").single.removed)
+        .deepEquals(["si"]);
     // Only trackers: the query goes with them.
-    expect(clean("https://a.com/?UTM_Medium=x"), "https://a.com/");
+    check(clean("https://a.com/?UTM_Medium=x")).equals("https://a.com/");
     // A Markdown link's target is cleaned, its label is not.
-    expect(
-      clean("[a.com?si=1](https://a.com/p?si=1)"),
-      "[a.com?si=1](https://a.com/p)",
-    );
+    check(clean("[a.com?si=1](https://a.com/p?si=1)"))
+        .equals("[a.com?si=1](https://a.com/p)");
     // Similar names (sid, a bare utm) are not trackers.
-    expect(trackedLinks("https://a.com/?sid=1&utm=2"), isEmpty);
+    check(trackedLinks("https://a.com/?sid=1&utm=2")).isEmpty();
     // Links the user chose to keep.
-    expect(
-      clean("https://a.com/?si=1", keep: {"https://a.com/?si=1"}),
-      "https://a.com/?si=1",
-    );
+    check(clean("https://a.com/?si=1", keep: {"https://a.com/?si=1"}))
+        .equals("https://a.com/?si=1");
   });
 
   // The preview loads an asset and decodes it, which needs real async.
@@ -89,32 +82,32 @@ void main() {
       "https://www.androidauthority.com/google-messages-web-3742511/";
   testWidgets("a previewed link adds its card under the text", (t) async {
     await show(t, article, whole: false);
-    expect(find.text("bubble"), findsOneWidget);
-    expect(find.textContaining("Google Messages for web"), findsOneWidget);
+    check(find.text("bubble")).findsOne();
+    check(find.textContaining("Google Messages for web")).findsOne();
   });
   testWidgets("a message that is only the link becomes the card", (t) async {
     await show(t, article, whole: true);
-    expect(find.text("bubble"), findsNothing);
-    expect(find.textContaining("Google Messages for web"), findsOneWidget);
+    check(find.text("bubble")).findsNothing();
+    check(find.textContaining("Google Messages for web")).findsOne();
   });
   testWidgets("a link with trackers gets a shield that opens the details", (
     t,
   ) async {
     await show(t, "$article?utm_source=x&fbclid=y", whole: true);
-    expect(find.text("REMOVED"), findsNothing);
+    check(find.text("REMOVED")).findsNothing();
     await t.tap(find.byTooltip("Link details"));
     await t.pump();
-    expect(find.text("REMOVED"), findsOneWidget);
-    expect(find.text("utm_source, fbclid"), findsOneWidget);
-    expect(find.text("SENT"), findsNothing);
-    expect(find.text("Open clean link"), findsOneWidget);
+    check(find.text("REMOVED")).findsOne();
+    check(find.text("utm_source, fbclid")).findsOne();
+    check(find.text("SENT")).findsNothing();
+    check(find.text("Open clean link")).findsOne();
     await t.tap(find.byTooltip("Hide link details"));
     await t.pump();
-    expect(find.text("REMOVED"), findsNothing);
+    check(find.text("REMOVED")).findsNothing();
   });
   testWidgets("a clean link has no shield", (t) async {
     await show(t, article, whole: true);
-    expect(find.byTooltip("Link details"), findsNothing);
+    check(find.byTooltip("Link details")).findsNothing();
   });
   testWidgets("a link that lands on another site shows where it goes", (
     t,
@@ -140,10 +133,10 @@ void main() {
     });
     await t.tap(find.byTooltip("Link details"));
     await t.pump();
-    expect(find.text("https://share.google/x7Kq2"), findsOneWidget);
-    expect(find.text("REALLY GOES TO"), findsOneWidget);
-    expect(find.text("REMOVED"), findsNothing);
-    expect(find.text("Open link"), findsOneWidget);
+    check(find.text("https://share.google/x7Kq2")).findsOne();
+    check(find.text("REALLY GOES TO")).findsOne();
+    check(find.text("REMOVED")).findsNothing();
+    check(find.text("Open link")).findsOne();
   });
   testWidgets("a lookalike site gets a warning instead of a preview", (
     t,
@@ -167,27 +160,26 @@ void main() {
         await t.pump();
       }
     });
-    expect(
+    check(
       find.text(
         "Lookalike site. The bit.ly link lands on androidauth0rity-login.com, "
         "which imitates androidauthority.com. No preview was loaded.",
       ),
-      findsOneWidget,
-    );
-    expect(find.byType(Image), findsNothing);
+    ).findsOne();
+    check(find.byType(Image)).findsNothing();
     // Tapping the card shows the details rather than opening the site.
     await t.tap(find.textContaining("Lookalike site."));
     await t.pump();
-    expect(find.text("REALLY GOES TO"), findsOneWidget);
-    expect(find.text("Open anyway"), findsOneWidget);
+    check(find.text("REALLY GOES TO")).findsOne();
+    check(find.text("Open anyway")).findsOne();
     await t.tap(find.text("Don't open"));
     await t.pump();
-    expect(find.text("REALLY GOES TO"), findsNothing);
+    check(find.text("REALLY GOES TO")).findsNothing();
   });
   testWidgets("without a preview the bubble's own link stays", (t) async {
     await show(t, "https://example.org/nothing", whole: true);
-    expect(find.text("bubble"), findsOneWidget);
-    expect(find.byType(Image), findsNothing);
+    check(find.text("bubble")).findsOne();
+    check(find.byType(Image)).findsNothing();
   });
 
   group("the preview service", () {
@@ -217,16 +209,14 @@ void main() {
           base,
           "https://t.example/x?utm_source=a",
         ))!;
-        expect(p.url, Uri.parse("https://news.example/story"));
-        expect(p.title, "Story");
-        expect(p.removed, ["utm_source"]);
-        expect(p.image, [1, 2, 3]);
-        expect(
-          asked.first.queryParameters["url"],
-          "https://t.example/x?utm_source=a",
-        );
-        expect(asked.map((u) => u.host), everyElement("app.example"));
-        expect(asked.last.path, "/_preview/image/abc");
+        check(p.url).equals(Uri.parse("https://news.example/story"));
+        check(p.title).equals("Story");
+        check(p.removed).deepEquals(["utm_source"]);
+        check(p.image).isNotNull().deepEquals([1, 2, 3]);
+        check(asked.first.queryParameters["url"])
+            .equals("https://t.example/x?utm_source=a");
+        check(asked.map((u) => u.host)).every((it) => it.equals("app.example"));
+        check(asked.last.path).equals("/_preview/image/abc");
       },
     );
 
@@ -242,36 +232,33 @@ void main() {
           "https://bit.ly/x",
           shown: "androidauthority.com",
         ))!;
-        expect(p.lookalike, "androidauthority.com");
-        expect(p.title, isNull);
-        expect(asked.single.queryParameters["shown"], "androidauthority.com");
+        check(p.lookalike).equals("androidauthority.com");
+        check(p.title).isNull();
+        check(asked.single.queryParameters["shown"])
+            .equals("androidauthority.com");
       },
     );
 
     test("no preview and a refused link show no card", () async {
       for (final status in [404, 422]) {
-        expect(
-          await fetchLinkPreview(service(status, {}), base, "https://a.b"),
-          isNull,
-        );
+        check(await fetchLinkPreview(service(status, {}), base, "https://a.b"))
+            .isNull();
       }
-      expect(
+      check(
         await fetchLinkPreview(
           service(200, {"final_url": "https://a.b"}),
           base,
           "https://a.b",
         ),
-        isNull,
-      );
+      ).isNull();
     });
 
     test(
       "an unreachable service is an error, so a later view asks again",
       () async {
-        await expectLater(
+        await check(
           fetchLinkPreview(service(502, {}), base, "https://a.b"),
-          throwsA(isA<http.ClientException>()),
-        );
+        ).throws<http.ClientException>();
       },
     );
   });

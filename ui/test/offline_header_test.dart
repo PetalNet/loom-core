@@ -1,5 +1,6 @@
 import "dart:async";
 
+import "package:checks/checks.dart";
 import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
@@ -43,17 +44,17 @@ void main() {
       return find.text("Offline · reconnecting").evaluate().isNotEmpty;
     }
 
-    expect(await after(Duration.zero, ["running"]), isFalse);
+    check(await after(Duration.zero, ["running"])).isFalse();
     // One failed request that the next one recovers from: no flash, and
     // the pending 10 s check is dropped with the success.
-    expect(await after(const Duration(seconds: 1), ["error: paused"]), isFalse);
-    expect(await after(const Duration(seconds: 15), ["running"]), isFalse);
+    check(await after(const Duration(seconds: 1), ["error: paused"])).isFalse();
+    check(await after(const Duration(seconds: 15), ["running"])).isFalse();
     // Failing for 10 s straight shows it; the first success clears it.
-    expect(await after(const Duration(seconds: 9), ["error: gone"]), isFalse);
-    expect(await after(const Duration(seconds: 2)), isTrue);
-    expect(await after(Duration.zero, ["running"]), isFalse);
+    check(await after(const Duration(seconds: 9), ["error: gone"])).isFalse();
+    check(await after(const Duration(seconds: 2))).isTrue();
+    check(await after(Duration.zero, ["running"])).isFalse();
     // Two failures in a row show it at once.
-    expect(await after(Duration.zero, ["error: a", "error: b"]), isTrue);
+    check(await after(Duration.zero, ["error: a", "error: b"])).isTrue();
     await session.status.close();
   });
 }
