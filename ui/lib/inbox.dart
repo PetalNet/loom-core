@@ -145,6 +145,29 @@ class Inbox extends HookConsumerWidget {
     // Only m.favourite rooms pin; with none the grid is hidden.
     final pins = search || filter.value != "Chats" ? <ThreadRow>[] : pinned;
     visible.removeWhere(pins.contains);
+    // Channels sit under their server or workspace, else their network
+    // (#103, #42): the most recently active group first, each in recency
+    // order. Maps the row index that starts a group to its heading.
+    final headers = <int, String>{};
+    if (!search && filter.value == "Channels") {
+      final groups = <String, List<ThreadRow>>{};
+      for (final r in visible) {
+        final route = r.contact.routes.firstWhere(
+          (e) => e.roomId == r.latest.roomId,
+          orElse: () => r.contact.routes.first,
+        );
+        (groups[rooms[r.latest.roomId]?.server ?? route.network.label] ??= [])
+            .add(r);
+      }
+      visible
+        ..clear()
+        ..addAll(groups.values.expand((g) => g));
+      var at = 0;
+      for (final MapEntry(:key, :value) in groups.entries) {
+        headers[at] = key;
+        at += value.length;
+      }
+    }
     void pick(ThreadRow r) {
       open(r.contact, room: r.latest.roomId);
     }
@@ -494,7 +517,7 @@ class Inbox extends HookConsumerWidget {
                         ],
                       ),
                     );
-                    return Listener(
+                    final row = Listener(
                       key: ValueKey(r.contact.id),
                       onPointerDown: (_) => pressed.value = r.contact.id,
                       onPointerUp: (_) => pressed.value = null,
@@ -529,6 +552,15 @@ class Inbox extends HookConsumerWidget {
                         ),
                       ),
                     );
+                    final header = headers[i];
+                    return header == null
+                        ? row
+                        : Column(
+                            key: ValueKey("group $header"),
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [Section(header), row],
+                          );
                   },
                 ),
                 SliverToBoxAdapter(child: SizedBox(height: search ? 16 : 112)),

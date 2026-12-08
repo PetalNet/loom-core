@@ -536,7 +536,12 @@ class MockLoom implements LoomSession, EventAnnotations {
   /// The preview shows Inés typing; tests leave it off so frames settle.
   final bool typingDemo;
 
-  static const servers = {"!studio-discord:example.org": "Field Notes"};
+  static const servers = {
+    "!studio-discord:example.org": "Field Notes",
+    "!darkroom-discord:example.org": "Field Notes",
+    "!gear-discord:example.org": "Field Notes",
+    "!edits-discord:example.org": "Cutting Room",
+  };
   // Shared media fixtures are distinct from device photos and unsent drafts.
   static const photos = {
     "coffee": "Coffee at the counter",

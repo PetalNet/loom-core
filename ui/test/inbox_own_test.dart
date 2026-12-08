@@ -66,4 +66,41 @@ void main() {
     expect(row("You: On it."), findsOneWidget);
     expect(sent, findsOneWidget);
   });
+
+  testWidgets("channels sit under their server, else their network", (t) async {
+    t.view.physicalSize = const Size(420, 2400);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [accountProvider.overrideWithBuild((_, _) => MockLoom())],
+        child: const LoomApp(),
+      ),
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip("Channels"));
+    await t.pumpAndSettle();
+    double y(String text) => t.getTopLeft(find.text(text).first).dy;
+    // Recency alone puts Screenings (Google Chat) between the two Matrix
+    // rooms and Edit suite above the Google Chat ones.
+    final order = [
+      "Field Notes",
+      "Studio radio",
+      "Darkroom",
+      "Gear swap",
+      "Matrix",
+      "Weekend walks",
+      "Listening room",
+      "Google Chat",
+      "Screenings",
+      "Cutting Room",
+      "Edit suite",
+    ];
+    for (final (a, b) in [
+      for (var i = 1; i < order.length; i++) (order[i - 1], order[i]),
+    ]) {
+      expect(y(a), lessThan(y(b)), reason: "$a above $b");
+    }
+    expect(find.text("Field Notes"), findsOneWidget);
+  });
 }
