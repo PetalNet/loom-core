@@ -1808,13 +1808,15 @@ class _ConversationState extends ConsumerState<Conversation> {
                         ),
                       ),
                     ),
-                  // Jump down (P2): a 40 dp circle over the send button,
-                  // floating over history while scrolled up, with a dot when
-                  // new messages came. It fades in and out quickly, as
+                  // Jump down (#27): a bar as wide as the composer, just
+                  // above it, floating over history only while scrolled up
+                  // (Eli 12-03 20:05). Its width comes from the composer's,
+                  // never its height. It fades in and out quickly, as
                   // Beeper's does, rather than popping.
                   Positioned(
-                    right: 16,
-                    bottom: 12,
+                    left: 12,
+                    right: 12,
+                    bottom: 8,
                     child: IgnorePointer(
                       ignoring: !scrolledUp,
                       child: ExcludeSemantics(
@@ -2861,8 +2863,8 @@ class _JumpPill extends StatelessWidget {
   }
 }
 
-/// Review switch: `?debug=j2dot` shows J2's new-message dot whenever J2
-/// shows, so it can be captured without sending a message.
+/// Review switch: `?debug=j2dot` shows the jump bar's new-messages state
+/// whenever it shows, so it can be captured without sending a message.
 final bool _forceDot = Uri.base.queryParameters["debug"] == "j2dot";
 
 const _messageWidth = 480.0;
@@ -2875,45 +2877,32 @@ class _JumpDown extends StatelessWidget {
   @override
   Widget build(BuildContext c) {
     final s = Theme.of(c).colorScheme;
-    return Tooltip(
-      message: "Jump to newest",
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          // M3 FAB elevation, level 3 (6 dp), over the history it floats on.
-          Material(
-            color: s.surfaceContainerHigh,
-            shape: const CircleBorder(),
-            elevation: 6,
-            shadowColor: Colors.black,
-            child: InkWell(
-              customBorder: const CircleBorder(),
-              onTap: onTap,
-              child: SizedBox.square(
-                dimension: 40,
-                child: Icon(
-                  Symbols.arrow_downward_rounded,
-                  size: 20,
-                  color: s.onSurface,
-                ),
+    // Centred, full width, raised and labelled, so it reads as a control
+    // rather than a message (#27). New messages below fill it primary,
+    // not the primary container your own bubbles wear.
+    final ink = fresh ? s.onPrimary : s.onSurface;
+    return Material(
+      color: fresh ? s.primary : s.surfaceContainerHigh,
+      shape: const StadiumBorder(),
+      elevation: 6,
+      shadowColor: Colors.black,
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: onTap,
+        child: SizedBox(
+          height: 40,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            spacing: 8,
+            children: [
+              Icon(Symbols.arrow_downward_rounded, size: 20, color: ink),
+              Text(
+                fresh ? "New messages" : "Jump to latest",
+                style: type(14, FontWeight.w500, ink),
               ),
-            ),
+            ],
           ),
-          if (fresh)
-            Positioned(
-              top: -1,
-              right: -1,
-              child: Container(
-                width: 10,
-                height: 10,
-                decoration: BoxDecoration(
-                  color: s.primary,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: s.surface, width: 2),
-                ),
-              ),
-            ),
-        ],
+        ),
       ),
     );
   }
