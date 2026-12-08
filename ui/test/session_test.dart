@@ -354,7 +354,7 @@ void main() {
       return clip.borderRadius.resolve(TextDirection.ltr);
     }
     check(find.text("Retry")).findsOne();
-    check(find.text("Read")).findsOne();
+    check(find.textContaining("Seen by ")).findsOne();
     for (var i = 0; i < 9; i++) {
       final radius = corners(i);
       check(radius.topRight.x).equals(i == 3 || i == 7 ? 6 : 20);

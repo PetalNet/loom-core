@@ -741,14 +741,13 @@ class _ThreadPainter extends CustomPainter {
 }
 
 /// The line under your message, per msgstates2: "Sending…" with a clock while
-/// in flight; "Tap to retry" in the error colour when it failed; in a DM
-/// "Read 9:42" under your latest read message; in a group each reader's face
-/// under the last of your messages they read (max 3, then +N).
+/// in flight; "Tap to retry" in the error colour when it failed; otherwise
+/// "Seen by Janet" under the last of your messages each reader read, like
+/// Beeper's (Parker 12-08): two names, then a count; tap for the full list.
 class DeliveryLine extends StatelessWidget {
   const new({
     required this.event,
     required this.readers,
-    required this.group,
     required this.names,
     required this.face,
     super.key,
@@ -758,8 +757,6 @@ class DeliveryLine extends StatelessWidget {
   /// Readers whose last read is at or after this message (and before your
   /// next one), so each face appears once.
   final List<ReadReceipt> readers;
-  final bool group;
-
   final String Function(String userId) names;
 
   /// A reader's photo at a size, falling back to their initial.
@@ -771,7 +768,6 @@ class DeliveryLine extends StatelessWidget {
     properties
       ..add(DiagnosticsProperty<Event>("event", event))
       ..add(IterableProperty<ReadReceipt>("readers", readers))
-      ..add(FlagProperty("group", value: group, ifTrue: "group"))
       ..add(ObjectFlagProperty<String Function(String)>.has("names", names))
       ..add(
         ObjectFlagProperty<Widget Function(String, double)>.has("face", face),
@@ -809,24 +805,13 @@ class DeliveryLine extends StatelessWidget {
           Delivery.read ||
           Delivery.system:
     }
-    if (!group) {
-      final ts = readers
-          .map((r) => r.ts)
-          .nonNulls
-          .fold<BigInt?>(
-            null,
-            (a, b) => a == null || b > a ? b : a,
-          );
-      return _row([
-        Text(
-          ts == null
-              ? "Read"
-              : "Read ${clock(DateTime.fromMillisecondsSinceEpoch(ts.toInt()))}",
-          style: small,
-        ),
-      ]);
-    }
-    final shown = readers.take(3).toList();
+    // Beeper's "Seen by" line (Parker 12-08): up to two names, then a count.
+    final who = [for (final r in readers) names(r.userId)];
+    final seen = switch (who) {
+      [final a] => a,
+      [final a, final b] => "$a and $b",
+      _ => "${who.take(2).join(", ")} and ${who.length - 2} more",
+    };
     return GestureDetector(
       onTap: () => showModalBottomSheet<void>(
         context: c,
@@ -850,37 +835,8 @@ class DeliveryLine extends StatelessWidget {
         ),
       ),
       child: Semantics(
-        label: "Read by ${readers.map((r) => names(r.userId)).join(", ")}",
-        child: _row([
-          SizedBox(
-            width: 16 + 10.0 * (shown.length - 1),
-            height: 16,
-            child: Stack(
-              children: [
-                for (final (i, r) in shown.indexed)
-                  Positioned(
-                    left: 10.0 * i,
-                    // A surface ring parts the overlapping faces.
-                    child: DecoratedBox(
-                      position: DecorationPosition.foreground,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: Theme.of(c).colorScheme.surface,
-                          width: 1.5,
-                        ),
-                      ),
-                      child: face(r.userId, 16),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          if (readers.length > 3) ...[
-            const SizedBox(width: 4),
-            Text("+${readers.length - 3}", style: small),
-          ],
-        ]),
+        label: "Read by ${who.join(", ")}",
+        child: _row([Text("Seen by $seen", style: small)]),
       ),
     );
   }
