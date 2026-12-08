@@ -24,6 +24,8 @@ dependencies:
   http: ^1.6.0
   image_picker: ^1.2.4
   intl: ^0.20.3
+  loom_conversations:
+    path: packages/loom_conversations
   loom_spike:
     path: ../app
   material_symbols_icons: ^4.2960.0

@@ -9,6 +9,7 @@ import "dart:ui";
 
 import "package:flutter/foundation.dart";
 import "package:flutter_local_notifications/flutter_local_notifications.dart";
+import "package:loom_conversations/loom_conversations.dart";
 // The FRB types live under the bridge package src; live.dart does the same.
 // ignore: implementation_imports
 import "package:loom_spike/src/rust/api/loom.dart" as rust;
@@ -159,6 +160,7 @@ AndroidNotificationDetails _details({
   StyleInformation? style,
   AndroidBitmap<Object>? largeIcon,
   List<AndroidNotificationAction>? actions,
+  String? shortcutId,
 }) => AndroidNotificationDetails(
   "messages",
   "Messages",
@@ -168,6 +170,7 @@ AndroidNotificationDetails _details({
   styleInformation: style,
   largeIcon: largeIcon,
   actions: actions,
+  shortcutId: shortcutId,
 );
 
 /// One message as the room's notification shows it.
@@ -297,6 +300,20 @@ Future<void> _showMessage(
   final roomAvatar = m.isDirect
       ? null
       : await _cache(session, m.roomAvatar, size: 96);
+  // A conversation shortcut puts the room in the Conversations section and
+  // lets it bubble; the notification still shows without one.
+  var conversation = true;
+  try {
+    await publishConversation(
+      roomId,
+      name: noticeText(m).$1,
+      icon: m.isDirect ? messages.last.avatar : roomAvatar,
+      group: !m.isDirect,
+    );
+  } on Object catch (e) {
+    trace("conversation shortcut: $e");
+    conversation = false;
+  }
   await _notes.show(
     id: _id(roomId),
     title: noticeText(m).$1,
@@ -328,10 +345,17 @@ Future<void> _showMessage(
             ? null
             : FilePathAndroidBitmap(roomAvatar),
         actions: _actions,
+        shortcutId: conversation ? roomId : null,
       ),
     ),
     payload: roomId,
   );
+  if (!conversation) return;
+  try {
+    await allowBubble(_id(roomId), roomId);
+  } on Object catch (e) {
+    trace("conversation bubble: $e");
+  }
 }
 
 /// The room of the notification the user last tapped, for the app to open.
