@@ -85,4 +85,20 @@ void main() {
       isNull,
     );
   });
+
+  test("spoilers stay blocked out until revealed, then read normally", () {
+    final tap = TapGestureRecognizer();
+    const html = 'Ending: <span data-mx-spoiler="">he lives</span>.';
+    final hidden = htmlSpan(html, _style, link: _link, onSpoiler: tap)!;
+    expect(hidden.toPlainText(), "Ending: he lives.");
+    final (style, recognizer) = _leaf(hidden, "he lives");
+    expect(style.color!.a, 0);
+    expect(recognizer, same(tap));
+    expect(_leaf(hidden, "Ending: ").$1.color, _style.color);
+    final shown = htmlSpan(html, _style, link: _link, revealSpoilers: true)!;
+    final (open, none) = _leaf(shown, "he lives");
+    expect(open.color, _style.color);
+    expect(none, isNull);
+    tap.dispose();
+  });
 }

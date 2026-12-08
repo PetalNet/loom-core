@@ -227,6 +227,12 @@ TextSpan useLinkedBodySpan(
     },
     [taps],
   );
+  // Tapping a blocked spoiler reveals the message's spoilers until it
+  // leaves the screen; nothing is saved.
+  final revealed = useState(false);
+  final spoilerTap = useMemoized(TapGestureRecognizer.new);
+  useEffect(() => spoilerTap.dispose, [spoilerTap]);
+  spoilerTap.onTap = () => revealed.value = true;
   TapGestureRecognizer recognizerFor(Uri uri) => taps.putIfAbsent(
     uri,
     () =>
@@ -235,7 +241,14 @@ TextSpan useLinkedBodySpan(
   );
   return (html == null
           ? null
-          : htmlSpan(html, style, link: link, recognizerFor: recognizerFor)) ??
+          : htmlSpan(
+              html,
+              style,
+              link: link,
+              recognizerFor: recognizerFor,
+              revealSpoilers: revealed.value,
+              onSpoiler: spoilerTap,
+            )) ??
       bodySpan(text, style, link: link, recognizerFor: recognizerFor);
 }
 
