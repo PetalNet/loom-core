@@ -86,6 +86,7 @@ Future<Size> _shown(
       height: h,
     ),
     geo: null,
+    html: null,
     reply: null,
     sender: "@a:x",
     senderName: null,

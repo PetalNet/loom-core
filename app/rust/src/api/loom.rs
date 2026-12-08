@@ -161,6 +161,8 @@ pub struct TimelineEntry {
     pub thread_root: Option<String>,
     /// m.location only: the `geo:` URI.
     pub geo_uri: Option<String>,
+    /// The message's sanitized HTML `formatted_body`, if it has one.
+    pub html: Option<String>,
 }
 
 /// Room list preview fill: rooms done and to fill, ms since it started, and
@@ -414,6 +416,7 @@ impl LoomSession {
                             }),
                             thread_root: i.thread_root,
                             geo_uri: i.geo_uri,
+                            html: i.html,
                         })
                         .collect(),
                 );

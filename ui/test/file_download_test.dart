@@ -68,6 +68,7 @@ void main() {
         mimetype: "text/markdown",
       ),
       geo: null,
+      html: null,
       reply: null,
       sender: "@sender:example.org",
       senderName: null,

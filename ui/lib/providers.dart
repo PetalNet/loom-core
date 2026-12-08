@@ -441,6 +441,7 @@ Event _eventFrom(Map<String, Object?> m) => (
   tapbacks: const <String, Tapback>{},
   eventId: m["eid"] as String?,
   geo: null,
+  html: null,
   sender: m["s"] as String?,
   senderName: m["sn"] as String?,
   senderAvatar: m["sa"] as String?,

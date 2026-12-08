@@ -28,6 +28,7 @@ void main() {
     myReactions: mine,
     tapbacks: {},
     geo: null,
+    html: null,
     sender: own ? me : ines,
     senderName: null,
     senderAvatar: null,

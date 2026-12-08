@@ -254,6 +254,9 @@ pub struct TimelineEntry {
     pub thread_root: Option<String>,
     /// m.location only: the RFC 5870 `geo:` URI.
     pub geo_uri: Option<String>,
+    /// Text, notice and emote messages sent with an HTML `formatted_body`:
+    /// that HTML, already sanitized and without its reply fallback.
+    pub html: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -1075,6 +1078,19 @@ fn profile_name(p: &TimelineDetails<Profile>) -> Option<String> {
     }
 }
 
+/// A text, notice or emote message's HTML `formatted_body`. The timeline has
+/// already sanitized it and dropped its reply fallback.
+fn html_body(msgtype: &MessageType) -> Option<String> {
+    use matrix_sdk::ruma::events::room::message::MessageFormat;
+    let formatted = match msgtype {
+        MessageType::Text(t) => t.formatted.as_ref(),
+        MessageType::Notice(n) => n.formatted.as_ref(),
+        MessageType::Emote(e) => e.formatted.as_ref(),
+        _ => None,
+    }?;
+    (formatted.format == MessageFormat::Html && !formatted.body.trim().is_empty()).then(|| formatted.body.clone())
+}
+
 fn content_text(c: &TimelineItemContent) -> (String, String) {
     match c {
         TimelineItemContent::MsgLike(m) => match &m.kind {
@@ -1425,6 +1441,7 @@ fn entry(item: &Arc<TimelineItem>, me: Option<&matrix_sdk::ruma::UserId>, bridge
             MessageType::Location(l) => Some(l.geo_uri.clone()),
             _ => None,
         }),
+        html: ev.content().as_message().and_then(|m| html_body(m.msgtype())),
     })
 }
 

@@ -3040,6 +3040,7 @@ impl SseDecode for crate::api::loom::TimelineEntry {
         let mut var_reply = <Option<crate::api::loom::ReplyQuote>>::sse_decode(deserializer);
         let mut var_threadRoot = <Option<String>>::sse_decode(deserializer);
         let mut var_geoUri = <Option<String>>::sse_decode(deserializer);
+        let mut var_html = <Option<String>>::sse_decode(deserializer);
         return crate::api::loom::TimelineEntry {
             id: var_id,
             sender: var_sender,
@@ -3068,6 +3069,7 @@ impl SseDecode for crate::api::loom::TimelineEntry {
             reply: var_reply,
             thread_root: var_threadRoot,
             geo_uri: var_geoUri,
+            html: var_html,
         };
     }
 }
@@ -3667,6 +3669,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::loom::TimelineEntry {
             self.reply.into_into_dart().into_dart(),
             self.thread_root.into_into_dart().into_dart(),
             self.geo_uri.into_into_dart().into_dart(),
+            self.html.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -4369,6 +4372,7 @@ impl SseEncode for crate::api::loom::TimelineEntry {
         <Option<crate::api::loom::ReplyQuote>>::sse_encode(self.reply, serializer);
         <Option<String>>::sse_encode(self.thread_root, serializer);
         <Option<String>>::sse_encode(self.geo_uri, serializer);
+        <Option<String>>::sse_encode(self.html, serializer);
     }
 }
 

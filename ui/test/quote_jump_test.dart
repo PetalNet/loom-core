@@ -29,6 +29,7 @@ void main() {
     readAt: null,
     media: media,
     geo: null,
+    html: null,
     reply: reply,
     sender: "@sender:example.org",
     senderName: null,
