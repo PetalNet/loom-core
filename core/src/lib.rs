@@ -1110,6 +1110,64 @@ fn html_body(msgtype: &MessageType) -> Option<String> {
     (formatted.format == MessageFormat::Html && !formatted.body.trim().is_empty()).then(|| formatted.body.clone())
 }
 
+/// A message's HTML as plain text for previews and reply quotes: the markup
+/// dropped ("bold", not "**bold**"), each spoiler replaced with "spoiler",
+/// the reply fallback left out, and blocks and breaks on their own lines.
+fn html_text(html: &str) -> String {
+    use matrix_sdk::ruma::html::{Html, NodeRef};
+    fn walk(node: NodeRef, pre: bool, out: &mut String) {
+        if let Some(text) = node.as_text() {
+            let text = text.borrow();
+            if pre {
+                out.push_str(&text);
+            } else {
+                for (i, word) in text.split(char::is_whitespace).enumerate() {
+                    if i > 0 && !out.ends_with([' ', '\n']) && !out.is_empty() {
+                        out.push(' ');
+                    }
+                    out.push_str(word);
+                }
+            }
+            return;
+        }
+        let Some(e) = node.as_element() else { return };
+        let name = &*e.name.local;
+        if name == "mx-reply" {
+            return;
+        }
+        if e.attrs.borrow().iter().any(|a| &*a.name.local == "data-mx-spoiler") {
+            out.push_str("spoiler");
+            return;
+        }
+        match name {
+            "br" => return out.push('\n'),
+            "img" => {
+                if let Some(alt) = e.attrs.borrow().iter().find(|a| &*a.name.local == "alt") {
+                    out.push_str(&alt.value);
+                }
+                return;
+            }
+            _ => {}
+        }
+        let block = matches!(name, "p" | "div" | "li" | "blockquote" | "pre" | "ul" | "ol" | "tr" | "table"
+            | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "hr" | "details" | "summary");
+        if block && !out.is_empty() && !out.ends_with('\n') {
+            out.push('\n');
+        }
+        for child in node.children() {
+            walk(child, pre || name == "pre", out);
+        }
+        if block && !out.ends_with('\n') {
+            out.push('\n');
+        }
+    }
+    let mut out = String::new();
+    for node in Html::parse(html).children() {
+        walk(node, false, &mut out);
+    }
+    out.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n")
+}
+
 fn content_text(c: &TimelineItemContent) -> (String, String) {
     match c {
         TimelineItemContent::MsgLike(m) => match &m.kind {
@@ -1184,7 +1242,12 @@ pub fn strip_reply_fallback(body: &str) -> &str {
 
 /// Room list previews read "📷 Photo" rather than a bridge's file name.
 fn preview_text(c: &TimelineItemContent) -> String {
-    let (kind, body) = content_text(c);
+    let (kind, mut body) = content_text(c);
+    if let Some(text) = c.as_message().and_then(|m| html_body(m.msgtype())).map(|h| html_text(&h))
+        && !text.is_empty()
+    {
+        body = text;
+    }
     match kind.as_str() {
         "image" => "📷 Photo".into(),
         "video" => "🎥 Video".into(),
@@ -1708,8 +1771,9 @@ fn fallback(e: &matrix_sdk::deserialized_responses::TimelineEvent) -> Option<(Op
                 "m.video" => "🎥 Video".into(),
                 "m.audio" => "🎤 Audio".into(),
                 "m.file" => "📎 File".into(),
-                _ => match c["body"].as_str() {
-                    Some(b) if !b.is_empty() => b.to_owned(),
+                _ => match (c["format"].as_str(), c["formatted_body"].as_str(), c["body"].as_str()) {
+                    (Some("org.matrix.custom.html"), Some(h), _) if !html_text(h).is_empty() => html_text(h),
+                    (_, _, Some(b)) if !b.is_empty() => b.to_owned(),
                     _ => "Message".into(),
                 },
             },
@@ -2891,5 +2955,25 @@ mod tests {
         assert_eq!((ts, order, text.as_str()), (Some(20), Some(101), "Encrypted message"));
         // Only state and joins: nothing names the row or bumps it.
         assert!([features, join].iter().find_map(super::fallback).is_none());
+    }
+
+    #[test]
+    fn previews_show_formatted_text_without_markup() {
+        let message = |content: serde_json::Value| ev(serde_json::json!({"type": "m.room.message", "sender": "@b:x",
+            "event_id": "$t", "origin_server_ts": 5, "content": content}));
+        let formatted = message(serde_json::json!({"msgtype": "m.text",
+            "body": "> <@a:x> old\n\nHi **there** ||secret||\n\n- one\n- two",
+            "format": "org.matrix.custom.html",
+            "formatted_body": "<mx-reply><blockquote>old</blockquote></mx-reply><p>Hi <strong>there</strong> \
+                <span data-mx-spoiler=\"\">secret</span></p>\n<ul>\n<li>one</li>\n<li>two</li>\n</ul>\n<pre><code>a  b\n</code></pre>"}));
+        let (_, text, ..) = super::fallback(&formatted).unwrap();
+        assert_eq!(text, "Hi there spoiler\none\ntwo\na  b");
+        // No HTML: the plain body, Markdown and all.
+        let plain = message(serde_json::json!({"msgtype": "m.text", "body": "Hi **there**"}));
+        assert_eq!(super::fallback(&plain).unwrap().1, "Hi **there**");
+        // HTML with no text falls back to the body.
+        let empty = message(serde_json::json!({"msgtype": "m.text", "body": "fine",
+            "format": "org.matrix.custom.html", "formatted_body": "<mx-reply>x</mx-reply>"}));
+        assert_eq!(super::fallback(&empty).unwrap().1, "fine");
     }
 }
