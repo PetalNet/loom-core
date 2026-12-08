@@ -1204,13 +1204,12 @@ class _ConversationState extends ConsumerState<Conversation> {
       appBar: AppBar(
         toolbarHeight: 64,
         actions: [
-          PopupMenuButton<String>(
-            tooltip: "More",
-            icon: Icon(Symbols.more_vert_rounded, color: muted(c), size: 22),
-            onSelected: (_) => go<void>(c, SharedMediaPage(p, widget.session)),
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: "media", child: Text("Shared media")),
-            ],
+          // Beeper's (i) (Parker 12-08): the chat's details, which so far
+          // are its shared media.
+          IconButton(
+            tooltip: "Chat info",
+            icon: const Icon(Symbols.info_rounded, size: 24),
+            onPressed: () => go<void>(c, SharedMediaPage(p, widget.session)),
           ),
           const SizedBox(width: 4),
         ],
@@ -1222,7 +1221,7 @@ class _ConversationState extends ConsumerState<Conversation> {
               // A Matrix-native DM wears no badge (Parker, 12-03).
               child: Avatar(
                 p,
-                size: 40,
+                size: 44,
                 active: route.roomId,
                 // Rooms often lack an avatar while the partner has one.
                 photoSource: direct ? heard?.senderAvatar : null,
@@ -1236,11 +1235,13 @@ class _ConversationState extends ConsumerState<Conversation> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // Beeper's header is the name alone, larger; the status
+                  // line shows only when there is something to say.
                   Text(
                     p.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: type(16, FontWeight.w500),
+                    style: type(20),
                   ),
                   if (offline)
                     Row(
@@ -1272,11 +1273,6 @@ class _ConversationState extends ConsumerState<Conversation> {
                     Ago(
                       heard.time,
                       prefix: "Active on ${heardOn.label} · ",
-                      style: type(12, FontWeight.w400, muted(c)),
-                    )
-                  else
-                    Text(
-                      route.network.label,
                       style: type(12, FontWeight.w400, muted(c)),
                     ),
                 ],
@@ -1614,7 +1610,6 @@ class _ConversationState extends ConsumerState<Conversation> {
                                           DeliveryLine(
                                             event: e,
                                             readers: facesAt[key] ?? const [],
-                                            group: group,
                                             names: (id) =>
                                                 _name(list, e.roomId, id, direct: direct),
                                             face: (id, size) => _SenderFace(
