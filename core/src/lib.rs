@@ -1647,6 +1647,10 @@ async fn bridge_info(room: &matrix_sdk::Room, accounts: &serde_json::Value) -> B
     let mut excluded = std::collections::HashSet::new();
     let mut local_ids = Vec::new();
     let mut bridged = false;
+    // The bridge bot's ID names its network (@sh-gmessagesbot, @whatsappbot),
+    // the last resort when the portal gives only an account UUID and the
+    // roster isn't scanned (#102).
+    let mut bot_network = None;
     for kind in ["m.bridge", "uk.half-shot.bridge", "com.beeper.bridge"] {
         for e in raw_state(room, kind).await {
             let c = &e["content"];
@@ -1677,6 +1681,10 @@ async fn bridge_info(room: &matrix_sdk::Room, accounts: &serde_json::Value) -> B
                 excluded.insert(bot.to_owned());
                 let Some((local, server)) = bot.split_once(':') else { continue };
                 let Some(prefix) = local.strip_suffix("bot") else { continue };
+                let name = prefix.trim_start_matches('@').trim_start_matches("sh-");
+                if bot_network.is_none() && !name.is_empty() {
+                    bot_network = Some(name.to_owned());
+                }
                 let namespace = format!("{prefix}_");
                 let mut logins = account.and_then(|a| a["remoteState"].as_object()).into_iter()
                     .flat_map(|states| states.values()).filter_map(|s| s["remote_id"].as_str())
@@ -1779,7 +1787,7 @@ async fn bridge_info(room: &matrix_sdk::Room, accounts: &serde_json::Value) -> B
             peers.truncate(5);
             Some(matrix_sdk_base::Room::compute_display_name_with_fields(None, None, peers, count).to_string())
         } else { None };
-    Bridge { network: network.unwrap_or_else(|| if bridged { "bridge" } else { "matrix" }.to_owned()),
+    Bridge { network: network.or(bot_network).unwrap_or_else(|| if bridged { "bridge" } else { "matrix" }.to_owned()),
         direct, name, peer, excluded, channel: channel && !dm, server: server.filter(|_| channel && !dm), bot, identifiers }
 }
 
@@ -2570,6 +2578,37 @@ mod tests {
                 assert_eq!(row.dm_identifiers, ["mailto:Remote@example.org"], "{p}");
                 assert!(row.avatar.unwrap().contains("mxc://loom.test/Remote"), "{p}");
             }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_large_group_with_only_an_account_uuid_takes_its_network_from_the_bot() {
+        use matrix_sdk::{ruma::RoomId, test_utils::mocks::MatrixMockServer};
+        use serde_json::json;
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let me = client.user_id().unwrap().to_string();
+        let mut rooms = json!({});
+        // (room, bot): Beeper's self-hosted-style and cloud bot names.
+        let cases = [("!rcs:loom.test", "@sh-gmessagesbot:beeper.local", "gmessages"),
+            ("!wa:loom.test", "@whatsappbot:beeper.local", "whatsapp")];
+        for (room, bot, _) in cases {
+            let member = |id: &str| json!({"type": "m.room.member", "sender": id, "state_key": id,
+                "origin_server_ts": 1, "event_id": format!("${room}{id}"), "content": {"membership": "join"}});
+            let mut events = vec![member(&me), member(bot),
+                json!({"type": "m.room.name", "state_key": "", "sender": bot, "origin_server_ts": 1,
+                    "event_id": format!("${room}name"), "content": {"name": "Family"}}),
+                json!({"type": "m.bridge", "state_key": "x", "sender": bot, "origin_server_ts": 1,
+                    "event_id": format!("${room}bridge"), "content": {"protocol": {"id": "12345678-1234-1234-1234-123456789abc"},
+                    "bridgebot": bot, "com.beeper.room_type.v2": "group_dm"}})];
+            for i in 0..5 { events.push(member(&format!("@sh-x_{i}:beeper.local"))); }
+            rooms[room] = json!({"summary": {"m.joined_member_count": 7}, "state": {"events": events}});
+        }
+        server.mock_sync().respond_with_code_and_json(200, json!({"next_batch": "s1", "rooms": {"join": rooms}})).mount().await;
+        client.sync_once(Default::default()).await.unwrap();
+        for (room, _, network) in cases {
+            let row = super::summarize(&client.get_room(&RoomId::parse(room).unwrap()).unwrap(), &json!({})).await;
+            assert_eq!(row.network, network, "{room}");
         }
     }
 
