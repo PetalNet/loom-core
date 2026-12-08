@@ -293,14 +293,14 @@ class QuoteThumb extends HookWidget {
   }
 }
 
-/// The replied-to message inside the top of the bubble (Parker 12-02 20:55):
-/// sender's name and a coloured bar, then one line of the message.
+/// The replied-to message as Beeper draws it (Parker 12-08): an outlined
+/// pill above the reply on its sender's side, up to two muted lines, with
+/// their [name] over it in their [hue] unless it was yours.
 class ReplyQuoteView extends StatelessWidget {
   const new({
     required this.quote,
-    required this.color,
-    required this.hue,
-    this.own = false,
+    this.name,
+    this.hue,
     this.onTap,
     this.session,
     super.key,
@@ -310,12 +310,9 @@ class ReplyQuoteView extends StatelessWidget {
   /// Loads the original's thumbnail when it is a photo or video.
   final LoomSession? session;
 
-  /// The bubble's text colour.
-  final Color color;
-
-  /// The quoted sender's hue: the bar and their name.
-  final Color hue;
-  final bool own;
+  /// Who wrote the original; null when you did.
+  final String? name;
+  final Color? hue;
   final VoidCallback? onTap;
 
   @override
@@ -323,71 +320,64 @@ class ReplyQuoteView extends StatelessWidget {
     super.debugFillProperties(properties);
     properties
       ..add(DiagnosticsProperty<ReplyQuote>("quote", quote))
-      ..add(ColorProperty("color", color))
+      ..add(StringProperty("name", name))
       ..add(ColorProperty("hue", hue))
-      ..add(DiagnosticsProperty<bool>("own", own))
       ..add(ObjectFlagProperty<VoidCallback?>.has("onTap", onTap))
       ..add(DiagnosticsProperty<LoomSession?>("session", session));
   }
 
-  // Beeper-style (locked 20:55): the quote sits inside the top of the
-  // bubble on a faint tint, the sender's name in their hue over a bar.
   @override
   Widget build(BuildContext c) => GestureDetector(
     onTap: onTap,
     behavior: HitTestBehavior.opaque,
-    child: Container(
-      margin: const EdgeInsets.only(bottom: 6),
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: .08),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: IntrinsicHeight(
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(width: 3, color: hue),
-            Flexible(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(8, 5, 10, 6),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      own ? "You" : quote.senderName ?? quote.sender ?? "Reply",
-                      style: type(13, FontWeight.w600, hue),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    Text(
-                      switch (quote.media) {
-                        final m? when QuoteThumb.shows(m) => QuoteThumb.label(m),
-                        _ => previewOf(plain(quote.body ?? "…")),
-                      },
-                      style: type(
-                        13,
-                        FontWeight.w400,
-                        color.withValues(alpha: .75),
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (name case final who?)
+          Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(14, 0, 14, 3),
+            child: Text(
+              who,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: type(12.5, FontWeight.w500, hue),
+            ),
+          ),
+        Container(
+          padding: const EdgeInsetsDirectional.fromSTEB(14, 7, 6, 7),
+          decoration: BoxDecoration(
+            border: Border.all(
+              color: Theme.of(c).colorScheme.outlineVariant,
+              width: 1.5,
+            ),
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 8,
+            children: [
+              Flexible(
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.only(end: 8),
+                  child: Text(
+                    switch (quote.media) {
+                      final m? when QuoteThumb.shows(m) => QuoteThumb.label(m),
+                      _ => previewOf(plain(quote.body ?? "…")),
+                    },
+                    style: type(14, FontWeight.w400, muted(c)),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ),
-            ),
-            if ((session, quote.media) case (final s?, final m?)
-                when QuoteThumb.shows(m))
-              Padding(
-                padding: const EdgeInsets.fromLTRB(0, 5, 5, 5),
-                child: Center(child: QuoteThumb(session: s, media: m)),
-              ),
-          ],
+              if ((session, quote.media) case (final s?, final m?)
+                  when QuoteThumb.shows(m))
+                QuoteThumb(session: s, media: m),
+            ],
+          ),
         ),
-      ),
+      ],
     ),
   );
 }
@@ -556,12 +546,15 @@ typedef ReplyLine = ({bool into, bool onward, bool hook});
 /// its hooked bubbles, never at a row it only passes behind. When two
 /// unrelated spans compete for the lane, keep the first completed span;
 /// the other reply can still navigate via its quote. A span joins only
-/// bubbles that sit beside the gutter ([gutter]); a line to your own
-/// bubbles on the far side, or behind a bubble with no face column,
-/// would hook into nothing, so those replies keep their quote instead.
+/// bubbles that sit beside the gutter ([gutter]), except that a reply
+/// beside it may start at one of your bubbles on the far side ([ringed]),
+/// where the line starts at a ring as in Beeper (Parker 12-08). A line
+/// behind a bubble with no face column would hook into nothing, so those
+/// replies keep their quote instead.
 List<ReplyLine> nearbyReplyLines(
   List<Event> events, {
   required bool Function(Event) gutter,
+  bool Function(Event)? ringed,
 }) {
   final lines = List.filled(events.length, (
     into: false,
@@ -583,7 +576,7 @@ List<ReplyLine> nearbyReplyLines(
       if (events[a].eventId != original || events[a].roomId != event.roomId) {
         continue;
       }
-      if (!gutter(events[a])) break;
+      if (!gutter(events[a]) && !(ringed?.call(events[a]) ?? false)) break;
       if (a <= end && (a < start || !lines[a].hook)) break;
       if (a > end) start = a;
       end = b;
@@ -605,7 +598,8 @@ List<ReplyLine> nearbyReplyLines(
 /// outline-variant colour joining a quoted reply to its original. [into]
 /// means the line enters from the item above, [onward] that it leaves
 /// below. Where it starts it curves in from the bubble; where it ends it
-/// hooks toward it. [x] is the stroke's position from the start edge,
+/// hooks toward it; at a [ring], one of your bubbles on the far side, it
+/// starts at a small ring instead. [x] is the stroke's position from the start edge,
 /// [reach] how far the curve reaches toward the bubble, and [gap] the
 /// spacing above this item that the line has to bridge.
 class ThreadLine extends HookWidget {
@@ -617,11 +611,13 @@ class ThreadLine extends HookWidget {
     required this.reach,
     required this.gap,
     required this.buildRow,
+    this.ring = false,
     super.key,
   });
   final bool into;
   final bool onward;
   final bool hook;
+  final bool ring;
   final double x;
   final double reach;
   final double gap;
@@ -634,6 +630,7 @@ class ThreadLine extends HookWidget {
       ..add(DiagnosticsProperty<bool>("into", into))
       ..add(DiagnosticsProperty<bool>("onward", onward))
       ..add(DiagnosticsProperty<bool>("hook", hook))
+      ..add(DiagnosticsProperty<bool>("ring", ring))
       ..add(ObjectFlagProperty<Widget Function(Key)>.has("buildRow", buildRow))
       ..add(DoubleProperty("x", x))
       ..add(DoubleProperty("reach", reach))
@@ -657,6 +654,7 @@ class ThreadLine extends HookWidget {
             into: into,
             onward: onward,
             hook: hook,
+            ring: ring,
             bubbleCenter: hook ? center : null,
             x: x,
             reach: reach,
@@ -674,6 +672,7 @@ class _ThreadPainter extends CustomPainter {
     required this.into,
     required this.onward,
     required this.hook,
+    required this.ring,
     required this.bubbleCenter,
     required this.x,
     required this.reach,
@@ -684,6 +683,7 @@ class _ThreadPainter extends CustomPainter {
   final bool into;
   final bool onward;
   final bool hook;
+  final bool ring;
   final bool rtl;
   final double? Function()? bubbleCenter;
   final double x;
@@ -705,6 +705,12 @@ class _ThreadPainter extends CustomPainter {
     final path = Path();
     if (into) {
       path.moveTo(px, -gap);
+    } else if (ring) {
+      // Starts at your bubble across the way: a ring on the line.
+      const radius = 6.0;
+      path
+        ..addOval(Rect.fromCircle(center: Offset(px, mid), radius: radius))
+        ..moveTo(px, mid + radius);
     } else {
       // Starts at the original: curve in from beside its bubble.
       path
@@ -732,6 +738,7 @@ class _ThreadPainter extends CustomPainter {
       o.into != into ||
       o.onward != onward ||
       o.hook != hook ||
+      o.ring != ring ||
       o.bubbleCenter != bubbleCenter ||
       o.x != x ||
       o.reach != reach ||

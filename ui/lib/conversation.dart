@@ -1174,11 +1174,15 @@ class _ConversationState extends ConsumerState<Conversation> {
           (e.roomId, e.eventId): i,
     };
     // The line runs in the face column, which only incoming group
-    // bubbles have.
+    // bubbles have; a reply to yours starts at a ring across from it.
     final lines = nearbyReplyLines(
       list,
       gutter: (e) =>
           e.delivery == Delivery.received &&
+          rooms[e.roomId]?.isDirect == false,
+      ringed: (e) =>
+          e.delivery != Delivery.received &&
+          e.delivery != Delivery.system &&
           rooms[e.roomId]?.isDirect == false,
     );
     // Header per the mocks: 64 dp, 40 dp avatar with its badge, name, and a
@@ -1418,6 +1422,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                                   into: lines[i].into,
                                   onward: lines[i].onward,
                                   hook: lines[i].hook,
+                                  ring: own,
                                   x: 14,
                                   reach: 16,
                                   gap: prev == null
@@ -1454,6 +1459,24 @@ class _ConversationState extends ConsumerState<Conversation> {
                                             ))
                                           _DayDivider(
                                             dayLabel(e.time, DateTime.now()),
+                                          ),
+                                        // Right under its original, the thread
+                                        // line already says what it answers
+                                        // (threads4); elsewhere the original
+                                        // sits above as Beeper's pill, on its
+                                        // sender's side (Parker 12-08).
+                                        if (e.reply case final q?
+                                            when original != i - 1 ||
+                                                !lines[i].into)
+                                          _quotePill(
+                                            c,
+                                            q,
+                                            i,
+                                            original,
+                                            list,
+                                            faces:
+                                                rooms[e.roomId]?.isDirect ==
+                                                false,
                                           ),
                                         // A 1:1 header already says who it is.
                                         if (face && firstInRun)
@@ -1554,19 +1577,6 @@ class _ConversationState extends ConsumerState<Conversation> {
                                                               c,
                                                               e,
                                                               own,
-                                                        original == null
-                                                            ? null
-                                                            : () => unawaited(
-                                                                jumpToEvent(
-                                                                  list[original],
-                                                                  older:
-                                                                      original <
-                                                                      i,
-                                                                ),
-                                                              ),
-                                                              // Right under its original, the
-                                                              // thread line already says what it
-                                                              // answers (threads4).
                                                               quote:
                                                                   original != i - 1 ||
                                                                   !lines[i].into,
@@ -2377,6 +2387,50 @@ class _ConversationState extends ConsumerState<Conversation> {
 
   /// Bubble body: the quoted reply, then media or text. A failed message is
   /// an outline, so its text takes the error colour.
+  /// The original a reply answers, above it on the original's side: yours
+  /// at the end, theirs at the start beside the face column, as wide as a
+  /// bubble may be. Tapping it jumps to the original when it is loaded.
+  Widget _quotePill(
+    BuildContext c,
+    ReplyQuote q,
+    int i,
+    int? original,
+    List<Event> list, {
+    required bool faces,
+  }) {
+    final mine = q.sender == widget.session.userId();
+    return Align(
+      alignment: mine
+          ? AlignmentDirectional.centerEnd
+          : AlignmentDirectional.centerStart,
+      child: Padding(
+        padding: EdgeInsetsDirectional.only(
+          start: !mine && faces ? 36 : 0,
+          bottom: 4,
+        ),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: math.min(_messageWidth, MediaQuery.sizeOf(c).width * .70),
+          ),
+          child: ReplyQuoteView(
+            quote: q,
+            name: mine
+                ? null
+                : q.senderName ??
+                      (q.sender ?? "").split(":").first.replaceFirst("@", ""),
+            hue: nameHue(q.sender ?? q.senderName ?? ""),
+            session: widget.session,
+            onTap: original == null
+                ? null
+                : () => unawaited(
+                    jumpToEvent(list[original], older: original < i),
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+
   /// A photo or video without a quote: a bare rounded tile, no bubble.
   bool _isTile(Event e) =>
       e.reply == null &&
@@ -2387,8 +2441,7 @@ class _ConversationState extends ConsumerState<Conversation> {
   Widget _content(
     BuildContext c,
     Event e,
-    bool own,
-    VoidCallback? openQuote, {
+    bool own, {
     bool quote = true,
   }) {
     final scheme = Theme.of(c).colorScheme;
@@ -2405,18 +2458,9 @@ class _ConversationState extends ConsumerState<Conversation> {
           : CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (e.reply case final q? when quote)
-          ReplyQuoteView(
-            quote: q,
-            color: ink,
-            hue: own ? ink : nameHue(q.sender ?? q.senderName ?? ""),
-            own: q.sender == widget.session.userId(),
-            onTap: openQuote,
-            session: widget.session,
-          )
         // Where the thread line stands in for the quote, a reply to a photo
         // still shows which photo.
-        else if (e.reply?.media case final m? when QuoteThumb.shows(m))
+        if (e.reply?.media case final m? when !quote && QuoteThumb.shows(m))
           Padding(
             padding: const EdgeInsets.only(bottom: 6),
             child: QuoteThumb(

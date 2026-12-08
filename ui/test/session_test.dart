@@ -235,7 +235,7 @@ void main() {
         body: "📷 Photo",
         media: MediaInfo(source: "launch", filename: "launch.jpg", mimetype: "image/jpeg"),
       ),
-      color: Colors.white, hue: Colors.blue, session: MockLoom(),
+      name: "Ava", hue: Colors.blue, session: MockLoom(),
     ))));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
     await tester.pump();

@@ -28,7 +28,8 @@ void main() {
             senderName: null,
             senderAvatar: null,
           ),
-      ], gutter: (e) => e.delivery == Delivery.received);
+      ], gutter: (e) => e.delivery == Delivery.received,
+          ringed: (e) => e.delivery == Delivery.sent);
 
   const start = (into: false, onward: true, hook: true);
   const branch = (into: true, onward: true, hook: true);
@@ -45,9 +46,11 @@ void main() {
 
   test("a line never hooks into your own bubbles on the far side", () {
     // Parker's chat: you reply to yourself past one of your own messages,
-    // then they reply to that reply and to your middle message.
+    // then they reply to that reply and to your middle message. Your
+    // replies keep their quotes; their first reply starts at a ring on
+    // yours, and the later one would cross it, so it keeps its quote.
     expect(lines([null, null, 0, 2, null, 1], own: {0, 1, 2}), [
-      for (var i = 0; i < 6; i++) none,
+      none, none, start, end, none, none,
     ]);
     // Their replies to each other still join across your message.
     expect(lines([null, null, 0], own: {1}), [start, pass, end]);
