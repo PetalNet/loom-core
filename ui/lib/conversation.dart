@@ -959,6 +959,16 @@ class _ConversationState extends ConsumerState<Conversation> {
     });
   }
 
+  /// Whether [e]'s network takes reactions (#35); unknown rooms do.
+  bool _reacts(Event e) =>
+      ref
+          .read(roomListProvider(widget.session))
+          .value
+          ?.where((r) => r.id == e.roomId)
+          .firstOrNull
+          ?.reactions ??
+      true;
+
   /// Long-press on a bubble: the locked menu (longpress3). Delete asks first
   /// with the locked confirm dialog (confirm2, L1).
   Future<void> react(Event e, BuildContext bubble) async {
@@ -970,6 +980,7 @@ class _ConversationState extends ConsumerState<Conversation> {
       event: e,
       own: own,
       from: box.localToGlobal(Offset.zero) & box.size,
+      reactions: _reacts(e),
     );
     if (!mounted) return;
     switch (picked) {
@@ -1076,6 +1087,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                 : Avatar(p, size: 32, badges: false)
           : AccountPhoto(session: widget.session, size: 32),
       network: (e) => networkOf(e.roomId),
+      reacts: _reacts,
       onReply: (e) {
         if (!mounted) return;
         startReply(e);
@@ -1565,7 +1577,11 @@ class _ConversationState extends ConsumerState<Conversation> {
                                             child: Builder(
                                               builder: (bubble) => _HoverActions(
                                                 own: own,
-                                                onReact: () => openEmoji(e),
+                                                onReact:
+                                                    rooms[e.roomId]?.reactions ==
+                                                        false
+                                                    ? null
+                                                    : () => openEmoji(e),
                                                 onReply: () => startReply(e),
                                                 onMore: () => react(e, bubble),
                                                 child: GestureDetector(
@@ -3610,7 +3626,9 @@ class _HoverActions extends HookWidget {
     required this.child,
   });
   final bool own;
-  final VoidCallback onReact;
+
+  /// Null where the network takes no reactions (#35).
+  final VoidCallback? onReact;
   final VoidCallback onReply;
   final VoidCallback onMore;
   final Widget child;
@@ -3638,7 +3656,8 @@ class _HoverActions extends HookWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            action(Symbols.add_reaction_rounded, "React", onReact),
+            if (onReact case final react?)
+              action(Symbols.add_reaction_rounded, "React", react),
             action(Symbols.reply_rounded, "Reply", onReply),
             action(Symbols.more_vert_rounded, "More", onMore),
           ],
@@ -3666,7 +3685,7 @@ class _HoverActions extends HookWidget {
     super.debugFillProperties(properties);
     properties
       ..add(DiagnosticsProperty<bool>("own", own))
-      ..add(ObjectFlagProperty<VoidCallback>.has("onReact", onReact))
+      ..add(ObjectFlagProperty<VoidCallback?>.has("onReact", onReact))
       ..add(ObjectFlagProperty<VoidCallback>.has("onReply", onReply))
       ..add(ObjectFlagProperty<VoidCallback>.has("onMore", onMore));
   }

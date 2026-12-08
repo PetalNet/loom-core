@@ -511,6 +511,9 @@ class RoomSummary {
   /// active first, for a stacked-faces avatar.
   final List<Typer> faces;
 
+  /// The network takes reactions (`com.beeper.room_features`).
+  final bool reactions;
+
   const RoomSummary({
     required this.id,
     required this.name,
@@ -537,6 +540,7 @@ class RoomSummary {
     this.localBridge,
     this.avatar,
     required this.faces,
+    required this.reactions,
   });
 
   @override
@@ -565,7 +569,8 @@ class RoomSummary {
       archived.hashCode ^
       localBridge.hashCode ^
       avatar.hashCode ^
-      faces.hashCode;
+      faces.hashCode ^
+      reactions.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -596,7 +601,8 @@ class RoomSummary {
           archived == other.archived &&
           localBridge == other.localBridge &&
           avatar == other.avatar &&
-          faces == other.faces;
+          faces == other.faces &&
+          reactions == other.reactions;
 }
 
 /// Tapback receipt step for one of this account's reactions (mock #5).

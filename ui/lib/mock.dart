@@ -787,6 +787,7 @@ class MockLoom implements LoomSession, EventAnnotations {
             muted: _muted.contains(p.id),
             archived: _folders[p.id] == Folder.archive,
             faces: const [],
+            reactions: true,
           ),
         );
       }

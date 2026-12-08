@@ -166,6 +166,9 @@ pub struct RoomSummary {
     /// Archived in Beeper (`com.beeper.inbox.done`) with no activity since,
     /// or everyone else left and nothing happened for [`ALONE_ARCHIVE`].
     pub archived: bool,
+    /// The network takes reactions: no `com.beeper.room_features` (plain
+    /// Matrix), or one whose `reaction` level is partial or full (#35).
+    pub reactions: bool,
 }
 
 /// An image, video, audio clip or file. `source` is the SDK's `MediaSource`
@@ -2035,7 +2038,20 @@ async fn summarize(room: &matrix_sdk::Room, accounts: &serde_json::Value) -> Roo
         },
         avatar: avatar.and_then(|u| avatar_source(&u)),
         local_bridge,
+        reactions: reactions(room).await,
     }
+}
+
+/// Whether the room takes reactions. Bridges state what the network supports
+/// in `com.beeper.room_features` (mautrix `RoomFeatures`), where an omitted
+/// level means unsupported; a room without it is plain Matrix.
+async fn reactions(room: &matrix_sdk::Room) -> bool {
+    raw_state(room, "com.beeper.room_features")
+        .await
+        .iter()
+        .map(|e| &e["content"])
+        .find(|c| c.as_object().is_some_and(|c| !c.is_empty()))
+        .is_none_or(|c| c["reaction"].as_i64().unwrap_or(0) >= 1)
 }
 
 /// The network of a room from a Beeper on-device (local) bridge, such as
@@ -2816,6 +2832,38 @@ mod tests {
         assert!(!direct["!janet:mx.test"], "three other people: a group");
         assert!(direct["!wa:beeper.local"], "only a bot and a relay besides the peer: still a DM");
         assert!(direct["!ines:mx.test"], "a plain DM stays a DM");
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    #[tokio::test]
+    /// Reactions follow the bridge's `com.beeper.room_features` (#35): Google
+    /// Voice's omits `reaction`, Instagram's sets it; plain Matrix has none.
+    async fn reactions_follow_room_features() {
+        use matrix_sdk::test_utils::mocks::MatrixMockServer;
+        use serde_json::json;
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let loom = super::LoomClient::new(client.clone(), std::env::temp_dir());
+        let me = client.user_id().unwrap().to_string();
+        let room = |features: Option<serde_json::Value>| {
+            let mut events = vec![json!({"type": "m.room.member", "state_key": me, "sender": me,
+                "event_id": "$me", "origin_server_ts": 1, "content": {"membership": "join"}})];
+            events.extend(features.map(|c| json!({"type": "com.beeper.room_features", "state_key": "",
+                "sender": "@bot:beeper.local", "event_id": "$f", "origin_server_ts": 1, "content": c})));
+            json!({"state": {"events": events}})
+        };
+        server.mock_sync().respond_with_code_and_json(200, json!({"next_batch": "s1", "rooms": {"join": {
+            "!matrix:loom.test": room(None),
+            "!gvoice:loom.test": room(Some(json!({"id": "x", "max_text_length": 1600, "delete_chat": true}))),
+            "!ig:loom.test": room(Some(json!({"reaction": 2, "reaction_count": 1}))),
+            "!dropped:loom.test": room(Some(json!({"reaction": -1}))),
+        }}})).mount().await;
+        client.sync_once(Default::default()).await.unwrap();
+        let mut got = Vec::new();
+        for id in ["!matrix:loom.test", "!gvoice:loom.test", "!ig:loom.test", "!dropped:loom.test"] {
+            got.push(super::summarize(&loom.room(id).unwrap(), &serde_json::Value::Null).await.reactions);
+        }
+        assert_eq!(got, [true, false, true, false]);
     }
 
     #[cfg(not(target_family = "wasm"))]

@@ -2367,8 +2367,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   RoomSummary dco_decode_room_summary(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 25)
-      throw Exception('unexpected arr length: expect 25 but see ${arr.length}');
+    if (arr.length != 26)
+      throw Exception('unexpected arr length: expect 26 but see ${arr.length}');
     return RoomSummary(
       id: dco_decode_String(arr[0]),
       name: dco_decode_String(arr[1]),
@@ -2395,6 +2395,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       localBridge: dco_decode_opt_String(arr[22]),
       avatar: dco_decode_opt_String(arr[23]),
       faces: dco_decode_list_typer(arr[24]),
+      reactions: dco_decode_bool(arr[25]),
     );
   }
 
@@ -3229,6 +3230,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_localBridge = sse_decode_opt_String(deserializer);
     var var_avatar = sse_decode_opt_String(deserializer);
     var var_faces = sse_decode_list_typer(deserializer);
+    var var_reactions = sse_decode_bool(deserializer);
     return RoomSummary(
       id: var_id,
       name: var_name,
@@ -3255,6 +3257,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       localBridge: var_localBridge,
       avatar: var_avatar,
       faces: var_faces,
+      reactions: var_reactions,
     );
   }
 
@@ -4144,6 +4147,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_String(self.localBridge, serializer);
     sse_encode_opt_String(self.avatar, serializer);
     sse_encode_list_typer(self.faces, serializer);
+    sse_encode_bool(self.reactions, serializer);
   }
 
   @protected

@@ -94,13 +94,17 @@ Future<MessageChoice?> showMessageMenu(
   required Event event,
   required bool own,
   required Rect from,
+
+  /// The network takes reactions; without, the reaction bar is left out (#35).
+  bool reactions = true,
 }) => showGeneralDialog<MessageChoice>(
   context: context,
   barrierDismissible: true,
   barrierLabel: "Close message menu",
   barrierColor: Colors.transparent,
   transitionDuration: motion(context),
-  pageBuilder: (c, _, _) => _MessageMenu(event: event, own: own, from: from),
+  pageBuilder: (c, _, _) =>
+      _MessageMenu(event: event, own: own, from: from, reactions: reactions),
   transitionBuilder: (c, a, _, child) =>
       FadeTransition(opacity: a, child: child),
 );
@@ -110,10 +114,12 @@ class _MessageMenu extends StatefulWidget {
     required this.event,
     required this.own,
     required this.from,
+    required this.reactions,
   });
   final Event event;
   final bool own;
   final Rect from;
+  final bool reactions;
 
   @override
   State<_MessageMenu> createState() => _MessageMenuState();
@@ -124,7 +130,8 @@ class _MessageMenu extends StatefulWidget {
     properties
       ..add(DiagnosticsProperty<Event>("event", event))
       ..add(DiagnosticsProperty<bool>("own", own))
-      ..add(DiagnosticsProperty<Rect>("from", from));
+      ..add(DiagnosticsProperty<Rect>("from", from))
+      ..add(DiagnosticsProperty<bool>("reactions", reactions));
   }
 }
 
@@ -226,7 +233,7 @@ class _MessageMenuState extends State<_MessageMenu> {
       children: [
         if (select case final sel?)
           SelectPill(sel, onDone: () => Navigator.pop(c))
-        else
+        else if (widget.reactions)
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
             decoration: BoxDecoration(
@@ -296,8 +303,9 @@ class _MessageMenuState extends State<_MessageMenu> {
     // Lift the bubble from where it sat: the reaction bar above, the menu
     // below, clamped so the whole group stays on screen.
     final menu = 12.0 + rows.length * 44 + (more ? 9 - 44 : 0);
-    final height = 48 + 8 + widget.from.height + 8 + menu;
-    final top = (widget.from.top - 56)
+    final bar = select != null || widget.reactions ? 48 + 8 : 0;
+    final height = bar + widget.from.height + 8 + menu;
+    final top = (widget.from.top - bar)
         .clamp(
           16.0,
           math.max(16.0, size.height - height - 16),

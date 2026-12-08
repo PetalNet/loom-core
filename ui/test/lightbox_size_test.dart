@@ -107,6 +107,7 @@ Future<Size> _shown(
           sender: (_) => "A",
           avatar: (_) => const SizedBox(),
           network: (_) => Network.matrix,
+          reacts: (_) => true,
           onReply: (_) {},
           onReact: (_) {},
         ),
