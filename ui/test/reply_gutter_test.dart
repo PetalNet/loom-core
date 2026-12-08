@@ -23,6 +23,7 @@ void main() {
             myReactions: {},
             tapbacks: {},
             geo: null,
+            html: null,
             sender: null,
             senderName: null,
             senderAvatar: null,

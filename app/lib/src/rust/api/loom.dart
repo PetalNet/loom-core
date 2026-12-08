@@ -695,6 +695,9 @@ class TimelineEntry {
   /// m.location only: the `geo:` URI.
   final String? geoUri;
 
+  /// The message's sanitized HTML `formatted_body`, if it has one.
+  final String? html;
+
   const TimelineEntry({
     required this.id,
     required this.sender,
@@ -723,6 +726,7 @@ class TimelineEntry {
     this.reply,
     this.threadRoot,
     this.geoUri,
+    this.html,
   });
 
   @override
@@ -753,7 +757,8 @@ class TimelineEntry {
       media.hashCode ^
       reply.hashCode ^
       threadRoot.hashCode ^
-      geoUri.hashCode;
+      geoUri.hashCode ^
+      html.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -786,7 +791,8 @@ class TimelineEntry {
           media == other.media &&
           reply == other.reply &&
           threadRoot == other.threadRoot &&
-          geoUri == other.geoUri;
+          geoUri == other.geoUri &&
+          html == other.html;
 }
 
 /// Someone typing; `avatar` is a media source for `LoomSession.mediaBytes`.

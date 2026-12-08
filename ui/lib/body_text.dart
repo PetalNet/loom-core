@@ -8,6 +8,8 @@ import "package:flutter_hooks/flutter_hooks.dart";
 import "package:material_ui/material_ui.dart";
 import "package:url_launcher/url_launcher.dart";
 
+import "html_body.dart";
+
 /// A run of the Mathematical Alphanumeric Symbols block: its first code
 /// point, the ASCII it stands for, and how it is styled.
 const _blocks = [
@@ -214,8 +216,9 @@ TextSpan useLinkedBodySpan(
   String text,
   TextStyle style, {
   required Color link,
+  String? html,
 }) {
-  final taps = useMemoized(() => <Uri, TapGestureRecognizer>{}, [text]);
+  final taps = useMemoized(() => <Uri, TapGestureRecognizer>{}, [text, html]);
   useEffect(
     () => () {
       for (final tap in taps.values) {
@@ -224,18 +227,16 @@ TextSpan useLinkedBodySpan(
     },
     [taps],
   );
-  return bodySpan(
-    text,
-    style,
-    link: link,
-    recognizerFor: (uri) => taps.putIfAbsent(
-      uri,
-      () =>
-          TapGestureRecognizer()
-            ..onTap = () =>
-                launchUrl(uri, mode: LaunchMode.externalApplication),
-    ),
+  TapGestureRecognizer recognizerFor(Uri uri) => taps.putIfAbsent(
+    uri,
+    () =>
+        TapGestureRecognizer()
+          ..onTap = () => launchUrl(uri, mode: LaunchMode.externalApplication),
   );
+  return (html == null
+          ? null
+          : htmlSpan(html, style, link: link, recognizerFor: recognizerFor)) ??
+      bodySpan(text, style, link: link, recognizerFor: recognizerFor);
 }
 
 /// [text] as spans in [style]. Mathematical letters keep their weight and

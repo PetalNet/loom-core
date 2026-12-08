@@ -18,6 +18,7 @@ void main() {
     tapbacks: const {},
     eventId: null,
     geo: null,
+    html: null,
     sender: null,
     senderName: null,
     senderAvatar: null,

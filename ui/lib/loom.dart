@@ -284,6 +284,10 @@ typedef Event = ({
   /// A shared location: its RFC 5870 `geo:` URI.
   String? geo,
 
+  /// The sanitized HTML `formatted_body` of a text, notice or emote, drawn
+  /// instead of [body] when present (#29).
+  String? html,
+
   /// Who sent it (a Matrix user ID), their display name and avatar (a media
   /// source for `mediaBytes`); groups show the name and avatar.
   String? sender,
@@ -475,6 +479,7 @@ class PeopleBook {
           tapbacks: const <String, Tapback>{},
           eventId: null,
           geo: null,
+          html: null,
           sender: null,
           senderName: null,
           senderAvatar: null,
@@ -553,6 +558,7 @@ List<Event> roomEvents(String me, String roomId, List<TimelineEntry> entries) =>
             tapbacks: e.tapbacks,
             eventId: e.eventId,
             geo: e.geoUri,
+            html: e.html,
             sender: e.sender,
             senderName: e.senderName,
             senderAvatar: e.senderAvatar,

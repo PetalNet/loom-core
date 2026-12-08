@@ -532,7 +532,7 @@ void main() {
       roomId: room, id: "item-from-last-session", eventId: r"$photo",
       body: "Photo", time: DateTime(2026, 12, 6), delivery: Delivery.received,
       readAt: null, reactions: {}, media: null, reply: null, readers: [],
-      rejected: null, myReactions: {}, tapbacks: {}, geo: null, sender: null,
+      rejected: null, myReactions: {}, tapbacks: {}, geo: null, html: null, sender: null,
       senderName: null, senderAvatar: null,
     ));
     await tester.pumpWidget(ProviderScope(

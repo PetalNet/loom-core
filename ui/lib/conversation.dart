@@ -2318,6 +2318,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                 e.body,
                 bodyStyle,
                 link: own ? ink : scheme.primary,
+                html: e.html,
               ),
               actionColor: own ? ink : scheme.primary,
               key: ValueKey((e.roomId, e.id)),
