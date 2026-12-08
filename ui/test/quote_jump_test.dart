@@ -170,4 +170,25 @@ void main() {
     await tapAndClose();
     expect(stamp, findsNothing);
   });
+
+  testWidgets("a photo sent as a reply is a bare tile under its quote", (
+    t,
+  ) async {
+    // #119: the quote sits above as a pill, so the photo needs no bubble.
+    const photo = MediaInfo(
+      source: "launch",
+      filename: "launch.jpg",
+      mimetype: "image/jpeg",
+    );
+    await show(t, [
+      event(
+        "photo",
+        media: photo,
+        reply: const ReplyQuote(eventId: "original", body: "quoted text"),
+      ),
+    ]);
+    await t.pump();
+    expect(find.text("quoted text"), findsOneWidget);
+    expect(t.widget<MediaView>(find.byType(MediaView)).radius, 20);
+  });
 }
