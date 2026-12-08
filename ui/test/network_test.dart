@@ -146,4 +146,51 @@ void main() {
       "!new:x",
     ]);
   });
+
+  // Beeper's com.beeper.favourites_order gives listed pins their index in
+  // the core; a person merged across networks takes their lowest one.
+  test("a merged person's pin sits at its lowest favourites_order index", () {
+    RoomSummary room(String id, double? order, {String? tel}) => RoomSummary(
+      faces: const [],
+      id: id,
+      name: id,
+      lastRead: false,
+      unread: BigInt.zero,
+      encrypted: true,
+      network: "matrix",
+      dmIdentifiers: [?tel],
+      isDirect: true,
+      markedUnread: false,
+      invite: false,
+      isSpace: false,
+      isChannel: false,
+      isBridgeBot: false,
+      favourite: true,
+      lowPriority: false,
+      pinOrder: order,
+      muted: false,
+      archived: false,
+    );
+    final rooms = [
+      room("!homelab:mx.petalcat.dev", 4),
+      room("!eli-sms:beeper.local", 6, tel: "tel:+15550100"),
+      room("!a:beeper.com", 0),
+      room("!new:beeper.local", null),
+      room("!eli-gv:ba_1.local-gvoice.localhost", 2, tel: "tel:+15550100"),
+      room("!b:beeper.local", 8),
+    ];
+    final rows = PeopleBook([], {}, {}, fromRooms: true).inbox("@me:x", rooms);
+    final sorted = byPinOrder(rows, {for (final r in rooms) r.id: r});
+    expect(sorted.length, 5, reason: "Eli's two rooms are one tile");
+    expect(
+      sorted.map((r) => r.contact.routes.map((x) => x.roomId).toSet()),
+      [
+        {"!a:beeper.com"},
+        {"!eli-sms:beeper.local", "!eli-gv:ba_1.local-gvoice.localhost"},
+        {"!homelab:mx.petalcat.dev"},
+        {"!b:beeper.local"},
+        {"!new:beeper.local"},
+      ],
+    );
+  });
 }
