@@ -10,8 +10,14 @@ changes=$(git status --porcelain --untracked-files=all)
 [[ -z $changes ]] || refuse 'main checkout is dirty'
 revision=$(git rev-parse HEAD)
 # The web build and tests (web.yml) gate a deploy; the Android build does not.
-passed=$(gh api "repos/PetalNet/loom-core/actions/workflows/web.yml/runs?head_sha=$revision&event=push&branch=main&status=success" --jq .total_count) ||
-  refuse 'cannot read the Loom Web workflow runs; check gh auth'
+# GitHub's run search can lag a passed run by a few seconds, so ask up to
+# three times before refusing.
+for try in 1 2 3; do
+  passed=$(gh api "repos/PetalNet/loom-core/actions/workflows/web.yml/runs?head_sha=$revision&event=push&branch=main&status=success" --jq .total_count) ||
+    refuse 'cannot read the Loom Web workflow runs; check gh auth'
+  [[ $passed -gt 0 ]] && break
+  [[ $try -lt 3 ]] && sleep 5
+done
 [[ $passed -gt 0 ]] || refuse "the Loom Web workflow has not passed on main for $revision"
 
 # Pin the repository as well as the branch. Build from a fresh checkout so
