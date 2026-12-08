@@ -1242,6 +1242,20 @@ class _ConversationState extends ConsumerState<Conversation> {
     }.toList();
     // Connection trouble lives in the header, in the error colour (stock1,
     // 2), once it has lasted ([offline]).
+    // The mocks' second line (stock2, msgstates2): who is in a group, else
+    // where a DM lives, with when they were last active when known.
+    final inGroup = rooms[route.roomId]?.isDirect == false;
+    if (inGroup && !_people.containsKey(route.roomId)) {
+      unawaited(
+        peopleIn(route.roomId).then((_) {
+          if (mounted) setState(() {});
+        }),
+      );
+    }
+    final members = [
+      for (final m in _peopleNow[route.roomId] ?? const <Typer>[])
+        if (m.userId != widget.session.userId()) m.name,
+    ];
     return Scaffold(
       appBar: AppBar(
         toolbarHeight: 64,
@@ -1277,8 +1291,6 @@ class _ConversationState extends ConsumerState<Conversation> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Beeper's header is the name alone, larger; the status
-                  // line shows only when there is something to say.
                   Text(
                     p.name,
                     maxLines: 1,
@@ -1311,10 +1323,26 @@ class _ConversationState extends ConsumerState<Conversation> {
                       overflow: TextOverflow.ellipsis,
                       style: type(12, FontWeight.w400, muted(c)),
                     )
+                  // A two-person room flagged as a group would just repeat
+                  // the name, so it reads like a DM instead.
+                  else if (inGroup &&
+                      (members.length > 1 ||
+                          members.any((m) => m != p.name)))
+                    Text(
+                      members.join(", "),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: type(12, FontWeight.w400, muted(c)),
+                    )
                   else if (heard != null && heardOn != null)
                     Ago(
                       heard.time,
                       prefix: "Active on ${heardOn.label} · ",
+                      style: type(12, FontWeight.w400, muted(c)),
+                    )
+                  else
+                    Text(
+                      route.network.label,
                       style: type(12, FontWeight.w400, muted(c)),
                     ),
                 ],
