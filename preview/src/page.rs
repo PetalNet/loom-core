@@ -11,6 +11,8 @@ use url::Url;
 pub struct Meta {
     pub title: Option<String>,
     pub site_name: Option<String>,
+    /// og:url, the page's own idea of where it lives.
+    pub page_url: Option<Url>,
     pub description: Option<String>,
     pub image: Option<Url>,
     pub image_width: Option<u32>,
@@ -103,6 +105,7 @@ pub fn parse(html: &str, base: &Url) -> Meta {
     Meta {
         title,
         site_name: get(&["og:site_name", "application-name"]),
+        page_url: get(&["og:url"]).and_then(|u| base.join(&u).ok()),
         description: get(&["og:description", "twitter:description", "description"]),
         image,
         image_width: num(&["og:image:width"]),

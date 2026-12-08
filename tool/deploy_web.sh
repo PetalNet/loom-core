@@ -32,13 +32,6 @@ ui/tool/build_web.sh
 cd ui/build/web
 [[ -s flutter_bootstrap.js && -s index.html ]] || refuse 'incomplete web build'
 site=dot14:/home/docker/loom-web/site/
-# Inside the FHS build env (bubblewrap) a home-manager ~/.ssh/config, a
-# Nix store symlink, looks owned by nobody, and ssh refuses to read it
-# ("Bad owner or permissions"). Naming the config with -F skips that check
-# and keeps the dot14 alias.
-if [[ -z ${RSYNC_RSH:-} && -e $HOME/.ssh/config ]]; then
-  export RSYNC_RSH="ssh -F $HOME/.ssh/config"
-fi
 # Keep the assets prior bootstrap versions still reference. Publish the
 # bootstrap only after both renderer entrypoints and the Rust pair arrive.
 rsync -a --exclude=/flutter_bootstrap.js --exclude=/index.html ./ "$site"

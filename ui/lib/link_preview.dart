@@ -24,10 +24,13 @@ final Uri? previewService = _configured.isNotEmpty
 Future<LinkPreview?> fetchLinkPreview(
   http.Client client,
   Uri base,
-  String url,
-) async {
+  String url, {
+  String? shown,
+}) async {
   final response = await client.get(
-    base.resolve("preview").replace(queryParameters: {"url": url}),
+    base
+        .resolve("preview")
+        .replace(queryParameters: {"url": url, "shown": ?shown}),
   );
   if (response.statusCode case 404 || 422) return null;
   if (response.statusCode != 200) {
@@ -35,16 +38,18 @@ Future<LinkPreview?> fetchLinkPreview(
   }
   final json = jsonDecode(response.body) as Map<String, Object?>;
   final title = json["title"] as String?;
+  final lookalike = json["lookalike"] as String?;
   final image = json["image"] as String?;
   Uint8List? bytes;
   if (image != null) {
     final got = await client.get(base.resolve(image));
     if (got.statusCode == 200) bytes = got.bodyBytes;
   }
-  if (title == null && bytes == null) return null;
+  if (title == null && bytes == null && lookalike == null) return null;
   return (
     url: Uri.parse(json["final_url"] as String? ?? url),
     removed: [...?(json["removed"] as List<Object?>?)?.whereType<String>()],
+    lookalike: lookalike,
     title: title,
     siteName: json["site_name"] as String?,
     image: bytes,
