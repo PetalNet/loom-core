@@ -243,7 +243,9 @@ class _ConversationState extends ConsumerState<Conversation> {
     }
   }
   bool scrolledUp = false;
-  bool freshBelow = false;
+  /// Messages from others that arrived while scrolled up; the jump-down
+  /// button's badge.
+  int newBelow = 0;
 
   /// Height of the controls under the timeline (composer, reply bar, drafts,
   /// panels). History scrolls on under them and eases out above them (#155,
@@ -356,7 +358,7 @@ class _ConversationState extends ConsumerState<Conversation> {
       if (up != scrolledUp) {
         setState(() {
           scrolledUp = up;
-          if (!up) freshBelow = false;
+          if (!up) newBelow = 0;
         });
       }
     });
@@ -383,7 +385,7 @@ class _ConversationState extends ConsumerState<Conversation> {
   }
 
   void jumpDown() {
-    setState(() => freshBelow = false);
+    setState(() => newBelow = 0);
     if (!scroll.hasClients) return;
     final bottom = scroll.position.minScrollExtent;
     if (MediaQuery.disableAnimationsOf(context)) return scroll.jumpTo(bottom);
@@ -1187,7 +1189,15 @@ class _ConversationState extends ConsumerState<Conversation> {
     ];
     final newest = list.lastOrNull?.id;
     if (newest != seen) {
-      if (seen != null && scrolledUp) freshBelow = true;
+      if (seen != null && scrolledUp) {
+        final from = list.lastIndexWhere((e) => e.id == seen);
+        newBelow += from < 0
+            ? 1
+            : list
+                  .skip(from + 1)
+                  .where((e) => e.delivery == Delivery.received)
+                  .length;
+      }
       seen = newest;
     }
     final command = ref.watch(sendMessage((widget.session, route.roomId)));
@@ -1889,15 +1899,14 @@ class _ConversationState extends ConsumerState<Conversation> {
                         ),
                       ),
                     ),
-                  // Jump down (#27): a bar as wide as the composer, just
-                  // above it, floating over history only while scrolled up
-                  // (Eli 12-03 20:05). Its width comes from the composer's,
-                  // never its height. It fades in and out quickly, as
-                  // Beeper's does, rather than popping.
+                  // Jump down (stock2b, 6): an M3 FAB at the bottom right,
+                  // floating over history only while scrolled up, with a
+                  // count of what came in since (Eli 12-08 19:06). It fades
+                  // in and out quickly, as Beeper's does, rather than
+                  // popping.
                   Positioned(
-                    left: 12,
-                    right: 12,
-                    bottom: 8,
+                    right: 16,
+                    bottom: 36,
                     child: IgnorePointer(
                       ignoring: !scrolledUp,
                       child: ExcludeSemantics(
@@ -1909,7 +1918,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                               : const Duration(milliseconds: 150),
                           curve: Curves.easeOut,
                           child: _JumpDown(
-                            fresh: freshBelow || _forceDot,
+                            count: _forceDot ? 3 : newBelow,
                             onTap: jumpDown,
                           ),
                         ),
@@ -2874,7 +2883,7 @@ class _ConversationState extends ConsumerState<Conversation> {
       ..add(DiagnosticsProperty<GlobalKey>("firstUnread", firstUnread))
       ..add(DiagnosticsProperty<bool>("scrolledUp", scrolledUp))
       ..add(FlagProperty("offline", value: offline, ifTrue: "offline"))
-      ..add(DiagnosticsProperty<bool>("freshBelow", freshBelow))
+      ..add(IntProperty("newBelow", newBelow))
       ..add(StringProperty("seen", seen))
       ..add(DiagnosticsProperty<bool>("uploading", uploading))
       ..add(DiagnosticsProperty<Event?>("replyTo", replyTo))
@@ -2947,46 +2956,68 @@ class _JumpPill extends StatelessWidget {
   }
 }
 
-/// Review switch: `?debug=j2dot` shows the jump bar's new-messages state
+/// Review switch: `?debug=j2dot` puts a count of 3 on the jump-down button
 /// whenever it shows, so it can be captured without sending a message.
 final bool _forceDot = Uri.base.queryParameters["debug"] == "j2dot";
 
 const _messageWidth = 480.0;
 
+/// stock2b, 6: a 56 dp FAB with a double chevron, and a badge on its corner
+/// counting what came in below.
 class _JumpDown extends StatelessWidget {
-  const new({required this.fresh, required this.onTap});
-  final bool fresh;
+  const new({required this.count, required this.onTap});
+  final int count;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext c) {
     final s = Theme.of(c).colorScheme;
-    // Centred, full width, raised and labelled, so it reads as a control
-    // rather than a message (#27). New messages below fill it primary,
-    // not the primary container your own bubbles wear.
-    final ink = fresh ? s.onPrimary : s.onSurface;
-    return Material(
-      color: fresh ? s.primary : s.surfaceContainerHigh,
-      shape: const StadiumBorder(),
-      elevation: 6,
-      shadowColor: Colors.black,
-      child: InkWell(
-        customBorder: const StadiumBorder(),
-        onTap: onTap,
-        child: SizedBox(
-          height: 40,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            spacing: 8,
-            children: [
-              Icon(Symbols.arrow_downward_rounded, size: 20, color: ink),
-              Text(
-                fresh ? "New messages" : "Jump to latest",
-                style: type(14, FontWeight.w500, ink),
+    return Tooltip(
+      message: "Jump to latest",
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Material(
+            color: s.primaryContainer,
+            shape: const RoundedRectangleBorder(
+              borderRadius: BorderRadius.all(Radius.circular(16)),
+            ),
+            // M3 FAB elevation, level 3 (6 dp), over the history it floats on.
+            elevation: 6,
+            shadowColor: Colors.black,
+            child: InkWell(
+              borderRadius: const BorderRadius.all(Radius.circular(16)),
+              onTap: onTap,
+              child: SizedBox.square(
+                dimension: 56,
+                child: Icon(
+                  Symbols.keyboard_double_arrow_down_rounded,
+                  size: 24,
+                  color: s.onPrimaryContainer,
+                ),
               ),
-            ],
+            ),
           ),
-        ),
+          if (count > 0)
+            Positioned(
+              top: -6,
+              right: -6,
+              child: Container(
+                constraints: const BoxConstraints(minWidth: 22),
+                height: 22,
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: s.primary,
+                  borderRadius: const BorderRadius.all(Radius.circular(11)),
+                ),
+                child: Text(
+                  count > 99 ? "99+" : "$count",
+                  style: type(12, FontWeight.w600, s.onPrimary),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -2995,7 +3026,7 @@ class _JumpDown extends StatelessWidget {
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
     super.debugFillProperties(properties);
     properties
-      ..add(FlagProperty("fresh", value: fresh, ifTrue: "new below"))
+      ..add(IntProperty("count", count))
       ..add(ObjectFlagProperty<VoidCallback>.has("onTap", onTap));
   }
 }
