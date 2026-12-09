@@ -45,7 +45,6 @@ class Inbox extends HookConsumerWidget {
   Widget build(BuildContext c, WidgetRef ref) {
     final filter = useState(search ? "All" : "Chats");
     final query = useState("");
-    final pressed = useState<String?>(null);
     // The chat whose last menu action failed: its row says so in place of
     // its preview until the next action (no snackbars, Eli).
     final failed = useState<String?>(null);
@@ -373,8 +372,9 @@ class Inbox extends HookConsumerWidget {
                               Avatar(r.contact, size: 40),
                               Expanded(
                                 child: _RowText(
-                                  name: ref.watch(roomNameProvider(session, r.latest.roomId)) ??
-                                      r.contact.name,
+                                  session: session,
+                                  roomId: r.latest.roomId,
+                                  contactName: r.contact.name,
                                   time: r.latest.time,
                                   preview: r.latest.body,
                                   unread: unread,
@@ -520,74 +520,19 @@ class Inbox extends HookConsumerWidget {
                         )
                         ? rooms[r.latest.roomId]?.server
                         : null;
-                    Widget content({required bool hero}) => Padding(
-                      padding: const EdgeInsets.only(left: 16, right: 24),
-                      child: Row(
-                        children: [
-                          HeroMode(
-                            enabled: hero,
-                            child: Hero(
-                              tag: r.contact.id,
-                              child: Avatar(
-                                r.contact,
-                                size: 40,
-                                active: r.latest.roomId,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            child: _RowText(
-                              name:
-                                  ref.watch(roomNameProvider(session, r.latest.roomId)) ??
-                                  r.contact.name,
-                              time: r.latest.time,
-                              preview: server == null
-                                  ? r.latest.body
-                                  : "$server · ${r.latest.body}",
-                              unread: unread,
-                              delivery: r.latest.delivery,
-                              query: query.value,
-                              failed: failed.value == r.contact.id,
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                    final row = Listener(
+                    final row = _InboxRow(
                       key: ValueKey(r.contact.id),
-                      onPointerDown: (_) => pressed.value = r.contact.id,
-                      onPointerUp: (_) => pressed.value = null,
-                      onPointerCancel: (_) => pressed.value = null,
-                      child: AnimatedScale(
-                        scale:
-                            pressed.value == r.contact.id &&
-                                !MediaQuery.disableAnimationsOf(c)
-                            ? 0.985
-                            : 1,
-                        duration: motion(c),
-                        curve: Curves.easeOutBack,
-                        // M3 two-line list item, per the mocks: 72 dp, 40 dp
-                        // avatar, 16/24 insets; unread is a bold name, a
-                        // primary time and a primary count badge.
-                        child: Builder(
-                          builder: (row) {
-                            void menu() => unawaited(
-                              rowMenu(row, r, content(hero: false)),
-                            );
-                            return InkWell(
-                              borderRadius: BorderRadius.circular(16),
-                              onTap: () => pick(r),
-                              onLongPress: menu,
-                              onSecondaryTap: menu,
-                              child: SizedBox(
-                                height: 72,
-                                child: content(hero: true),
-                              ),
-                            );
-                          },
-                        ),
-                      ),
+                      session: session,
+                      row: r,
+                      unread: unread,
+                      preview: server == null
+                          ? r.latest.body
+                          : "$server · ${r.latest.body}",
+                      query: query.value,
+                      failed: failed.value == r.contact.id,
+                      onTap: () => pick(r),
+                      onMenu: (row, lifted) =>
+                          unawaited(rowMenu(row, r, lifted)),
                     );
                     final header = headers[i];
                     return header == null
@@ -700,9 +645,114 @@ TextSpan _hits(String text, String q, TextStyle style, Color hit) {
   return TextSpan(style: style, children: spans);
 }
 
-class _RowText extends StatelessWidget {
+/// One chat in the inbox list. It keeps its own pressed state, so pressing a
+/// row rebuilds that row, not the whole inbox (#287).
+class _InboxRow extends HookWidget {
   const new({
-    required this.name,
+    required this.session,
+    required this.row,
+    required this.unread,
+    required this.preview,
+    required this.query,
+    required this.failed,
+    required this.onTap,
+    required this.onMenu,
+    super.key,
+  });
+  final LoomSession session;
+  final ThreadRow row;
+  final int unread;
+  final String preview;
+  final String query;
+  final bool failed;
+  final VoidCallback onTap;
+
+  /// Opens the row menu from [BuildContext] with the lifted row.
+  final void Function(BuildContext, Widget lifted) onMenu;
+
+  @override
+  Widget build(BuildContext c) {
+    final pressed = useState(false);
+    final r = row;
+    Widget content({required bool hero}) => Padding(
+      padding: const EdgeInsets.only(left: 16, right: 24),
+      child: Row(
+        children: [
+          HeroMode(
+            enabled: hero,
+            child: Hero(
+              tag: r.contact.id,
+              child: Avatar(r.contact, size: 40, active: r.latest.roomId),
+            ),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: _RowText(
+              session: session,
+              roomId: r.latest.roomId,
+              contactName: r.contact.name,
+              time: r.latest.time,
+              preview: preview,
+              unread: unread,
+              delivery: r.latest.delivery,
+              query: query,
+              failed: failed,
+            ),
+          ),
+        ],
+      ),
+    );
+    return Listener(
+      onPointerDown: (_) => pressed.value = true,
+      onPointerUp: (_) => pressed.value = false,
+      onPointerCancel: (_) => pressed.value = false,
+      child: AnimatedScale(
+        scale: pressed.value && !MediaQuery.disableAnimationsOf(c) ? 0.985 : 1,
+        duration: motion(c),
+        curve: Curves.easeOutBack,
+        // M3 two-line list item, per the mocks: 72 dp, 40 dp avatar, 16/24
+        // insets; unread is a bold name, a primary time and a primary count
+        // badge.
+        child: Builder(
+          builder: (row) => InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: onTap,
+            onLongPress: () => onMenu(row, content(hero: false)),
+            onSecondaryTap: () => onMenu(row, content(hero: false)),
+            child: SizedBox(height: 72, child: content(hero: true)),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(DiagnosticsProperty<LoomSession>("session", session))
+      ..add(DiagnosticsProperty<ThreadRow>("row", row))
+      ..add(IntProperty("unread", unread))
+      ..add(StringProperty("preview", preview))
+      ..add(StringProperty("query", query))
+      ..add(FlagProperty("failed", value: failed, ifTrue: "failed"))
+      ..add(ObjectFlagProperty<VoidCallback>.has("onTap", onTap))
+      ..add(
+        ObjectFlagProperty<void Function(BuildContext, Widget)>.has(
+          "onMenu",
+          onMenu,
+        ),
+      );
+  }
+}
+
+/// A chat row's name, time and preview. It watches its own room's name, so
+/// a rename rebuilds this row, not the inbox.
+class _RowText extends ConsumerWidget {
+  const new({
+    required this.session,
+    required this.roomId,
+    required this.contactName,
     required this.time,
     required this.preview,
     required this.unread,
@@ -710,7 +760,11 @@ class _RowText extends StatelessWidget {
     this.query = "",
     this.failed = false,
   });
-  final String name;
+  final LoomSession session;
+  final String roomId;
+
+  /// The name shown until the room has its own.
+  final String contactName;
   final DateTime time;
   final String preview;
   final int unread;
@@ -727,7 +781,8 @@ class _RowText extends StatelessWidget {
   final bool failed;
 
   @override
-  Widget build(BuildContext c) {
+  Widget build(BuildContext c, WidgetRef ref) {
+    final name = ref.watch(roomNameProvider(session, roomId)) ?? contactName;
     final cs = Theme.of(c).colorScheme;
     final bold = unread > 0;
     final own = delivery != Delivery.received && delivery != Delivery.system;
@@ -854,7 +909,9 @@ class _RowText extends StatelessWidget {
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
     super.debugFillProperties(properties);
     properties
-      ..add(StringProperty("name", name))
+      ..add(DiagnosticsProperty<LoomSession>("session", session))
+      ..add(StringProperty("roomId", roomId))
+      ..add(StringProperty("contactName", contactName))
       ..add(DiagnosticsProperty<DateTime>("time", time))
       ..add(StringProperty("preview", preview))
       ..add(IntProperty("unread", unread))
@@ -1118,9 +1175,7 @@ class DirectoryPage extends HookConsumerWidget {
       ..add(StringProperty("title", title))
       ..add(DiagnosticsProperty<LoomSession>("session", session))
       ..add(ObjectFlagProperty<ValueChanged<Contact>>.has("onOpen", onOpen))
-      ..add(
-        ObjectFlagProperty<bool Function(Contact)?>.has("where", where),
-      );
+      ..add(ObjectFlagProperty<bool Function(Contact)?>.has("where", where));
   }
 }
 
