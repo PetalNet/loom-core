@@ -397,10 +397,13 @@ class ReplyQuoteView extends StatelessWidget {
 /// Swipe to reply (swipe.png, selfreply.png): theirs slide right, yours
 /// left; a 44 dp outlined circle with the reply arrow fades in beside the
 /// bubble and fills with a haptic tick at the 56 dp threshold, where the
-/// swipe stops. Release past it replies; the bubble springs back. Touch
+/// swipe stops. Release past it replies; the bubble snaps back in 180 ms
+/// on M3's emphasized-decelerate curve, with no overshoot (Eli 12-09). Touch
 /// drags it; a mouse drag never does (it selects text, and mice reply from
 /// the hover actions). On desktop a sideways trackpad or Shift+wheel scroll
-/// pulls it the same way and lets go when the scroll stops (Eli 12-03).
+/// pulls it the same way and lets go when the fingers lift: when three
+/// deltas in a row shrink into the trackpad's momentum, whose tail is
+/// ignored, or after 80 ms without one (Eli 12-03, 12-09).
 class SwipeToReply extends HookWidget {
   const new({
     required this.own,
@@ -425,13 +428,13 @@ class SwipeToReply extends HookWidget {
   @override
   Widget build(BuildContext c) {
     final back = useAnimationController(
-      duration: const Duration(milliseconds: 220),
+      duration: const Duration(milliseconds: 180),
     );
     final dx = useState<double>(0);
     final from = useRef<double>(0);
     useEffect(() {
       void tick() => dx.value =
-          from.value * (1 - Curves.easeOutBack.transform(back.value));
+          from.value * (1 - Easing.emphasizedDecelerate.transform(back.value));
       back.addListener(tick);
       return () => back.removeListener(tick);
     }, const []);
@@ -455,6 +458,11 @@ class SwipeToReply extends HookWidget {
     }
 
     final scrollEnd = useRef<Timer?>(null);
+    // The last sideways delta, how many shrank in a row, and whether this
+    // scroll has let go and only its momentum is still arriving.
+    final lastDx = useRef<double>(0);
+    final shrinking = useRef(0);
+    final coasting = useRef(false);
     useEffect(() => () => scrollEnd.value?.cancel(), const []);
     return Listener(
       onPointerSignal: (e) {
@@ -463,14 +471,28 @@ class SwipeToReply extends HookWidget {
         // Only a clearly sideways scroll; vertical scrolling stays the list's.
         if (d.dx.abs() <= 2 * d.dy.abs() || d.dx == 0) return;
         GestureBinding.instance.pointerSignalResolver.register(e, (_) {
+          scrollEnd.value?.cancel();
+          scrollEnd.value = Timer(const Duration(milliseconds: 80), () {
+            coasting.value = false;
+            lastDx.value = 0;
+            shrinking.value = 0;
+            release();
+          });
+          if (coasting.value) return;
+          // Momentum: three deltas in a row, each smaller than the last.
+          // A slowing finger rarely does that; the fingers are up.
+          shrinking.value = d.dx.abs() < lastDx.value.abs() * .9
+              ? shrinking.value + 1
+              : 0;
+          lastDx.value = d.dx;
+          if (shrinking.value >= 3 && dx.value != 0) {
+            coasting.value = true;
+            release();
+            return;
+          }
           back.stop();
           // The content follows the fingers, against the scroll delta.
           pull(-d.dx);
-          scrollEnd.value?.cancel();
-          scrollEnd.value = Timer(
-            const Duration(milliseconds: 150),
-            release,
-          );
         });
       },
       child: RawGestureDetector(
