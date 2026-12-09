@@ -3748,6 +3748,7 @@ Widget _nameBeside(Event? e, int taps, Widget bubble) => e == null
               ),
               child: Align(
                 alignment: Alignment.bottomLeft,
+                widthFactor: 1,
                 child: _SenderName.text(e),
               ),
             ),

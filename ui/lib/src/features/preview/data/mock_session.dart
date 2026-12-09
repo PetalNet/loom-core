@@ -708,7 +708,8 @@ class MockLoom implements LoomSession, EventAnnotations {
     return people.values.toList()..sort((a, b) => a.name.compareTo(b.name));
   }
 
-  /// The preview's typing demo: Inés in her DM, Theo in Weekend walks.
+  /// The preview's typing demo: Inés in her DM, Theo and Remy (who has no
+  /// photo) in Weekend walks.
   @override
   Stream<List<Typer>> typing({required String roomId}) => Stream.value(
     !typingDemo || !_isFirstRoute(roomId)
@@ -721,6 +722,7 @@ class MockLoom implements LoomSession, EventAnnotations {
                 name: "Theo Ellis",
                 avatar: "grass",
               ),
+              Typer(userId: "@remy:example.org", name: "Remy Diaz"),
             ],
             _ => const <Typer>[],
           },
