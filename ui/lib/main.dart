@@ -42,7 +42,7 @@ Future<void> main(List<String> args) async {
     if (kIsWeb || kReleaseMode) {
       consoleError(
         "${d.exceptionAsString()}\n"
-        "${d.context ?? "While running"} (${d.library ?? "Flutter"})\n"
+        "${d.context?.toDescription() ?? "While running"} (${d.library ?? "Flutter"})\n"
         "${d.stack}",
       );
     }
