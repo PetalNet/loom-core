@@ -25,6 +25,8 @@ import "providers.dart";
 import "push.dart";
 import "shell.dart";
 import "splash.dart";
+import "src/shared/cache_seal.dart"
+    if (dart.library.js_interop) "src/shared/cache_seal_web.dart";
 import "style.dart";
 import "web_notify.dart";
 
@@ -66,13 +68,17 @@ Future<void> main(List<String> args) async {
   // UnifiedPush starts the engine headless to deliver a push; no UI then.
   if (args.contains("--unifiedpush-bg")) return;
   unawaited(precacheKnot());
-  final settings = await SharedPreferences.getInstance();
+  final (settings, seal) = await (
+    SharedPreferences.getInstance(),
+    openCacheSeal(),
+  ).wait;
   void run(MockLoom? session) => runApp(
     // Starting the offline preview runs the app again in a fresh scope.
     ProviderScope(
       key: ObjectKey(session),
       overrides: [
         deviceSettingsProvider.overrideWithValue(settings),
+        cacheSealProvider.overrideWithValue(seal),
         if (session != null) ...previewOverrides(session),
       ],
       child: const LoomApp(),

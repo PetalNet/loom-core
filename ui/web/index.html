@@ -99,6 +99,64 @@
         await window.wasm_bindgen({module_or_path: module ?? root + '_bg.wasm'});
       };
     }
+    // The offline caches (rooms, people, timelines) are sealed with an
+    // AES-GCM key that can't be read out of this browser's IndexedDB, so
+    // localStorage holds no message text. The key loads and the caches
+    // decrypt here while Dart starts (#13); lib/src/shared/cache_seal_web.dart
+    // takes the result. Null when IndexedDB or WebCrypto is unavailable: then
+    // nothing is cached.
+    window.loomCache = (async () => {
+      const db = await new Promise((done, fail) => {
+        const open = indexedDB.open('loom-cache', 1);
+        open.onupgradeneeded = () => open.result.createObjectStore('keys');
+        open.onsuccess = () => done(open.result);
+        open.onerror = () => fail(open.error);
+      });
+      const keys = (mode, request) => new Promise((done, fail) => {
+        const tx = db.transaction('keys', mode);
+        const r = request(tx.objectStore('keys'));
+        tx.oncomplete = () => done(r.result);
+        tx.onerror = () => fail(tx.error);
+      });
+      let key = await keys('readonly', (s) => s.get('aes'));
+      if (!key) {
+        key = await crypto.subtle.generateKey({name: 'AES-GCM', length: 256}, false, ['encrypt', 'decrypt']);
+        // Another tab may have stored one first; then use that.
+        await keys('readwrite', (s) => s.add(key, 'aes')).catch(async () => {
+          key = await keys('readonly', (s) => s.get('aes'));
+        });
+      }
+      const utf8 = new TextEncoder(), text = new TextDecoder();
+      const bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      const base64 = (buf) => {
+        let s = '';
+        for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+        return btoa(s);
+      };
+      // The entry's own name is bound in, so one entry can't stand in for another.
+      const params = (name, iv) => ({name: 'AES-GCM', iv, additionalData: utf8.encode(name)});
+      const entries = {};
+      await Promise.all(Object.keys(localStorage).filter((k) => k.startsWith('flutter.cache.')).map(async (k) => {
+        try {
+          const sealed = JSON.parse(JSON.parse(localStorage.getItem(k))).d;
+          // Plaintext an older build cached: drop it, opened or not.
+          if (!sealed?.startsWith('e1:')) return localStorage.removeItem(k);
+          const b = bytes(sealed.slice(3)), name = k.slice('flutter.'.length);
+          entries[name] = text.decode(await crypto.subtle.decrypt(params(name, b.subarray(0, 12)), key, b.subarray(12)));
+        } catch (e) {}
+      }));
+      return {
+        entries,
+        seal: async (name, plain) => {
+          const iv = crypto.getRandomValues(new Uint8Array(12));
+          const out = new Uint8Array(await crypto.subtle.encrypt(params(name, iv), key, utf8.encode(plain)));
+          const b = new Uint8Array(12 + out.length);
+          b.set(iv);
+          b.set(out, 12);
+          return 'e1:' + base64(b);
+        },
+      };
+    })().catch(() => null);
     // The formation: formation.webm once, then loop.webm, which picks up
     // where it ends and repeats the circulation.
     (() => {
