@@ -5,7 +5,7 @@ import "package:flutter/gestures.dart";
 import "package:flutter_hooks/flutter_hooks.dart";
 import "package:material_ui/material_ui.dart";
 
-import "../../../core/browser_menu.dart";
+import "../../../shared/browser_menu.dart";
 
 /// The message text the mouse pressed last.
 FocusNode? _last;

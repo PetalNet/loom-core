@@ -39,8 +39,8 @@ import "saved_identity.dart"
 import "select_text.dart";
 import "shared_media.dart";
 import "shell.dart" show isWide;
-import "src/core/browser_menu.dart";
 import "src/features/conversation/presentation/message_text.dart";
+import "src/shared/browser_menu.dart";
 import "style.dart";
 import "tapback.dart";
 import "video_source.dart";
