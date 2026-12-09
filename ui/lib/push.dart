@@ -149,9 +149,17 @@ Future<void> _onMessage(Uint8List content) async {
 
 /// A notification's title and text, on Android and the web: a DM is titled
 /// by its sender, a group by the room with the sender before the message.
-(String, String) noticeText(rust.PushPreview_Message m) {
+/// A notification's title and body. [room] and [direct] are the inbox's
+/// name and DM flag for the room when the app has them (roomNameProvider);
+/// the core's own guesses are only a fallback for headless pushes.
+(String, String) noticeText(
+  rust.PushPreview_Message m, {
+  String? room,
+  bool? direct,
+}) {
   final body = m.body ?? "New message";
-  return m.isDirect ? (m.sender, body) : (m.room, "${m.sender}: $body");
+  if (direct ?? m.isDirect) return (room ?? m.sender, body);
+  return (room ?? m.room, "${m.sender}: $body");
 }
 
 int _id(String roomId) => roomId.hashCode & 0x7fffffff;

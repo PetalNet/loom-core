@@ -341,7 +341,8 @@ class Inbox extends HookConsumerWidget {
                               Avatar(r.contact, size: 40),
                               Expanded(
                                 child: _RowText(
-                                  name: r.contact.name,
+                                  name: ref.watch(roomNameProvider(session, r.latest.roomId)) ??
+                                      r.contact.name,
                                   time: r.latest.time,
                                   preview: r.latest.body,
                                   unread: unread,
@@ -505,7 +506,9 @@ class Inbox extends HookConsumerWidget {
                           const SizedBox(width: 16),
                           Expanded(
                             child: _RowText(
-                              name: r.contact.name,
+                              name:
+                                  ref.watch(roomNameProvider(session, r.latest.roomId)) ??
+                                  r.contact.name,
                               time: r.latest.time,
                               preview: server == null
                                   ? r.latest.body

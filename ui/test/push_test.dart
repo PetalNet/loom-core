@@ -1,5 +1,10 @@
 import "package:checks/checks.dart";
 import "package:flutter_test/flutter_test.dart";
+import "package:hooks_riverpod/hooks_riverpod.dart";
+import "package:loom_spike/src/rust/api/loom.dart" as rust;
+import "package:loom_ui_shell/loom.dart";
+import "package:loom_ui_shell/mock.dart";
+import "package:loom_ui_shell/providers.dart";
 import "package:loom_ui_shell/push.dart";
 
 void main() {
@@ -32,4 +37,61 @@ void main() {
     ]);
     check(stack(once, m(2)).length).equals(3);
   });
+
+  // A bridged DM outside m.direct, with the bridge bot and a puppet as
+  // members: the SDK names it "parker and 2 others" and doesn't call it
+  // direct, while the inbox lists it as Parker (Eli 12-08).
+  test("a notification takes the inbox's name for a bridged DM", () async {
+    const id = "!dm:beeper.local";
+    final session = _BridgedDm();
+    final c = ProviderContainer.test(
+      overrides: [accountProvider.overrideWithBuild((_, _) => session)],
+    );
+    final rooms = c.listen(roomListProvider(session), (_, _) {});
+    await c.read(roomListProvider(session).future);
+    final name = c.read(roomNameProvider(session, id));
+    check(name).equals("Parker");
+    final m = rust.PushPreview_Message(
+      room: "parker and 2 others",
+      sender: "Parker",
+      senderId: "@parker:beeper.local",
+      body: "hi",
+      isDirect: false,
+      ts: BigInt.one,
+    );
+    check(noticeText(m, room: name, direct: true)).equals(("Parker", "hi"));
+    // Headless pushes have no room list and keep the core's guess.
+    check(noticeText(m)).equals(("parker and 2 others", "Parker: hi"));
+    rooms.close();
+  });
+}
+
+class _BridgedDm extends MockLoom {
+  @override
+  PeopleBook get book => PeopleBook([], {}, {}, fromRooms: true);
+
+  @override
+  Stream<List<RoomSummary>> rooms() => Stream.value([
+    RoomSummary(
+      faces: const [],
+      reactions: true,
+      id: "!dm:beeper.local",
+      name: "Parker",
+      unread: BigInt.zero,
+      lastRead: false,
+      encrypted: true,
+      network: "matrix",
+      dmIdentifiers: const [],
+      isDirect: true,
+      markedUnread: false,
+      invite: false,
+      isSpace: false,
+      isChannel: false,
+      isBridgeBot: false,
+      favourite: false,
+      lowPriority: false,
+      muted: false,
+      archived: false,
+    ),
+  ]);
 }

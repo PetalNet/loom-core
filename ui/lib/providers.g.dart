@@ -769,6 +769,107 @@ final class InboxRowsFamily extends $Family
   String toString() => r'inboxRowsProvider';
 }
 
+/// A room's name everywhere Loom shows one (inbox row, chat header,
+/// notification title): the name of the person or chat the inbox lists it
+/// under, so a bridged DM reads "Parker", never the SDK's computed "parker
+/// and 2 others" that counts bridge bots. Null until the room list has it.
+
+@ProviderFor(roomName)
+final roomNameProvider = RoomNameFamily._();
+
+/// A room's name everywhere Loom shows one (inbox row, chat header,
+/// notification title): the name of the person or chat the inbox lists it
+/// under, so a bridged DM reads "Parker", never the SDK's computed "parker
+/// and 2 others" that counts bridge bots. Null until the room list has it.
+
+final class RoomNameProvider
+    extends $FunctionalProvider<String?, String?, String?>
+    with $Provider<String?> {
+  /// A room's name everywhere Loom shows one (inbox row, chat header,
+  /// notification title): the name of the person or chat the inbox lists it
+  /// under, so a bridged DM reads "Parker", never the SDK's computed "parker
+  /// and 2 others" that counts bridge bots. Null until the room list has it.
+  RoomNameProvider._({
+    required RoomNameFamily super.from,
+    required (LoomSession, String) super.argument,
+  }) : super(
+         retry: null,
+         name: r'roomNameProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$roomNameHash();
+
+  @override
+  String toString() {
+    return r'roomNameProvider'
+        ''
+        '$argument';
+  }
+
+  @$internal
+  @override
+  $ProviderElement<String?> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  String? create(Ref ref) {
+    final argument = this.argument as (LoomSession, String);
+    return roomName(ref, argument.$1, argument.$2);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(String? value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<String?>(value),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is RoomNameProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$roomNameHash() => r'311269dc547d5a2ce41bd568bd681076b15b48ea';
+
+/// A room's name everywhere Loom shows one (inbox row, chat header,
+/// notification title): the name of the person or chat the inbox lists it
+/// under, so a bridged DM reads "Parker", never the SDK's computed "parker
+/// and 2 others" that counts bridge bots. Null until the room list has it.
+
+final class RoomNameFamily extends $Family
+    with $FunctionalFamilyOverride<String?, (LoomSession, String)> {
+  RoomNameFamily._()
+    : super(
+        retry: null,
+        name: r'roomNameProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  /// A room's name everywhere Loom shows one (inbox row, chat header,
+  /// notification title): the name of the person or chat the inbox lists it
+  /// under, so a bridged DM reads "Parker", never the SDK's computed "parker
+  /// and 2 others" that counts bridge bots. Null until the room list has it.
+
+  RoomNameProvider call(LoomSession session, String roomId) =>
+      RoomNameProvider._(argument: (session, roomId), from: this);
+
+  @override
+  String toString() => r'roomNameProvider';
+}
+
 @ProviderFor(contacts)
 final contactsProvider = ContactsFamily._();
 
@@ -891,7 +992,7 @@ final class TimelineProvider
   }
 }
 
-String _$timelineHash() => r'26dbbe726ab968ad6b9e68100cfb2f693d89f29d';
+String _$timelineHash() => r'c79e9ba1eccc1d7c429f393289b6e1f95a62b4ef';
 
 /// One room's timeline; the newest 60 events are cached for offline opening.
 
@@ -1010,7 +1111,7 @@ final class MergedConversationProvider
 }
 
 String _$mergedConversationHash() =>
-    r'6db917ccfe09d9034177e29e12e0887dfd2add59';
+    r'ec7110247166534706b24752596f335677bd90ad';
 
 final class MergedConversationFamily extends $Family
     with

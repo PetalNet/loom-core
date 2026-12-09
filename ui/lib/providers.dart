@@ -373,6 +373,17 @@ AsyncValue<IList<ThreadRow>> inboxRows(
   return rooms.whenData(rows);
 }
 
+/// A room's name everywhere Loom shows one (inbox row, chat header,
+/// notification title): the name of the person or chat the inbox lists it
+/// under, so a bridged DM reads "Parker", never the SDK's computed "parker
+/// and 2 others" that counts bridge bots. Null until the room list has it.
+@riverpod
+String? roomName(Ref ref, LoomSession session, String roomId) => ref
+    .watch(contactsProvider(session))
+    .where((c) => c.routes.any((r) => r.roomId == roomId))
+    .firstOrNull
+    ?.name;
+
 @riverpod
 IList<Contact> contacts(Ref ref, LoomSession session) =>
     _book(session)
