@@ -682,6 +682,111 @@ abstract class _$RoomList extends $StreamNotifier<IList<RoomSummary>> {
   }
 }
 
+/// Contacts combined or split by hand (#111), cached so the inbox paints
+/// them merged before the account data loads.
+
+@ProviderFor(ManualPeople)
+final manualPeopleProvider = ManualPeopleFamily._();
+
+/// Contacts combined or split by hand (#111), cached so the inbox paints
+/// them merged before the account data loads.
+final class ManualPeopleProvider
+    extends $AsyncNotifierProvider<ManualPeople, PeopleLinks> {
+  /// Contacts combined or split by hand (#111), cached so the inbox paints
+  /// them merged before the account data loads.
+  ManualPeopleProvider._({
+    required ManualPeopleFamily super.from,
+    required LoomSession super.argument,
+  }) : super(
+         retry: noRetry,
+         name: r'manualPeopleProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$manualPeopleHash();
+
+  @override
+  String toString() {
+    return r'manualPeopleProvider'
+        ''
+        '($argument)';
+  }
+
+  @$internal
+  @override
+  ManualPeople create() => ManualPeople();
+
+  @override
+  bool operator ==(Object other) {
+    return other is ManualPeopleProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$manualPeopleHash() => r'3936b09995a6d905170c41017518bf4121fa3845';
+
+/// Contacts combined or split by hand (#111), cached so the inbox paints
+/// them merged before the account data loads.
+
+final class ManualPeopleFamily extends $Family
+    with
+        $ClassFamilyOverride<
+          ManualPeople,
+          AsyncValue<PeopleLinks>,
+          PeopleLinks,
+          FutureOr<PeopleLinks>,
+          LoomSession
+        > {
+  ManualPeopleFamily._()
+    : super(
+        retry: noRetry,
+        name: r'manualPeopleProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  /// Contacts combined or split by hand (#111), cached so the inbox paints
+  /// them merged before the account data loads.
+
+  ManualPeopleProvider call(LoomSession session) =>
+      ManualPeopleProvider._(argument: session, from: this);
+
+  @override
+  String toString() => r'manualPeopleProvider';
+}
+
+/// Contacts combined or split by hand (#111), cached so the inbox paints
+/// them merged before the account data loads.
+
+abstract class _$ManualPeople extends $AsyncNotifier<PeopleLinks> {
+  late final _$args = ref.$arg as LoomSession;
+  LoomSession get session => _$args;
+
+  FutureOr<PeopleLinks> build(LoomSession session);
+  @$mustCallSuper
+  @override
+  WhenComplete runBuild() {
+    final ref = this.ref as $Ref<AsyncValue<PeopleLinks>, PeopleLinks>;
+    final element =
+        ref.element
+            as $ClassProviderElement<
+              AnyNotifier<AsyncValue<PeopleLinks>, PeopleLinks>,
+              AsyncValue<PeopleLinks>,
+              Object?,
+              Object?
+            >;
+    return element.handleCreate(ref, () => build(_$args));
+  }
+}
+
 @ProviderFor(inboxRows)
 final inboxRowsProvider = InboxRowsFamily._();
 
@@ -745,7 +850,7 @@ final class InboxRowsProvider
   }
 }
 
-String _$inboxRowsHash() => r'd8fc58b65a191c7e72386463548f3d45262a71bc';
+String _$inboxRowsHash() => r'dfefcc3b938297a8968d1b6b3e89a26c25d70657';
 
 final class InboxRowsFamily extends $Family
     with
@@ -927,7 +1032,7 @@ final class ContactsProvider
   }
 }
 
-String _$contactsHash() => r'bc8eae8ccc95a7bfd079f57c236d5cffcd42fb22';
+String _$contactsHash() => r'6035f3f407e875bd312925d16788ef5ab6dd18e1';
 
 final class ContactsFamily extends $Family
     with $FunctionalFamilyOverride<IList<Contact>, LoomSession> {

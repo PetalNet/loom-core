@@ -176,6 +176,12 @@ class Inbox extends HookConsumerWidget {
       open(r.contact, room: r.latest.roomId);
     }
 
+    // People can be combined by hand; group chats cannot.
+    final listed = ref.watch(roomListProvider(session)).value;
+    final direct = {
+      for (final room in listed ?? const IListConst(<RoomSummary>[]))
+        if (room.isDirect) room.id,
+    };
     // Chat-row long-press (stock1, 4); right-click on desktop and web.
     Future<void> rowMenu(
       BuildContext at,
@@ -199,11 +205,31 @@ class Inbox extends HookConsumerWidget {
                 72,
               ),
         canArchive: true,
+        canCombine: r.contact.routes.every((e) => direct.contains(e.roomId)),
       );
       if (picked == null) return;
       failed.value = null;
       final rooms = r.contact.routes.map((e) => e.roomId).toList();
+      final people = ref.read(manualPeopleProvider(session).notifier);
       try {
+        if (picked == ChatAction.split) return await people.split(r.contact);
+        if (picked == ChatAction.combine) {
+          if (!c.mounted) return;
+          final other = await go<Contact>(
+            c,
+            DirectoryPage(
+              title: "Combine ${r.contact.name} with",
+              session: session,
+              // Only other people: group chats never become one person.
+              where: (p) =>
+                  p.id != r.contact.id &&
+                  p.routes.every((e) => direct.contains(e.roomId)),
+              onOpen: (p) => Navigator.pop(c, p),
+            ),
+          );
+          if (other != null) await people.combine(r.contact, other);
+          return;
+        }
         for (final id in rooms) {
           await switch (picked) {
             ChatAction.pin => session.setFavourite(roomId: id, on: !r.pinned),
@@ -220,6 +246,7 @@ class Inbox extends HookConsumerWidget {
               roomId: id,
               on: r.folder != Folder.archive,
             ),
+            ChatAction.combine || ChatAction.split => Future<void>.value(),
           };
           // Mark unread flags the newest room only.
           if (picked == ChatAction.read && r.unread == 0) break;
@@ -996,11 +1023,15 @@ class DirectoryPage extends HookConsumerWidget {
     required this.onOpen,
     super.key,
     this.settings,
+    this.where,
   });
   final Widget? settings;
   final String title;
   final LoomSession session;
   final ValueChanged<Contact> onOpen;
+
+  /// Narrows the list, as for the Combine picker.
+  final bool Function(Contact)? where;
 
   @override
   Widget build(BuildContext c, WidgetRef ref) {
@@ -1011,6 +1042,7 @@ class DirectoryPage extends HookConsumerWidget {
             .where(
               (p) =>
                   p.kind == Kind.chats &&
+                  (where?.call(p) ?? true) &&
                   [p.name, ...p.routes.map((r) => r.handle)].any(
                     (s) => s.toLowerCase().contains(query.value.toLowerCase()),
                   ),
@@ -1082,7 +1114,10 @@ class DirectoryPage extends HookConsumerWidget {
     properties
       ..add(StringProperty("title", title))
       ..add(DiagnosticsProperty<LoomSession>("session", session))
-      ..add(ObjectFlagProperty<ValueChanged<Contact>>.has("onOpen", onOpen));
+      ..add(ObjectFlagProperty<ValueChanged<Contact>>.has("onOpen", onOpen))
+      ..add(
+        ObjectFlagProperty<bool Function(Contact)?>.has("where", where),
+      );
   }
 }
 

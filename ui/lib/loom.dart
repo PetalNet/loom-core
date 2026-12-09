@@ -1,4 +1,5 @@
 import "dart:async";
+import "dart:convert";
 import "dart:math" as math;
 import "dart:typed_data";
 
@@ -67,6 +68,10 @@ abstract interface class LoomSession {
   /// Beeper's Archive (`com.beeper.inbox.done`); new activity brings the
   /// chat back to the inbox, as in Beeper.
   Future<void> setArchived({required String roomId, required bool on});
+
+  /// The account's contacts combined or split by hand, as JSON (#111).
+  Future<String> peopleLinks();
+  Future<void> setPeopleLinks(String json);
 
   /// The people typing in the room right now, never this account; a new
   /// list on every change.
@@ -385,12 +390,64 @@ String? mergeKey(String handle) {
   return null;
 }
 
+/// Contacts combined or split by hand (#111), kept in the account data
+/// `dev.petalnet.loom.people` so every device of the account agrees. Each
+/// link is a set of room IDs shown as one person; an apart room never
+/// merges on a shared phone number or email.
+typedef PeopleLinks = ({List<Set<String>> links, Set<String> apart});
+
+const PeopleLinks noLinks = (links: [], apart: {});
+
+PeopleLinks parseLinks(String json) {
+  final m = jsonDecode(json) as Map<String, Object?>;
+  return (
+    links: [
+      for (final l in m["links"] as List? ?? const [])
+        {...(l as List).cast<String>()},
+    ],
+    apart: {...(m["apart"] as List? ?? const []).cast<String>()},
+  );
+}
+
+String encodeLinks(PeopleLinks p) => jsonEncode({
+  "links": [for (final l in p.links) l.toList()..sort()],
+  "apart": p.apart.toList()..sort(),
+});
+
+/// Shows [rooms] as one person, along with any person they were already
+/// combined with by hand.
+PeopleLinks combineRooms(PeopleLinks p, Set<String> rooms) {
+  final joined = {...rooms};
+  final rest = <Set<String>>[];
+  for (final l in p.links) {
+    l.any(rooms.contains) ? joined.addAll(l) : rest.add(l);
+  }
+  return (links: [...rest, joined], apart: p.apart.difference(joined));
+}
+
+/// Shows each of [rooms] on its own again, including rooms that shared a
+/// phone number or email.
+PeopleLinks splitRooms(PeopleLinks p, Set<String> rooms) => (
+  links: [
+    for (final l in p.links)
+      if (!l.any(rooms.contains)) l,
+  ],
+  apart: {...p.apart, ...rooms},
+);
+
 class PeopleBook {
-  new(this.contacts, this.pins, this.folders, {this.fromRooms = false});
+  new(
+    this.contacts,
+    this.pins,
+    this.folders, {
+    this.fromRooms = false,
+    this.links = noLinks,
+  });
   final List<Contact> contacts;
   final Set<String> pins;
   final Map<String, Folder> folders;
   final bool fromRooms;
+  final PeopleLinks links;
   List<Contact> directory(List<RoomSummary> all) {
     if (!fromRooms) return contacts;
     // Spaces are containers, not chats.
@@ -401,10 +458,18 @@ class PeopleBook {
     int root(int i) => parent[i] == i ? i : parent[i] = root(parent[i]);
     final owner = <String, int>{};
     for (final (i, r) in rooms.indexed) {
-      if (!r.isDirect) continue;
+      if (!r.isDirect || links.apart.contains(r.id)) continue;
       for (final key in r.dmIdentifiers.map(mergeKey).nonNulls) {
         final j = owner.putIfAbsent(key, () => i);
         parent[root(i)] = root(j);
+      }
+    }
+    // Then the people combined by hand.
+    final index = {for (final (i, r) in rooms.indexed) r.id: i};
+    for (final l in links.links) {
+      final present = l.map((id) => index[id]).nonNulls.toList();
+      for (final i in present.skip(1)) {
+        parent[root(i)] = root(present.first);
       }
     }
     final groups = <int, List<RoomSummary>>{};
