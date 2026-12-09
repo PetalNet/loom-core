@@ -50,5 +50,8 @@ mkdir -p "app/$app"
 mv main.dart.* "app/$app/"
 grep -Fq 'entrypointBaseUrl: "./"' flutter_bootstrap.js
 sed -i "s|entrypointBaseUrl: \"./\"|entrypointBaseUrl: \"app/$app/\"|" flutter_bootstrap.js
+# Let the page start compiling the core before Dart asks for it (#13).
+grep -Fq '<meta name="loom-core" content="">' index.html
+sed -i "s|<meta name=\"loom-core\" content=\"\">|<meta name=\"loom-core\" content=\"pkg/$revision/$stem\">|" index.html
 # flutter.js.map describes the standalone loader, not the assembled bootstrap.
 sed -i '/^\/\/# sourceMappingURL=flutter\.js\.map$/d' flutter_bootstrap.js
