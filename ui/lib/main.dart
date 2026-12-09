@@ -19,7 +19,9 @@ import "console.dart";
 import "debug.dart";
 import "licenses.dart";
 import "live.dart";
+import "mock.dart";
 import "onboarding.dart";
+import "preview.dart";
 import "providers.dart";
 import "push.dart";
 import "shell.dart";
@@ -66,12 +68,19 @@ Future<void> main(List<String> args) async {
   if (args.contains("--unifiedpush-bg")) return;
   unawaited(precacheKnot());
   final settings = await SharedPreferences.getInstance();
-  runApp(
+  void run(MockLoom? session) => runApp(
+    // Starting the offline preview runs the app again in a fresh scope.
     ProviderScope(
-      overrides: [deviceSettingsProvider.overrideWithValue(settings)],
+      key: ObjectKey(session),
+      overrides: [
+        deviceSettingsProvider.overrideWithValue(settings),
+        if (session != null) ...previewOverrides(session),
+      ],
       child: const LoomApp(),
     ),
   );
+  preview.addListener(() => run(preview.value));
+  run(null);
   Splash.watchPageSplash();
 }
 
@@ -159,7 +168,7 @@ class _AccountHome extends HookConsumerWidget {
                 ? "Couldn't open your saved session. Sign in to continue."
                 : null,
             onSession: actions.replace,
-            onPreview: actions.preview,
+            onPreview: () => preview.value = MockLoom(typingDemo: true),
           )
         : settings
         ? SettingsPage(session: session)

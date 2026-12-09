@@ -8,7 +8,7 @@ import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:loom_ui_shell/conversation.dart";
 import "package:loom_ui_shell/emoji_panel.dart";
 import "package:loom_ui_shell/mock.dart";
-import "package:loom_ui_shell/providers.dart";
+import "package:loom_ui_shell/preview.dart";
 import "package:material_ui/material_ui.dart";
 
 void main() {
@@ -26,7 +26,7 @@ void main() {
     final person = session.book.contacts.firstWhere((p) => p.id == id);
     await t.pumpWidget(
       ProviderScope(
-        overrides: [accountProvider.overrideWithBuild((_, _) => session)],
+        overrides: [...previewOverrides(session)],
         child: MaterialApp(
           home: Conversation(
             session: session,

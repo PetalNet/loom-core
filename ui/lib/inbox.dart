@@ -15,7 +15,6 @@ import "build_info.dart";
 import "chat_menu.dart";
 import "conversation.dart";
 import "live.dart";
-import "mock.dart";
 import "photo.dart";
 import "providers.dart";
 import "shell.dart";
@@ -49,10 +48,7 @@ class Inbox extends HookConsumerWidget {
     // its preview until the next action (no snackbars, Eli).
     final failed = useState<String?>(null);
     final scroll = useScrollController();
-    // Local to the fixture session; no receipt is sent.
-    final read = useState<ISet<String>>(const ISetConst({}));
     void open(Contact p, {String? room}) {
-      if (session is MockLoom) read.value = read.value.add(p.id);
       ref.read(preferencesProvider.notifier).tick();
       if (GoRouter.maybeOf(c) case final router?) {
         router.go(
@@ -359,9 +355,7 @@ class Inbox extends HookConsumerWidget {
                       itemCount: pins.length,
                       itemBuilder: (c, i) {
                         final r = pins[i];
-                        final unread = read.value.contains(r.contact.id)
-                            ? 0
-                            : r.unread;
+                        final unread = r.unread;
                         // The tile lifts as a list row, so the menu reads
                         // the same from the grid and the list.
                         final lifted = Padding(
@@ -509,9 +503,7 @@ class Inbox extends HookConsumerWidget {
                   itemCount: visible.length,
                   itemBuilder: (c, i) {
                     final r = visible[i];
-                    final unread = read.value.contains(r.contact.id)
-                        ? 0
-                        : r.unread;
+                    final unread = r.unread;
                     final server =
                         r.contact.routes.any(
                           (e) =>

@@ -4,7 +4,7 @@ import "package:flutter_test/flutter_test.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:loom_ui_shell/main.dart";
 import "package:loom_ui_shell/mock.dart";
-import "package:loom_ui_shell/providers.dart";
+import "package:loom_ui_shell/preview.dart";
 import "package:loom_ui_shell/style.dart";
 
 void main() {
@@ -51,7 +51,7 @@ reactions: true,
     final lev = session.book.contacts.firstWhere((p) => p.id == "lev");
     await t.pumpWidget(
       ProviderScope(
-        overrides: [accountProvider.overrideWithBuild((_, _) => session)],
+        overrides: [...previewOverrides(session)],
         child: const LoomApp(),
       ),
     );
@@ -76,7 +76,7 @@ reactions: true,
     addTearDown(t.view.reset);
     await t.pumpWidget(
       ProviderScope(
-        overrides: [accountProvider.overrideWithBuild((_, _) => MockLoom())],
+        overrides: [...previewOverrides(MockLoom())],
         child: const LoomApp(),
       ),
     );

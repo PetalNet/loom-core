@@ -4,6 +4,7 @@ import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:loom_spike/src/rust/api/loom.dart" as rust;
 import "package:loom_ui_shell/loom.dart";
 import "package:loom_ui_shell/mock.dart";
+import "package:loom_ui_shell/preview.dart";
 import "package:loom_ui_shell/providers.dart";
 import "package:loom_ui_shell/push.dart";
 
@@ -45,7 +46,7 @@ void main() {
     const id = "!dm:beeper.local";
     final session = _BridgedDm();
     final c = ProviderContainer.test(
-      overrides: [accountProvider.overrideWithBuild((_, _) => session)],
+      overrides: [...previewOverrides(session)],
     );
     final rooms = c.listen(roomListProvider(session), (_, _) {});
     await c.read(roomListProvider(session).future);

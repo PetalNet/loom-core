@@ -11,6 +11,7 @@ import "package:image_picker/image_picker.dart" show XFile;
 import "package:loom_ui_shell/attach_panel.dart";
 import "package:loom_ui_shell/conversation.dart";
 import "package:loom_ui_shell/mock.dart";
+import "package:loom_ui_shell/preview.dart";
 import "package:loom_ui_shell/providers.dart";
 import "package:loom_ui_shell/style.dart";
 
@@ -59,7 +60,7 @@ void main() {
     await t.pumpWidget(
       ProviderScope(
         overrides: [
-          accountProvider.overrideWithBuild((_, _) => session),
+          ...previewOverrides(session),
           mergedConversationProvider(
             session,
             person.id,

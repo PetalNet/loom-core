@@ -16,13 +16,14 @@ import "package:loom_ui_shell/message_parts.dart";
 import "package:loom_ui_shell/mock.dart";
 import "package:loom_ui_shell/onboarding.dart";
 import "package:loom_ui_shell/photo.dart";
+import "package:loom_ui_shell/preview.dart";
 import "package:loom_ui_shell/providers.dart";
 import "package:loom_ui_shell/select_text.dart";
 import "package:loom_ui_shell/style.dart";
 import "package:shared_preferences/shared_preferences.dart";
 
 ProviderContainer containerFor(MockLoom session) => ProviderContainer.test(
-  overrides: [accountProvider.overrideWithBuild((ref, notifier) => session)],
+  overrides: [...previewOverrides(session)],
 );
 
 class _Counting extends MockLoom {
@@ -214,7 +215,7 @@ void main() {
     for (final id in ["theo", "weekenders"]) {
       final p = s.book.contacts.firstWhere((p) => p.id == id);
       await tester.pumpWidget(ProviderScope(
-        overrides: [accountProvider.overrideWithBuild((_, _) => s)],
+        overrides: [...previewOverrides(s)],
         child: MaterialApp(home: Conversation(key: ValueKey(id), session: s, person: p, tick: () {})),
       ));
       await tester.pumpAndSettle();
@@ -374,7 +375,7 @@ void main() {
     for (final id in ["weekenders", "theo"]) {
       final person = s.book.contacts.firstWhere((p) => p.id == id);
       await tester.pumpWidget(ProviderScope(
-        overrides: [accountProvider.overrideWithBuild((_, _) => s)],
+        overrides: [...previewOverrides(s)],
         child: MaterialApp(home: Conversation(key: ValueKey(id), session: s, person: person, tick: () {})),
       ));
       await tester.pumpAndSettle();
@@ -393,7 +394,7 @@ void main() {
     final s = _RunTimeline();
     final dm = s.book.contacts.firstWhere((p) => p.id == "theo");
     await tester.pumpWidget(ProviderScope(
-      overrides: [accountProvider.overrideWithBuild((_, _) => s)],
+      overrides: [...previewOverrides(s)],
       child: MaterialApp(home: Conversation(session: s, person: dm, tick: () {})),
     ));
     await tester.pumpAndSettle();
@@ -429,7 +430,7 @@ void main() {
     final s = _BotReads();
     final dm = s.book.contacts.firstWhere((p) => p.id == "theo");
     await tester.pumpWidget(ProviderScope(
-      overrides: [accountProvider.overrideWithBuild((_, _) => s)],
+      overrides: [...previewOverrides(s)],
       child: MaterialApp(home: Conversation(session: s, person: dm, tick: () {})),
     ));
     await tester.pumpAndSettle();
@@ -447,7 +448,7 @@ void main() {
     final s = _Growing();
     final dm = s.book.contacts.firstWhere((p) => p.id == "theo");
     await tester.pumpWidget(ProviderScope(
-      overrides: [accountProvider.overrideWithBuild((_, _) => s)],
+      overrides: [...previewOverrides(s)],
       child: MaterialApp(home: Conversation(session: s, person: dm, tick: () {})),
     ));
     await tester.pumpAndSettle();
@@ -482,7 +483,7 @@ void main() {
     );
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [accountProvider.overrideWithBuild((_, _) => session)],
+        overrides: [...previewOverrides(session)],
         child: const LoomApp(),
       ),
     );
@@ -513,7 +514,7 @@ void main() {
       final session = MockLoom();
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [accountProvider.overrideWithBuild((_, _) => session)],
+          overrides: [...previewOverrides(session)],
           child: const LoomApp(),
         ),
       );
@@ -547,7 +548,7 @@ void main() {
       ProviderContainer open() => ProviderContainer.test(
         overrides: [
           deviceSettingsProvider.overrideWithValue(store),
-          accountProvider.overrideWithBuild((_, _) => s),
+          ...previewOverrides(s),
         ],
       );
       final c = open();
@@ -591,7 +592,7 @@ void main() {
         ProviderScope(
           overrides: [
             deviceSettingsProvider.overrideWithValue(store),
-            accountProvider.overrideWithBuild((_, _) => session),
+            ...previewOverrides(session),
           ],
           child: MaterialApp(
             home: Conversation(
@@ -638,7 +639,7 @@ void main() {
     await tester.pumpWidget(ProviderScope(
       overrides: [
         deviceSettingsProvider.overrideWithValue(store),
-        accountProvider.overrideWithBuild((_, _) => session),
+        ...previewOverrides(session),
       ],
       child: MaterialApp(home: Conversation(
         session: session, person: p, initialRoom: room, tick: () {},
@@ -675,7 +676,7 @@ void main() {
     final session = MockLoom();
     final person = session.book.contacts.firstWhere((p) => p.id == "theo");
     await tester.pumpWidget(ProviderScope(
-      overrides: [accountProvider.overrideWithBuild((_, _) => session)],
+      overrides: [...previewOverrides(session)],
       child: MaterialApp(home: Conversation(
         session: session, person: person, initialRoom: person.routes.single.roomId, tick: () {},
       )),
@@ -704,7 +705,7 @@ void main() {
     final p = s.book.contacts.firstWhere((p) => p.id == "ines");
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [accountProvider.overrideWithBuild((_, _) => s)],
+        overrides: [...previewOverrides(s)],
         child: MaterialApp(
           home: Conversation(
             session: s,

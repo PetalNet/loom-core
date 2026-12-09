@@ -1,16 +1,16 @@
-import "mock.dart";
+import "package:hooks_riverpod/hooks_riverpod.dart";
+
+import "providers.dart";
 import "style.dart";
 
-class SharedMediaPage extends StatelessWidget {
+class SharedMediaPage extends ConsumerWidget {
   const new(this.person, this.session, {super.key});
   final Contact person;
   final LoomSession session;
 
   @override
-  Widget build(BuildContext c) {
-    final photos = session is MockLoom
-        ? (session as MockLoom).sharedPhotos(person.id)
-        : null;
+  Widget build(BuildContext c, WidgetRef ref) {
+    final photos = ref.watch(sharedPhotosProvider(person.id))?.entries.toList();
     return Scaffold(
       appBar: AppBar(title: const Text("Shared media")),
       body: SafeArea(
@@ -43,8 +43,7 @@ class SharedMediaPage extends StatelessWidget {
                 ),
                 itemCount: photos.length,
                 itemBuilder: (c, i) {
-                  final id = photos[i];
-                  final label = MockLoom.photos[id]!;
+                  final MapEntry(key: id, value: label) = photos[i];
                   final path = "assets/media/$id.jpg";
                   return Semantics(
                     button: true,
