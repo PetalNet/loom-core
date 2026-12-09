@@ -15,6 +15,7 @@ import "package:shared_preferences/shared_preferences.dart";
 
 import "account.dart";
 import "build_info.dart";
+import "debug.dart";
 import "licenses.dart";
 import "live.dart";
 import "onboarding.dart";
@@ -190,42 +191,54 @@ class _Started extends HookConsumerWidget {
       return null;
     }, [missing, room]);
     // Browser notifications (#95): only while the tab is in the background,
-    // and only for networks whose Notifications switch is on.
+    // and only for networks whose Notifications switch is on. `?debug=1`
+    // logs which of those gates kept each message quiet.
     final notify = ref.watch(webNotificationsProvider);
     useEffect(() {
       final s = session;
-      if (!kIsWeb || !notify || s is! LiveSession) return null;
+      // The core only watches for notices while someone listens.
+      if (!kIsWeb || s is! LiveSession || !(notify || verbose)) return null;
       final sub = s.notices.listen((n) {
-        if (n.preview case final rust.PushPreview_Message m
-            when tabInBackground) {
-          final room = ref
-              .read(roomListProvider(session))
-              .value
-              ?.where((r) => r.id == n.roomId)
-              .firstOrNull;
-          if (room != null &&
-              !ref
-                  .read(networkOptionsProvider(networkOf(room.network)))
-                  .contains(NetworkOption.notifications)) {
-            return;
-          }
-          final (title, body) = noticeText(
-            m,
-            room: ref.read(roomNameProvider(s, n.roomId)),
-            direct: room?.isDirect,
-          );
-          showNotice(
-            title: title,
-            body: body,
-            room: n.roomId,
-            onClick: () {
-              if (c.mounted) {
-                GoRouter.of(c)
-                    .go(Uri(pathSegments: ["", "room", n.roomId]).toString());
-              }
-            },
-          );
+        void log(String outcome) => trace("notification ${n.roomId}: $outcome");
+        final m = switch (n.preview) {
+          final rust.PushPreview_Message m => m,
+          _ => null,
+        };
+        if (m == null) return log("not a message");
+        if (!notify) return log("off in Settings");
+        if (!tabInBackground) return log("Loom is in front");
+        final room = ref
+            .read(roomListProvider(session))
+            .value
+            ?.where((r) => r.id == n.roomId)
+            .firstOrNull;
+        final network = room == null ? null : networkOf(room.network);
+        if (network != null &&
+            !ref
+                .read(networkOptionsProvider(network))
+                .contains(NetworkOption.notifications)) {
+          return log("${network.label} notifications are off");
         }
+        final (title, body) = noticeText(
+          m,
+          room: ref.read(roomNameProvider(s, n.roomId)),
+          direct: room?.isDirect,
+        );
+        log(
+          showNotice(
+                title: title,
+                body: body,
+                room: n.roomId,
+                onClick: () {
+                  if (c.mounted) {
+                    GoRouter.of(
+                      c,
+                    ).go(Uri(pathSegments: ["", "room", n.roomId]).toString());
+                  }
+                },
+              ) ??
+              "shown",
+        );
       });
       return sub.cancel;
     }, [notify, session]);
