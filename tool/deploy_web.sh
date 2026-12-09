@@ -37,9 +37,16 @@ git reset --quiet --hard "$revision"
 ui/tool/build_web.sh
 cd ui/build/web
 [[ -s flutter_bootstrap.js && -s index.html ]] || refuse 'incomplete web build'
+# Say what is live (#10): the commit and the digests the bootstrap loads.
+# Like the bootstrap, it sits at the root, which the site serves no-cache.
+app=$(grep -o 'app/[0-9a-f]\{64\}' flutter_bootstrap.js | head -1)
+pkg=$(cd pkg && ls)
+[[ -n $app && $pkg =~ ^[0-9a-f]{64}$ ]] || refuse 'cannot find the app and core digests'
+printf '{"commit": "%s", "app": "%s", "core": "%s", "built": "%s"}\n' \
+  "$revision" "${app#app/}" "$pkg" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > version.json
 site=dot14:/home/docker/loom-web/site/
 # Keep the assets prior bootstrap versions still reference. Publish the
 # bootstrap only after both renderer entrypoints and the Rust pair arrive.
-rsync -a --exclude=/flutter_bootstrap.js --exclude=/index.html ./ "$site"
-rsync -a flutter_bootstrap.js index.html "$site"
+rsync -a --exclude=/flutter_bootstrap.js --exclude=/index.html --exclude=/version.json ./ "$site"
+rsync -a flutter_bootstrap.js index.html version.json "$site"
 printf 'Deployed loom-web from main at %s\n' "$revision"
