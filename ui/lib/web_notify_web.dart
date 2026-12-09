@@ -29,14 +29,17 @@ var _shown = 0;
 /// Every message gets its own notification: Firefox has no `renotify`, so a
 /// reused per-room tag would replace the last one without alerting (Eli's
 /// missed Homelab message, 12-08). A click brings the tab forward, closes
-/// the room's notifications and runs [onClick].
-void showNotice({
+/// the room's notifications and runs [onClick]. Returns why the browser
+/// showed nothing, or null once it has.
+String? showNotice({
   required String title,
   required String body,
   required String room,
   required void Function() onClick,
 }) {
-  if (notifyPermission() != "granted") return;
+  if (notifyPermission() case final p when p != "granted") {
+    return "browser permission is ${p ?? "unsupported"}";
+  }
   try {
     final n = web.Notification(
       title,
@@ -55,9 +58,11 @@ void showNotice({
       closeNotices(room);
       onClick();
     }.toJS;
-  } on Object {
+    return null;
+  } on Object catch (e) {
     // Some browsers (Android Chrome) only allow notifications from a
     // service worker; the tab then stays quiet instead of failing.
+    return "browser refused: $e";
   }
 }
 

@@ -71,7 +71,7 @@ class SettingsPage extends ConsumerWidget {
               ),
               // #95: the browser asks only when the user turns this on.
               if (kIsWeb && session is LiveSession)
-                if (notifyPermission() case final permission?)
+                if (notifyPermission() case final permission?) ...[
                   SettingsRow(
                     "Notifications",
                     detail: permission == "denied"
@@ -91,6 +91,10 @@ class SettingsPage extends ConsumerWidget {
                             await notify.change(enabled: now == "granted");
                           },
                   ),
+                  if (permission == "granted" &&
+                      ref.watch(webNotificationsProvider))
+                    const _TestNotice(),
+                ],
             ]),
             SettingsGroup(
               session is LiveSession ? "Networks" : "Preview networks",
@@ -822,5 +826,31 @@ class LoginPage extends HookWidget {
         ),
       )
       ..add(ObjectFlagProperty<VoidCallback?>.has("onPreview", onPreview));
+  }
+}
+
+/// Shows a notification on demand, so a tester can tell the browser and the
+/// system apart from Loom when messages arrive quietly.
+class _TestNotice extends HookWidget {
+  const new();
+
+  @override
+  Widget build(BuildContext c) {
+    final result = useState<String?>(null);
+    return SettingsRow(
+      "Send a test notification",
+      detail: result.value ?? "Shows one now, even with Loom in front",
+      onTap: () => result.value = switch (showNotice(
+        title: "Loom",
+        body: "Test notification",
+        room: "loom-test",
+        onClick: () {},
+      )) {
+        null =>
+          "Sent. Nothing appeared? Check notifications for this browser in "
+              "your system settings",
+        final why => "Not shown: $why",
+      },
+    );
   }
 }

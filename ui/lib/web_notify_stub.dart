@@ -7,11 +7,11 @@ Future<String?> requestNotifyPermission() async => null;
 /// The tab is hidden or another window has focus.
 bool get tabInBackground => false;
 
-void showNotice({
+String? showNotice({
   required String title,
   required String body,
   required String room,
   required void Function() onClick,
-}) {}
+}) => "no browser notifications here";
 
 void closeNotices(String room) {}
