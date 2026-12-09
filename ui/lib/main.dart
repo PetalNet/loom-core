@@ -278,7 +278,7 @@ class _Started extends HookConsumerWidget {
     return VerifyGate(
       session: session,
       child: AnimatedSwitcher(
-        duration: motion(c),
+        duration: c.motion,
         child: shown.value
             ? Shell(session: session, room: room)
             : Splash(

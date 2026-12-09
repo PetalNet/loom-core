@@ -14,6 +14,7 @@ import "debug.dart";
 import "live.dart";
 import "loom.dart";
 import "push.dart";
+import "src/core/application/provider_utils.dart";
 
 part "providers.g.dart";
 
@@ -200,28 +201,32 @@ class SelectedChat extends _$SelectedChat {
   void open(Selection? s) => state = s;
 }
 
-// Navigation must not restart a native stream: FRB cancellation does not yet
-// stop the Rust listener. Release the Dart cache when this account is replaced.
-void _retainSession(Ref ref, LoomSession session) {
-  if (!identical(ref.read(accountProvider).value, session)) return;
-  final leases = ref.read(accountProvider.notifier)._leases;
-  final close = ref.keepAlive().close;
-  leases.add(close);
-  ref.onDispose(() => leases.remove(close));
+extension on Ref {
+  // Navigation must not restart a native stream: FRB cancellation does not
+  // yet stop the Rust listener. Release the Dart cache when this account is
+  // replaced.
+  void retainSession(LoomSession session) {
+    if (!identical(read(accountProvider).value, session)) return;
+    final leases = read(accountProvider.notifier)._leases;
+    final close = keepAlive().close;
+    leases.add(close);
+    onDispose(() => leases.remove(close));
+  }
+
+  PeopleBook peopleBook(LoomSession session) {
+    final b = watch(peopleSourceProvider);
+    return PeopleBook(
+      b.contacts,
+      b.pins,
+      b.folders,
+      fromRooms: b.fromRooms,
+      links: watch(manualPeopleProvider(session)).value ?? noLinks,
+    );
+  }
 }
 
-/// Keeps a loaded auto-dispose provider for 30 s after its last listener
-/// leaves (#287): scrolling back within that time is instant, and the bytes
-/// of rows long gone are freed. A load still running or failed is dropped
-/// with its last listener, so the next one asks again.
-void _cacheFor(Ref ref) {
-  final link = ref.keepAlive();
-  Timer? timer;
-  ref
-    ..onCancel(() => timer = Timer(const Duration(seconds: 30), link.close))
-    ..onResume(() => timer?.cancel())
-    ..onDispose(() => timer?.cancel());
-}
+/// How long media and link previews stay after they leave the screen.
+const _offScreen = Duration(seconds: 30);
 
 /// At most 8 media downloads at once; the rest wait their turn, and a row
 /// scrolled away before its turn never asks at all.
@@ -257,7 +262,7 @@ Future<Uint8List> mediaBytes(
     final bytes = Uint8List.fromList(
       await session.mediaBytes(source: source, width: width, height: height),
     );
-    if (ref.mounted) _cacheFor(ref);
+    if (ref.mounted) ref.cacheFor(_offScreen);
     return bytes;
   } finally {
     pool.running--;
@@ -287,13 +292,13 @@ Future<LinkPreview?> linkPreview(
     url: url,
     shown: shown,
   );
-  if (ref.mounted) _cacheFor(ref);
+  if (ref.mounted) ref.cacheFor(_offScreen);
   return preview;
 }
 
 @Riverpod(retry: noRetry)
 Stream<String> syncStatus(Ref ref, LoomSession session) {
-  _retainSession(ref, session);
+  ref.retainSession(session);
   return session.startSync();
 }
 
@@ -301,7 +306,7 @@ Stream<String> syncStatus(Ref ref, LoomSession session) {
 /// chat closes cancels the core's stream, which drops the SDK handler.
 @Riverpod(retry: noRetry)
 Stream<List<Typer>> typing(Ref ref, LoomSession session, String roomId) {
-  _retainSession(ref, session);
+  ref.retainSession(session);
   return session.typing(roomId: roomId);
 }
 
@@ -312,7 +317,7 @@ const _cache = StorageOptions(cacheTime: StorageCacheTime(Duration(days: 14)));
 class RoomList extends _$RoomList {
   @override
   Stream<IList<RoomSummary>> build(LoomSession session) {
-    _retainSession(ref, session);
+    ref.retainSession(session);
     if (ref.watch(cacheStorageProvider) case final storage?) {
       persist(
         storage,
@@ -422,24 +427,13 @@ PeopleBook peopleSource(Ref ref) => PeopleBook([], {}, {}, fromRooms: true);
 @riverpod
 Map<String, String>? sharedPhotos(Ref ref, String personId) => null;
 
-PeopleBook _book(Ref ref, LoomSession session) {
-  final b = ref.watch(peopleSourceProvider);
-  return PeopleBook(
-    b.contacts,
-    b.pins,
-    b.folders,
-    fromRooms: b.fromRooms,
-    links: ref.watch(manualPeopleProvider(session)).value ?? noLinks,
-  );
-}
-
 /// Contacts combined or split by hand (#111), cached so the inbox paints
 /// them merged before the account data loads.
 @Riverpod(retry: noRetry)
 class ManualPeople extends _$ManualPeople {
   @override
   Future<PeopleLinks> build(LoomSession session) async {
-    _retainSession(ref, session);
+    ref.retainSession(session);
     if (ref.watch(cacheStorageProvider) case final storage?) {
       persist(
         storage,
@@ -501,7 +495,7 @@ AsyncValue<IList<ThreadRow>> inboxRows(
         if (!ref.watch(networkOptionsProvider(n)).contains(NetworkOption.inAll))
           n,
   };
-  final book = _book(ref, session);
+  final book = ref.peopleBook(session);
   IList<ThreadRow> rows(IList<RoomSummary> rs) {
     var list = rs.unlock;
     if (hidden.isNotEmpty) {
@@ -534,7 +528,7 @@ String? roomName(Ref ref, LoomSession session, String roomId) => ref
 
 @riverpod
 IList<Contact> contacts(Ref ref, LoomSession session) =>
-    _book(ref, session)
+    ref.peopleBook(session)
         .directory(ref.watch(roomListProvider(session)).value?.unlock ?? [])
         .lock;
 
@@ -543,7 +537,7 @@ IList<Contact> contacts(Ref ref, LoomSession session) =>
 class Timeline extends _$Timeline {
   @override
   Stream<IList<Event>> build(LoomSession session, String roomId) {
-    _retainSession(ref, session);
+    ref.retainSession(session);
     final me = session.userId();
     if (ref.watch(cacheStorageProvider) case final storage?) {
       persist(

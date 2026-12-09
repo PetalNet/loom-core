@@ -587,7 +587,7 @@ final class MediaBytesProvider
   }
 }
 
-String _$mediaBytesHash() => r'f33dc562ad1a453ada9d6bcebca98cc2f08a6191';
+String _$mediaBytesHash() => r'75e45a6685784ff20817887d4f8efcf82822c73c';
 
 /// A photo, thumbnail or file, shared by every widget showing it. The SDK's
 /// media store (IndexedDB on web, SQLite elsewhere) keeps it across reloads;
@@ -735,7 +735,7 @@ final class LinkPreviewProvider
   }
 }
 
-String _$linkPreviewHash() => r'a96f822aa02bc77b4e9c658b260f2f067f14deae';
+String _$linkPreviewHash() => r'f8d7eecb2771e396a379827b7868e00e2020beaa';
 
 /// The preview service's card for a link, kept like [mediaBytes].
 
@@ -812,7 +812,7 @@ final class SyncStatusProvider
   }
 }
 
-String _$syncStatusHash() => r'b21b18000564668db7058bd275c8133dceb1d80b';
+String _$syncStatusHash() => r'9e95b44c742b8d5d1e1884c52c38899b00485b0e';
 
 final class SyncStatusFamily extends $Family
     with $FunctionalFamilyOverride<Stream<String>, LoomSession> {
@@ -895,7 +895,7 @@ final class TypingProvider
   }
 }
 
-String _$typingHash() => r'45cc1b8b4ea3cfde1b2b898a01f494f0f458436c';
+String _$typingHash() => r'0a758ac9291789a86d64d1a7f7ea3286b94fae30';
 
 /// Who is typing in one room (never this account). Disposing it when the
 /// chat closes cancels the core's stream, which drops the SDK handler.
@@ -966,7 +966,7 @@ final class RoomListProvider
   }
 }
 
-String _$roomListHash() => r'8e30c59161c82ac3ab653805d0fe3810eb4e644c';
+String _$roomListHash() => r'e4b65eefbe4021be542951222e44b6b79b80f654';
 
 /// The room list, cached on the device so the inbox paints before sync.
 
@@ -1223,7 +1223,7 @@ final class ManualPeopleProvider
   }
 }
 
-String _$manualPeopleHash() => r'40881253c4feee0075ea5c2d76a1c67a82b26294';
+String _$manualPeopleHash() => r'b9e37469823164a5e9b1fae993d040a762f2f0f1';
 
 /// Contacts combined or split by hand (#111), cached so the inbox paints
 /// them merged before the account data loads.
@@ -1343,7 +1343,7 @@ final class InboxRowsProvider
   }
 }
 
-String _$inboxRowsHash() => r'dfefcc3b938297a8968d1b6b3e89a26c25d70657';
+String _$inboxRowsHash() => r'5e1197fc581c8d83da735fd2abcbb880bd343c84';
 
 final class InboxRowsFamily extends $Family
     with
@@ -1525,7 +1525,7 @@ final class ContactsProvider
   }
 }
 
-String _$contactsHash() => r'6035f3f407e875bd312925d16788ef5ab6dd18e1';
+String _$contactsHash() => r'e185823f5087135ea0a7a83c822cca799f4c4df8';
 
 final class ContactsFamily extends $Family
     with $FunctionalFamilyOverride<IList<Contact>, LoomSession> {
@@ -1590,7 +1590,7 @@ final class TimelineProvider
   }
 }
 
-String _$timelineHash() => r'f7781bcb2fbc890a6708ee000345dda355559cf1';
+String _$timelineHash() => r'f453bdd90df1a6331adb2069ffdf508e4fd63a1e';
 
 /// One room's timeline; the newest 60 events are cached for offline opening.
 

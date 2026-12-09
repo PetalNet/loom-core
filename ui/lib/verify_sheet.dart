@@ -5,24 +5,25 @@ import "package:flutter_hooks/flutter_hooks.dart";
 import "debug.dart";
 import "style.dart";
 
-/// Verifies this device with another of the account's devices, in a stock3
-/// sheet: waiting, the seven emoji to compare, then done. The flow is a
-/// request this device sent (to every device) or one it received.
-/// Returns true when the device ended up verified.
-Future<bool> showVerification(
-  BuildContext c,
-  DeviceVerification verification, {
-  String? incoming,
-}) async =>
-    await showModalBottomSheet<bool>(
-      context: c,
-      showDragHandle: true,
-      isScrollControlled: true,
-      isDismissible: false,
-      useRootNavigator: true,
-      builder: (_) => _VerifySheet(verification: verification, incoming: incoming),
-    ) ??
-    false;
+extension VerificationSheet on BuildContext {
+  /// Verifies this device with another of the account's devices, in a stock3
+  /// sheet: waiting, the seven emoji to compare, then done. The flow is a
+  /// request this device sent (to every device) or one it received.
+  /// Returns true when the device ended up verified.
+  Future<bool> showVerification(
+    DeviceVerification verification, {
+    String? incoming,
+  }) async =>
+      await showModalBottomSheet<bool>(
+        context: this,
+        showDragHandle: true,
+        isScrollControlled: true,
+        isDismissible: false,
+        useRootNavigator: true,
+        builder: (_) => _VerifySheet(verification: verification, incoming: incoming),
+      ) ??
+      false;
+}
 
 /// Asks the user about requests from their other devices while Loom is
 /// open; accepting opens the same sheet.
@@ -51,7 +52,7 @@ class IncomingVerification extends HookWidget {
         }
         if (flow == null || !c.mounted || open) return;
         open = true;
-        if (await showVerification(c, v, incoming: flow) && c.mounted) {
+        if (await c.showVerification(v, incoming: flow) && c.mounted) {
           await verified.value();
         }
         open = false;
