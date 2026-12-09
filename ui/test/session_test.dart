@@ -159,6 +159,39 @@ class _BotReads extends MockLoom {
   ]);
 }
 
+/// Theo's DM with a long history that new messages keep arriving in.
+class _Growing extends MockLoom {
+  final _more = StreamController<List<TimelineEntry>>.broadcast();
+  List<TimelineEntry> _entries = [for (var i = 0; i < 60; i++) _entry(i)];
+
+  static TimelineEntry _entry(int i) => TimelineEntry(
+    id: "g$i", sender: i.isEven ? "@theo:example.org" : "@user:loom.test",
+    senderName: "Theo", body: "growing $i", isOwn: i.isOdd, kind: "text",
+    ts: BigInt.from(DateTime(2026, 12, 8, 20).millisecondsSinceEpoch + i * 60000),
+    delivery: "sent", edited: false, reactions: const {}, myReactions: const [],
+    reactionStates: const {}, reactionBridge: const {}, tapbacks: const {},
+    readBy: const [], readReceipts: const [],
+  );
+
+  void add(int n) {
+    _entries = [..._entries, for (var i = 0; i < n; i++) _entry(_entries.length + i)];
+    _more.add(_entries);
+  }
+
+  final typers = StreamController<List<Typer>>.broadcast();
+
+  @override
+  Stream<List<Typer>> typing({required String roomId}) => typers.stream;
+
+  @override
+  Stream<List<TimelineEntry>> timeline({required String roomId}) =>
+      Stream.multi((sink) {
+        sink.add(_entries);
+        final sub = _more.stream.listen(sink.add);
+        sink.onCancel = sub.cancel;
+      });
+}
+
 class _PeerRun extends MockLoom {
   @override
   Stream<List<TimelineEntry>> timeline({required String roomId}) => Stream.value([
@@ -401,6 +434,39 @@ void main() {
     ));
     await tester.pumpAndSettle();
     check(find.text("Seen by ${dm.name}")).findsOne();
+  });
+  // Eli 12-08: most of Homelab showed "Couldn't show this message". Rows
+  // that arrived after the chat opened were cached with the newer-rows
+  // sliver's context; someone starting to type inserts the typing sliver
+  // ahead of it, which replaces that sliver, and a cached row built again
+  // later looked up through the old, unmounted one.
+  testWidgets("new rows still draw when someone starts typing", (tester) async {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel("com.llfbandit.record/messages"), (_) async => null,
+    );
+    final s = _Growing();
+    final dm = s.book.contacts.firstWhere((p) => p.id == "theo");
+    await tester.pumpWidget(ProviderScope(
+      overrides: [accountProvider.overrideWithBuild((_, _) => s)],
+      child: MaterialApp(home: Conversation(session: s, person: dm, tick: () {})),
+    ));
+    await tester.pumpAndSettle();
+    s.add(30);
+    await tester.pumpAndSettle();
+    s.typers.add([const Typer(userId: "@theo:example.org", name: "Theo")]);
+    // The typing dots never settle.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    s.typers.add([]);
+    await tester.pumpAndSettle();
+    // Off screen and back: the rows are built again from the cache.
+    final list = find.byType(Scrollable).first;
+    await tester.drag(list, const Offset(0, 4000));
+    await tester.pumpAndSettle();
+    await tester.drag(list, const Offset(0, -8000));
+    await tester.pumpAndSettle();
+    check(find.text("growing 89")).findsOne();
+    check(find.text("Couldn't show this message")).findsNothing();
   });
   testWidgets("pins preview only unread messages from others", (tester) async {
     final session = MockLoom();

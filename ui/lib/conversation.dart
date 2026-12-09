@@ -1561,7 +1561,12 @@ class _ConversationState extends ConsumerState<Conversation> {
                               if (_rowCache[key] case (final was, final w) when was == inputs) {
                                 return w;
                               }
-                              final built = Padding(
+                              // The cached row resolves sizes, themes and
+                              // routes through its own element: the list
+                              // slot that first built it can be gone by the
+                              // time a reused row rebuilds (Eli 12-08:
+                              // "Couldn't show this message" on most rows).
+                              final built = Builder(builder: (c) => Padding(
                                 key: _rows[key],
                                 // Runs sit 2 dp apart, runs 8 dp.
                                 padding: EdgeInsets.only(
@@ -1827,7 +1832,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                                     ),
                                   ),
                                 ),
-                              );
+                              ));
                               _rowCache[key] = (inputs, built);
                               return built;
                         }
