@@ -54,6 +54,22 @@ abstract interface class LoomSession {
   Future<void> recover({required String recoveryKey});
   Future<E2eeStatus> e2EeStatus();
 
+  /// Verifying this device against the account's other devices, or null
+  /// when the session has no devices to verify against (the offline
+  /// preview).
+  DeviceVerification? get verification;
+
+  /// Chats decrypted so far while history recovers, as `[done, total]`, or
+  /// null when nothing is recovering.
+  List<int>? historyProgress();
+
+  /// A restored session holds its sync back until the first frame is
+  /// painted (#287); this lets it go. Does nothing once it runs.
+  void resumeAfterPaint();
+
+  /// Messages to notify about while the app is open (#95).
+  Stream<InAppNotice> get notices;
+
   /// This account's avatar, a source for [mediaBytes].
   Future<String?> ownAvatar();
 
@@ -741,6 +757,21 @@ class RoomEvents {
 }
 
 /// Optional event relations not exposed by the spike DTO. Keys are room + event.
+/// The emoji comparison with another device of this account (#48).
+abstract interface class DeviceVerification {
+  /// A request another device sent, if one is waiting.
+  Future<String?> incomingVerification();
+  Future<String> requestSelfVerification();
+  Future<VerificationSnapshot> verificationState({required String flowId});
+
+  /// ConfirmMatch must come from a person comparing all three numbers, never
+  /// a timer.
+  Future<void> verificationAction({
+    required String flowId,
+    required VerificationAction action,
+  });
+}
+
 abstract interface class EventAnnotations {
   DateTime? readTime(String room, String event);
 }

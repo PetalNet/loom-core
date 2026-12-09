@@ -274,7 +274,8 @@ class _VerificationState extends State<VerificationPage> {
             return const KnotLoader();
           }
           final data = s.requireData;
-          final live = widget.session is LiveSession;
+          final verification = widget.session.verification;
+          final live = verification != null;
           final cs = Theme.of(c).colorScheme;
           // Fields inside a tonal card sit one tone up from it.
           InputDecoration field(String hint, {String? errorText}) =>
@@ -357,7 +358,7 @@ class _VerificationState extends State<VerificationPage> {
                           : () async {
                               if (await showVerification(
                                     c,
-                                    widget.session as LiveSession,
+                                    verification,
                                   ) &&
                                   mounted) {
                                 setState(

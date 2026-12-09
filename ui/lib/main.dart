@@ -18,7 +18,6 @@ import "build_info.dart";
 import "console.dart";
 import "debug.dart";
 import "licenses.dart";
-import "live.dart";
 import "mock.dart";
 import "onboarding.dart";
 import "preview.dart";
@@ -152,7 +151,7 @@ class _AccountHome extends HookConsumerWidget {
     // A restored session resumes once its first frame is painted: scheduled
     // once per session, not from every build (#287).
     useEffect(() {
-      if (session is LiveSession && session.resolved == null) {
+      if (session != null) {
         WidgetsBinding.instance.addPostFrameCallback(
           (_) => session.resumeAfterPaint(),
         );
@@ -217,7 +216,7 @@ class _Started extends HookConsumerWidget {
     useEffect(() {
       final s = session;
       // The core only watches for notices while someone listens.
-      if (!kIsWeb || s is! LiveSession || !(notify || verbose)) return null;
+      if (!kIsWeb || !(notify || verbose)) return null;
       final sub = s.notices.listen((n) {
         void log(String outcome) => trace("notification ${n.roomId}: $outcome");
         final m = switch (n.preview) {

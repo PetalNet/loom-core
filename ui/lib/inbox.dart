@@ -14,7 +14,6 @@ import "body_text.dart";
 import "build_info.dart";
 import "chat_menu.dart";
 import "conversation.dart";
-import "live.dart";
 import "photo.dart";
 import "providers.dart";
 import "shell.dart";
@@ -1187,12 +1186,11 @@ class _HistoryProgress extends HookWidget {
   @override
   Widget build(BuildContext c) {
     final s = session;
-    if (s is! LiveSession) return const SizedBox.shrink();
     final history = useStream(
       useMemoized(
         () => Stream.periodic(
           const Duration(seconds: 1),
-          (_) => s.resolved?.historyProgress(),
+          (_) => s.historyProgress(),
         ),
         [s],
       ),
