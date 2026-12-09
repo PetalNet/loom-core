@@ -14,7 +14,7 @@ import "debug.dart";
 import "live.dart";
 import "loom.dart";
 import "push.dart";
-import "src/core/application/provider_utils.dart";
+import "src/shared/provider_utils.dart";
 
 part "providers.g.dart";
 

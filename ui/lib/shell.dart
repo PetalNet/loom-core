@@ -7,15 +7,14 @@ import "inbox.dart";
 import "providers.dart";
 import "style.dart";
 
+// Until #291 lands, conversation.dart imports this form from here; #296
+// step 10.7 removes it.
+bool isWide(BuildContext c) => c.isWide;
 
 /// Desktop and web layout D (locked 12-02 20:40): a tonal sidebar, square and
 /// flush to the window edges, holding the phone inbox; the conversation flat
 /// on the window background. The sidebar starts at 384 dp and drags between
 /// 320 and 560 dp.
-// Until #291 lands, conversation.dart imports this form from here; #296
-// step 10.7 removes it.
-bool isWide(BuildContext c) => c.isWide;
-
 class Shell extends HookConsumerWidget {
   const new({required this.session, this.room, super.key});
   final LoomSession session;
