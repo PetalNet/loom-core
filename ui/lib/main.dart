@@ -2,6 +2,7 @@
 // (Apache-2.0). Loom supplies merged rows, badge fan and unread tint; see third_party/openbubbles/NOTICE.
 import "dart:async";
 
+import "package:flutter/foundation.dart" show kReleaseMode;
 import "package:flutter_hooks/flutter_hooks.dart";
 import "package:flutter_local_notifications/flutter_local_notifications.dart";
 import "package:flutter_web_plugins/url_strategy.dart";
@@ -30,6 +31,18 @@ Future<void> _notificationAction(NotificationResponse r) =>
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Release builds print only the exception; keep what was building and
+  // the stack too, so a tester's console says where it broke.
+  FlutterError.onError = (d) {
+    FlutterError.presentError(d);
+    if (kReleaseMode) {
+      debugPrint("${d.exceptionAsString()}\n${d.context}\n${d.stack}");
+    }
+  };
+  // A widget that fails to build shows one muted line in its place, not
+  // the grey box Flutter sizes to whatever room it is given, which in the
+  // timeline is the whole screen.
+  ErrorWidget.builder = (_) => const _BuildFailed();
   usePathUrlStrategy();
   registerLicenses();
   // Notifications failing to set up must never keep the app from opening.
@@ -242,5 +255,34 @@ class _Started extends HookConsumerWidget {
     properties
       ..add(DiagnosticsProperty<LoomSession>("session", session))
       ..add(StringProperty("room", room));
+  }
+}
+
+class _BuildFailed extends StatelessWidget {
+  const new();
+
+  @override
+  Widget build(BuildContext c) {
+    final ink = Theme.of(c).colorScheme.onSurfaceVariant;
+    return Directionality(
+      textDirection: Directionality.maybeOf(c) ?? TextDirection.ltr,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        child: Text.rich(
+          TextSpan(
+            children: [
+              WidgetSpan(
+                alignment: PlaceholderAlignment.middle,
+                child: Icon(Symbols.error_rounded, size: 16, color: ink),
+              ),
+              const TextSpan(text: " Couldn't show this message"),
+            ],
+          ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 13, color: ink),
+        ),
+      ),
+    );
   }
 }
