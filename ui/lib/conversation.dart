@@ -6,6 +6,7 @@ import "dart:io";
 import "dart:math" as math;
 
 import "package:file_selector/file_selector.dart" show openFile;
+import "package:flutter/gestures.dart" show PointerDeviceKind;
 import "package:flutter/services.dart";
 import "package:flutter_hooks/flutter_hooks.dart";
 import "package:geolocator/geolocator.dart" show Geolocator;
@@ -38,6 +39,8 @@ import "saved_identity.dart"
 import "select_text.dart";
 import "shared_media.dart";
 import "shell.dart" show isWide;
+import "src/core/browser_menu.dart";
+import "src/features/conversation/presentation/message_text.dart";
 import "style.dart";
 import "tapback.dart";
 import "video_source.dart";
@@ -1670,20 +1673,21 @@ class _ConversationState extends ConsumerState<Conversation> {
                                                 onReply: () => startReply(e),
                                                 onMore: () => react(e, bubble),
                                                 child: GestureDetector(
-                                                  onTap:
-                                                      e.delivery ==
-                                                              Delivery.failed &&
-                                                          e.rejected == null
-                                                      ? () =>
-                                                            unawaited(retry(e))
-                                                      : () => setState(
-                                                          () =>
-                                                              expanded = tapped
-                                                              ? null
-                                                              : key,
-                                                        ),
+                                                  // A finger's hold; a mouse's
+                                                  // press-and-drag selects text.
+                                                  supportedDevices: const {
+                                                    PointerDeviceKind.touch,
+                                                    PointerDeviceKind.stylus,
+                                                    PointerDeviceKind.invertedStylus,
+                                                    PointerDeviceKind.unknown,
+                                                  },
                                                   onLongPress: () =>
                                                       react(e, bubble),
+                                                  child: GestureDetector(
+                                                  onTap: () => _tapBubble(e),
+                                                  // Loom's menu, not the browser's too.
+                                                  onSecondaryTapDown: (_) =>
+                                                      skipBrowserMenu(),
                                                   onSecondaryTap: () =>
                                                       react(e, bubble),
                                                   child: Stack(
@@ -1753,6 +1757,8 @@ class _ConversationState extends ConsumerState<Conversation> {
                                                               own,
                                                               quote: !lines[i]
                                                                   .joined,
+                                                              onMenu: () =>
+                                                                  react(e, bubble),
                                                             ),
                                                           ),
                                                         )),
@@ -1779,6 +1785,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                                                         ),
                                                     ],
                                                   ),
+                                                ),
                                                 ),
                                               ),
                                             ),
@@ -2652,9 +2659,12 @@ class _ConversationState extends ConsumerState<Conversation> {
     BuildContext c,
     Event e,
     bool own, {
+    required VoidCallback onMenu,
     bool quote = true,
   }) {
     final scheme = Theme.of(c).colorScheme;
+    Widget selectable(Widget text) =>
+        MessageText(onTap: () => _tapBubble(e), onMenu: onMenu, child: text);
     final ink = e.delivery == Delivery.failed
         ? scheme.error
         : own
@@ -2709,7 +2719,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                 color: own ? _sent(c) : _received(c),
                 borderRadius: BorderRadius.circular(20),
               ),
-              child: Text(cap, style: bodyStyle),
+              child: selectable(Text(cap, style: bodyStyle)),
             ),
           ],
         ] else if (media != null) ...[
@@ -2727,25 +2737,37 @@ class _ConversationState extends ConsumerState<Conversation> {
           ),
           if (media.caption case final cap? when cap.trim().isNotEmpty) ...[
             const SizedBox(height: 6),
-            Text(cap, style: bodyStyle),
+            selectable(Text(cap, style: bodyStyle)),
           ],
         ] else if (parseGeo(e.geo) case final point?)
           LocationCard(point, ink: ink)
         else
-          HookBuilder(
-            builder: (_) => ExpandableBody(
-              useLinkedBodySpan(
-                e.body,
-                bodyStyle,
-                link: own ? ink : scheme.primary,
-                html: e.html,
+          selectable(
+            HookBuilder(
+              builder: (_) => ExpandableBody(
+                useLinkedBodySpan(
+                  e.body,
+                  bodyStyle,
+                  link: own ? ink : scheme.primary,
+                  html: e.html,
+                ),
+                actionColor: own ? ink : scheme.primary,
+                key: ValueKey((e.roomId, e.id)),
               ),
-              actionColor: own ? ink : scheme.primary,
-              key: ValueKey((e.roomId, e.id)),
             ),
           ),
       ],
     );
+  }
+
+  /// A click on a bubble: retries a failed send, or shows or hides its time.
+  void _tapBubble(Event e) {
+    if (e.delivery == Delivery.failed && e.rejected == null) {
+      unawaited(retry(e));
+      return;
+    }
+    final key = (e.roomId, e.id);
+    setState(() => expanded = expanded == key ? null : key);
   }
 
   /// Re-sends with the original transaction ID; never a second copy.
