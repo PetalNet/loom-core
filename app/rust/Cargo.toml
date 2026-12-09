@@ -38,3 +38,6 @@ wasm-opt = ["-O1"]
 # Same Beeper /sync fix as core/Cargo.toml.
 [patch.crates-io]
 ruma-client-api = { path = "../../core/vendor/ruma-client-api" }
+# Bridges mint event IDs whose part after ":" is not a server name; see
+# vendor/ruma-identifiers-validation/src/event_id.rs.
+ruma-identifiers-validation = { path = "../../core/vendor/ruma-identifiers-validation" }
