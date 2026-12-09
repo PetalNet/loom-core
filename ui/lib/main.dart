@@ -15,6 +15,7 @@ import "package:shared_preferences/shared_preferences.dart";
 
 import "account.dart";
 import "build_info.dart";
+import "console.dart";
 import "debug.dart";
 import "licenses.dart";
 import "live.dart";
@@ -34,11 +35,16 @@ Future<void> _notificationAction(NotificationResponse r) =>
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   // Release builds print only the exception; keep what was building and
-  // the stack too, so a tester's console says where it broke.
+  // the stack too, so a tester's console says where it broke. On web the
+  // whole report is one console entry, not one per line.
   FlutterError.onError = (d) {
-    FlutterError.presentError(d);
-    if (kReleaseMode) {
-      debugPrint("${d.exceptionAsString()}\n${d.context}\n${d.stack}");
+    if (!kIsWeb) FlutterError.presentError(d);
+    if (kIsWeb || kReleaseMode) {
+      consoleError(
+        "${d.exceptionAsString()}\n"
+        "${d.context ?? "While running"} (${d.library ?? "Flutter"})\n"
+        "${d.stack}",
+      );
     }
   };
   // A widget that fails to build shows one muted line in its place, not
