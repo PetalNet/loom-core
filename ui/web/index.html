@@ -146,5 +146,35 @@
     }
   </script>
   <script src="flutter_bootstrap.js" async></script>
+  <script>
+    // Loom's service worker (tool/loom_sw.js, published by deploy_web.sh):
+    // an offline shell. Local builds have no sw.js, so registering fails
+    // quietly there.
+    navigator.serviceWorker?.register("sw.js", {updateViaCache: "none"}).catch(() => {});
+    // Reload on the "New version of Loom" bar: let the new release's worker
+    // take over first, so this tab and the cache move to it together. With
+    // no new worker ready, a plain reload still loads the new release.
+    window.loomReload = async () => {
+      const reload = () => location.reload();
+      try {
+        const reg = await navigator.serviceWorker?.getRegistration();
+        if (!reg || !navigator.serviceWorker.controller) return reload();
+        await reg.update().catch(() => {});
+        const next = reg.installing ?? reg.waiting;
+        if (!next) return reload();
+        await new Promise((done) => {
+          if (next.state !== "installing") return done();
+          next.addEventListener("statechange", done);
+          setTimeout(done, 15000);
+        });
+        if (next.state !== "installed") return reload();
+        navigator.serviceWorker.addEventListener("controllerchange", reload, {once: true});
+        next.postMessage("skip-waiting");
+        setTimeout(reload, 3000);
+      } catch (e) {
+        reload();
+      }
+    };
+  </script>
 </body>
 </html>
