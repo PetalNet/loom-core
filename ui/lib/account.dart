@@ -20,6 +20,7 @@ class SettingsPage extends ConsumerWidget {
   final LoomSession session;
   @override
   Widget build(BuildContext c, WidgetRef ref) {
+    final preview = ref.watch(offlinePreviewProvider);
     final prefs = ref.watch(preferencesProvider);
     final actions = ref.read(preferencesProvider.notifier);
     return Scaffold(
@@ -31,7 +32,7 @@ class SettingsPage extends ConsumerWidget {
           children: [
             SettingsGroup("Account", [
               SettingsRow(
-                session is LiveSession
+                !preview
                     ? session.userId().split(":").first
                     : "Avery Lane",
                 detail: session.userId(),
@@ -42,7 +43,7 @@ class SettingsPage extends ConsumerWidget {
                 detail: "Device, key backup and recovery",
                 onTap: () => go<void>(c, VerificationPage(session: session)),
               ),
-              if (session is! LiveSession)
+              if (preview)
                 SettingsRow(
                   "Preview sign-in",
                   detail: "Beeper email code",
@@ -70,7 +71,7 @@ class SettingsPage extends ConsumerWidget {
                 },
               ),
               // #95: the browser asks only when the user turns this on.
-              if (kIsWeb && session is LiveSession)
+              if (kIsWeb && !preview)
                 if (notifyPermission() case final permission?) ...[
                   SettingsRow(
                     "Notifications",
@@ -97,10 +98,10 @@ class SettingsPage extends ConsumerWidget {
                 ],
             ]),
             SettingsGroup(
-              session is LiveSession ? "Networks" : "Preview networks",
+              !preview ? "Networks" : "Preview networks",
               [
                 for (final n
-                    in session is LiveSession
+                    in !preview
                         ? [Network.matrix]
                         : Network.values)
                   SettingsRow(
@@ -123,7 +124,7 @@ class SettingsPage extends ConsumerWidget {
             Padding(
               padding: const EdgeInsets.all(20),
               child: Text(
-                session is LiveSession
+                !preview
                     ? (kIsWeb ? "Loom for web" : "Loom for Android")
                     : "Loom  /  UI preview",
                 style: type(12, FontWeight.w500, muted(c)),

@@ -137,7 +137,8 @@ class Account extends _$Account {
   }
 
   void replace(LoomSession next) {
-    if (next is LiveSession) {
+    // The preview's fixture sessions can't receive pushes.
+    if (!ref.read(offlinePreviewProvider)) {
       unawaited(startPush().catchError((Object _) => false));
     }
     if (identical(next, state.value)) return;
@@ -148,6 +149,12 @@ class Account extends _$Account {
     state = AsyncData(next);
   }
 }
+
+/// Whether the app runs the offline preview: the fixture account with every
+/// network to explore. Only `previewOverrides` sets it; screens read it to
+/// label the preview, never to ask what kind of session they hold.
+@Riverpod(keepAlive: true)
+bool offlinePreview(Ref ref) => false;
 
 @Riverpod(keepAlive: true)
 class Preferences extends _$Preferences {
