@@ -16,8 +16,11 @@ else
   export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
   # Thin LTO makes the wasm both slower to build and larger to download (on
   # an M-series Mac: core rebuild 59 s vs 33 s, gzip 10.6 MB vs 9.1 MB after
-  # wasm-opt -O1). Android's .so keeps the release profile in Cargo.toml.
-  export CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+  # wasm-opt -O1). One codegen unit stops generic code being compiled once
+  # per unit: 28.7 MB instead of 38.6 MB after -O1, 4.76 MB instead of
+  # 5.23 MB at zstd -19 (#13). Android's .so keeps the release profile in
+  # Cargo.toml.
+  export CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
   # app/ is a pub workspace member: its packages resolve from the root
   # pubspec.lock and .dart_tool.
   (
@@ -105,3 +108,11 @@ text = pathlib.Path(template).read_text()
 assert "__LOOM_RELEASE__" in text and "__LOOM_PRECACHE__" in text
 pathlib.Path("sw.js").write_text(text.replace("__LOOM_RELEASE__", revision).replace("__LOOM_PRECACHE__", json.dumps(urls, indent=1)))
 PY
+# The wasm the page loads, compressed once at zstd's best level next to each
+# file, for a server set to serve precompressed files (Caddy's
+# `file_server { precompressed zstd }`). The core drops from 8.3 MB, as Caddy
+# compresses it per request, to 5.2 MB (#13). Level 19 keeps zstd's window at
+# 8 MiB, the most a browser will decode; --ultra levels exceed it.
+for f in pkg/"$revision"/*.wasm app/"$app"/*.wasm canvaskit/skwasm.wasm; do
+  zstd -19 -T0 -q -f "$f" -o "$f.zst"
+done
