@@ -217,7 +217,7 @@ class _Started extends HookConsumerWidget {
           showNotice(
             title: title,
             body: body,
-            tag: n.roomId,
+            room: n.roomId,
             onClick: () {
               if (c.mounted) {
                 GoRouter.of(c)

@@ -21,27 +21,49 @@ Future<String?> requestNotifyPermission() async {
 /// The tab is hidden or another window has focus.
 bool get tabInBackground => web.document.hidden || !web.document.hasFocus();
 
-/// One notification per room ([tag]): a newer message replaces the older.
-/// A click brings the tab forward and runs [onClick].
+/// The notifications still open per room, so opening or reading the room
+/// clears them.
+final _open = <String, List<web.Notification>>{};
+var _shown = 0;
+
+/// Every message gets its own notification: Firefox has no `renotify`, so a
+/// reused per-room tag would replace the last one without alerting (Eli's
+/// missed Homelab message, 12-08). A click brings the tab forward, closes
+/// the room's notifications and runs [onClick].
 void showNotice({
   required String title,
   required String body,
-  required String tag,
+  required String room,
   required void Function() onClick,
 }) {
   if (notifyPermission() != "granted") return;
   try {
     final n = web.Notification(
       title,
-      web.NotificationOptions(body: body, tag: tag, icon: "icons/Icon-192.png"),
+      web.NotificationOptions(
+        body: body,
+        tag: "$room#${_shown++}",
+        icon: "icons/Icon-192.png",
+      ),
     );
+    (_open[room] ??= []).add(n);
+    n.onclose = (web.Event _) {
+      _open[room]?.remove(n);
+    }.toJS;
     n.onclick = (web.Event _) {
       web.window.focus();
-      n.close();
+      closeNotices(room);
       onClick();
     }.toJS;
   } on Object {
     // Some browsers (Android Chrome) only allow notifications from a
     // service worker; the tab then stays quiet instead of failing.
+  }
+}
+
+/// Closes [room]'s open notifications, once it's been opened or read.
+void closeNotices(String room) {
+  for (final n in _open.remove(room) ?? const <web.Notification>[]) {
+    n.close();
   }
 }

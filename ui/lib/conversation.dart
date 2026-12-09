@@ -41,6 +41,7 @@ import "shell.dart" show isWide;
 import "style.dart";
 import "tapback.dart";
 import "video_source.dart";
+import "web_notify.dart";
 
 // Bubbles use M3 roles, per the mocks: yours primaryContainer, theirs
 // surfaceContainerHigh.
@@ -2783,6 +2784,9 @@ class _ConversationState extends ConsumerState<Conversation> {
       final newest = list.where((e) => e.roomId == r.roomId).lastOrNull;
       if (newest == null || _readUpTo[r.roomId] == newest.id) continue;
       _readUpTo[r.roomId] = newest.id;
+      // Seen: its notifications go, unless the tab is behind something
+      // and this is only a rebuild for the message that just notified.
+      if (!tabInBackground) closeNotices(r.roomId);
       unawaited(
         widget.session.markRead(roomId: r.roomId).catchError((Object _) {}),
       );
