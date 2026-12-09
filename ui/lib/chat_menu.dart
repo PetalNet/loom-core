@@ -4,17 +4,19 @@ import "dart:ui" show ImageFilter;
 import "message_menu.dart" show MenuRow;
 import "style.dart";
 
-enum ChatAction { pin, mute, read, archive, low }
+enum ChatAction { pin, mute, read, archive, low, combine, split }
 
 /// Chat-row long-press (stock1, 4): the row lifts like a message, over the
 /// same blur and scrim, with the long-press menu's surface below it. Pin,
-/// Mute, Mark as read or unread and Archive, with More holding the rest.
+/// Mute, Mark as read or unread and Archive, with More holding the rest:
+/// Low, and for a person, Combine and Split (#111).
 Future<ChatAction?> showChatMenu(
   BuildContext context, {
   required ThreadRow row,
   required Widget lifted,
   required Rect from,
   required bool canArchive,
+  bool canCombine = false,
 }) => showGeneralDialog<ChatAction>(
   context: context,
   barrierDismissible: true,
@@ -26,6 +28,7 @@ Future<ChatAction?> showChatMenu(
     lifted: lifted,
     from: from,
     canArchive: canArchive,
+    canCombine: canCombine,
   ),
   transitionBuilder: (c, a, _, child) =>
       FadeTransition(opacity: a, child: child),
@@ -37,11 +40,13 @@ class _ChatMenu extends StatefulWidget {
     required this.lifted,
     required this.from,
     required this.canArchive,
+    required this.canCombine,
   });
   final ThreadRow row;
   final Widget lifted;
   final Rect from;
   final bool canArchive;
+  final bool canCombine;
 
   @override
   State<_ChatMenu> createState() => _ChatMenuState();
@@ -52,7 +57,8 @@ class _ChatMenu extends StatefulWidget {
     properties
       ..add(DiagnosticsProperty<ThreadRow>("row", row))
       ..add(DiagnosticsProperty<Rect>("from", from))
-      ..add(DiagnosticsProperty<bool>("canArchive", canArchive));
+      ..add(DiagnosticsProperty<bool>("canArchive", canArchive))
+      ..add(DiagnosticsProperty<bool>("canCombine", canCombine));
   }
 }
 
@@ -109,6 +115,18 @@ class _ChatMenuState extends State<_ChatMenu> {
           r.folder == Folder.low ? "Move out of Low" : "Move to Low",
           () => pick(ChatAction.low),
         ),
+        if (widget.canCombine)
+          MenuRow(
+            Symbols.person_add_rounded,
+            "Combine with…",
+            () => pick(ChatAction.combine),
+          ),
+        if (widget.canCombine && r.contact.routes.length > 1)
+          MenuRow(
+            Symbols.call_split_rounded,
+            "Split",
+            () => pick(ChatAction.split),
+          ),
       ],
     ];
     const shadow = [

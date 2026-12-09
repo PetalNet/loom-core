@@ -325,9 +325,64 @@ RoomSummary _roomFrom(Map<String, Object?> m) => RoomSummary(
   ],
 );
 
-PeopleBook _book(LoomSession session) => session is MockLoom
-    ? session.book
-    : PeopleBook([], {}, {}, fromRooms: true);
+PeopleBook _book(Ref ref, LoomSession session) {
+  final b = session is MockLoom
+      ? session.book
+      : PeopleBook([], {}, {}, fromRooms: true);
+  return PeopleBook(
+    b.contacts,
+    b.pins,
+    b.folders,
+    fromRooms: b.fromRooms,
+    links: ref.watch(manualPeopleProvider(session)).value ?? noLinks,
+  );
+}
+
+/// Contacts combined or split by hand (#111), cached so the inbox paints
+/// them merged before the account data loads.
+@Riverpod(retry: noRetry)
+class ManualPeople extends _$ManualPeople {
+  @override
+  Future<PeopleLinks> build(LoomSession session) async {
+    _retainSession(ref, session);
+    if (session is! MockLoom) {
+      if (ref.watch(cacheStorageProvider) case final storage?) {
+        persist(
+          storage,
+          key: "people.${session.userId()}",
+          options: _cache,
+          encode: encodeLinks,
+          decode: parseLinks,
+        );
+      }
+    }
+    return parseLinks(await session.peopleLinks());
+  }
+
+  /// Shows [a] and [b] as one person on every device of this account.
+  Future<void> combine(Contact a, Contact b) => _save(
+    combineRooms(state.value ?? noLinks, {
+      for (final p in [a, b])
+        for (final r in p.routes) r.roomId,
+    }),
+  );
+
+  /// Shows each of [p]'s chats on its own again.
+  Future<void> split(Contact p) => _save(
+    splitRooms(state.value ?? noLinks, {for (final r in p.routes) r.roomId}),
+  );
+
+  Future<void> _save(PeopleLinks next) async {
+    final before = state;
+    state = AsyncData(next);
+    try {
+      await session.setPeopleLinks(encodeLinks(next));
+    } on Object {
+      state = before;
+      rethrow;
+    }
+  }
+}
 
 @riverpod
 AsyncValue<IList<ThreadRow>> inboxRows(
@@ -353,7 +408,7 @@ AsyncValue<IList<ThreadRow>> inboxRows(
         if (!ref.watch(networkOptionsProvider(n)).contains(NetworkOption.inAll))
           n,
   };
-  final book = _book(session);
+  final book = _book(ref, session);
   IList<ThreadRow> rows(IList<RoomSummary> rs) {
     var list = rs.unlock;
     if (hidden.isNotEmpty) {
@@ -386,7 +441,7 @@ String? roomName(Ref ref, LoomSession session, String roomId) => ref
 
 @riverpod
 IList<Contact> contacts(Ref ref, LoomSession session) =>
-    _book(session)
+    _book(ref, session)
         .directory(ref.watch(roomListProvider(session)).value?.unlock ?? [])
         .lock;
 

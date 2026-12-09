@@ -379,6 +379,27 @@ impl LoomClient {
         Ok(())
     }
 
+    /// Account data holding contacts combined or split by hand (#111), as
+    /// JSON `{"links": [[room IDs]], "apart": [room IDs]}`.
+    const PEOPLE: &'static str = "dev.petalnet.loom.people";
+
+    /// The account's manual contact links as JSON, or `{}` when none are set.
+    pub async fn people_links(&self) -> Result<String> {
+        use matrix_sdk::ruma::events::GlobalAccountDataEventType as T;
+        let raw = self.client().account().account_data_raw(T::from(Self::PEOPLE)).await.sdk()?;
+        Ok(raw.map_or_else(|| "{}".to_owned(), |r| r.json().get().to_owned()))
+    }
+
+    /// Replaces the account's manual contact links with `json`.
+    pub async fn set_people_links(&self, json: &str) -> Result<()> {
+        use matrix_sdk::ruma::{events::GlobalAccountDataEventType as T, serde::Raw};
+        let value: serde_json::Value = serde_json::from_str(json)?;
+        ensure!(value.is_object(), "people links must be a JSON object");
+        let content = Raw::from_json(serde_json::value::to_raw_value(&value)?);
+        self.client().account().set_account_data_raw(T::from(Self::PEOPLE), content).await.sdk()?;
+        Ok(())
+    }
+
     /// Registers (or with `pushkey` None, removes) this device's HTTP pusher.
     /// With UnifiedPush the pushkey is the distributor's endpoint URL and the
     /// gateway is the distributor's Matrix gateway (`…/_matrix/push/v1/notify`).

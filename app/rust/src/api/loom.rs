@@ -588,6 +588,18 @@ impl LoomSession {
         on_rt(async move { c.hide_for_me(&room_id, &item_id).await }).await
     }
 
+    /// Contacts combined or split by hand, as account-data JSON (#111).
+    pub async fn people_links(&self) -> Result<String> {
+        let c = self.inner.clone();
+        on_rt(async move { c.people_links().await }).await
+    }
+
+    /// Replaces the account's manual contact links.
+    pub async fn set_people_links(&self, json: String) -> Result<()> {
+        let c = self.inner.clone();
+        on_rt(async move { c.set_people_links(&json).await }).await
+    }
+
     /// Registers this device's pusher; `gateway` None removes it.
     pub async fn set_pusher(
         &self,

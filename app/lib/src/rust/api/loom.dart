@@ -99,6 +99,9 @@ abstract class LoomSession implements RustOpaqueInterface {
 
   Future<bool> paginateBack({required String roomId, required int count});
 
+  /// Contacts combined or split by hand, as account-data JSON (#111).
+  Future<String> peopleLinks();
+
   Future<void> recover({required String recoveryKey});
 
   Future<String> requestDeviceVerification({required String deviceId});
@@ -144,6 +147,9 @@ abstract class LoomSession implements RustOpaqueInterface {
   Future<void> setLowPriority({required String roomId, required bool on_});
 
   Future<void> setMuted({required String roomId, required bool on_});
+
+  /// Replaces the account's manual contact links.
+  Future<void> setPeopleLinks({required String json});
 
   /// Registers this device's pusher; `gateway` None removes it.
   Future<void> setPusher({

@@ -674,6 +674,12 @@ class MockLoom implements LoomSession, EventAnnotations {
     _updates.add(null);
   }
 
+  String _links = "{}";
+  @override
+  Future<String> peopleLinks() async => _links;
+  @override
+  Future<void> setPeopleLinks(String json) async => _links = json;
+
   @override
   Future<void> setArchived({required String roomId, required bool on}) async {
     final id = _person(roomId);

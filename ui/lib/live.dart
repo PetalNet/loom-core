@@ -227,6 +227,11 @@ class LiveSession implements LoomSession {
   Future<void> redact({required String roomId, required String itemId}) =>
       _act(roomId, itemId, const rust.TimelineAction.redact());
   @override
+  Future<String> peopleLinks() => ready.then((h) => h.peopleLinks());
+  @override
+  Future<void> setPeopleLinks(String json) =>
+      ready.then((h) => h.setPeopleLinks(json: json));
+  @override
   Future<void> hideForMe({
     required String roomId,
     required String itemId,
