@@ -91,7 +91,7 @@ extension LoomContext on BuildContext {
 }
 
 // Until #291 lands, conversation.dart and message_parts.dart still call these
-// forms; #296's phase 2 removes them.
+// forms; #296 step 10.1 to 10.5 removes them, one box each.
 Color muted(BuildContext c) => c.muted;
 Color plate(BuildContext c) => c.plate;
 bool canHover(BuildContext c) => c.canHover;

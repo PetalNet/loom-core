@@ -12,8 +12,8 @@ import "style.dart";
 /// flush to the window edges, holding the phone inbox; the conversation flat
 /// on the window background. The sidebar starts at 384 dp and drags between
 /// 320 and 560 dp.
-// Until #291 lands, conversation.dart imports this form from here; #296's
-// phase 2 removes it.
+// Until #291 lands, conversation.dart imports this form from here; #296
+// step 10.7 removes it.
 bool isWide(BuildContext c) => c.isWide;
 
 class Shell extends HookConsumerWidget {

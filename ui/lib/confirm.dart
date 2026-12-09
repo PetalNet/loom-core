@@ -116,7 +116,7 @@ extension ConfirmDialog on BuildContext {
       false;
 }
 
-// Until #291 lands, conversation.dart calls this form; #296's phase 2
+// Until #291 lands, conversation.dart calls this form; #296 step 10.6
 // removes it.
 Future<bool> confirm(
   BuildContext context, {
