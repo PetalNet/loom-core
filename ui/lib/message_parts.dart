@@ -882,8 +882,10 @@ class DeliveryLine extends StatelessWidget {
           Delivery.read ||
           Delivery.system:
     }
-    // Beeper's "Seen by" line (Parker 12-08): up to two names, then a count.
-    final who = [for (final r in readers) names(r.userId)];
+    // Beeper's "Seen by" line (Parker 12-08): up to two names, then a count
+    // of people, so accounts that share a name count once; the sheet still
+    // lists each account.
+    final who = {for (final r in readers) names(r.userId)}.toList();
     final seen = switch (who) {
       [final a] => a,
       [final a, final b] => "$a and $b",

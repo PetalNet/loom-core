@@ -1247,33 +1247,30 @@ class _ConversationState extends ConsumerState<Conversation> {
     final group = p.routes.any((r) => rooms[r.roomId]?.isDirect == false);
     final direct = p.routes.every((r) => rooms[r.roomId]?.isDirect == true);
     _markRead(list);
-    // Each reader's receipt sits on the newest event they read; show it under
-    // the last of your messages at or before that event, per room.
-    final facesAt = <(String, String), List<ReadReceipt>>{};
-    final lastOwnIn = <String, Event>{};
-    for (final e in list) {
-      if (e.delivery != Delivery.received && e.delivery != Delivery.system) {
-        lastOwnIn[e.roomId] = e;
+    final facesAt = seenAt(list);
+    // Readers' names and photos come from the room's members (#34), in DMs
+    // too: bridge bots and service accounts send receipts, and a DM would
+    // otherwise name each of them after the person ("Seen by Parker and
+    // Parker", Eli 12-08). Once the members are known, only they count.
+    for (final key in facesAt.keys.toList()) {
+      final people = _peopleNow[key.$1];
+      if (people == null) {
+        if (!_people.containsKey(key.$1)) {
+          unawaited(
+            peopleIn(key.$1).then((_) {
+              if (mounted) setState(() {});
+            }),
+          );
+        }
+        continue;
       }
-      final own = lastOwnIn[e.roomId];
-      if (own != null && e.readers.isNotEmpty) {
-        (facesAt[(own.roomId, own.id)] ??= []).addAll(e.readers);
-      }
+      final readers = facesAt[key]!
+        ..retainWhere((r) => people.any((p) => p.userId == r.userId));
+      if (readers.isEmpty) facesAt.remove(key);
     }
     final lastRead = list
         .where((e) => facesAt.containsKey((e.roomId, e.id)))
         .lastOrNull;
-    // Readers' names and photos come from the room's members (#34).
-    if (!direct) {
-      for (final (room, _) in facesAt.keys) {
-        if (_people.containsKey(room)) continue;
-        unawaited(
-          peopleIn(room).then((_) {
-            if (mounted) setState(() {});
-          }),
-        );
-      }
-    }
     ({bool expanded, bool delivery, TapbackEntry? retry}) footer(Event e, List<TapbackEntry> taps) {
       final key = (e.roomId, e.id);
       final open = expanded == key;

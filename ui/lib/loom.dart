@@ -335,6 +335,30 @@ List<ThreadRow> byPinOrder(
   return [for (final (_, _, r) in keyed) r];
 }
 
+/// Who has read each of your messages, keyed by (room, message ID). A
+/// reader's receipt sits on the newest event they read, so it counts under
+/// the last of your messages at or before that event, once per user with
+/// their newest read even when several receipts land in one slot.
+Map<(String, String), List<ReadReceipt>> seenAt(List<Event> list) {
+  final at = <(String, String), Map<String, ReadReceipt>>{};
+  final lastOwnIn = <String, Event>{};
+  for (final e in list) {
+    if (e.delivery != Delivery.received && e.delivery != Delivery.system) {
+      lastOwnIn[e.roomId] = e;
+    }
+    final own = lastOwnIn[e.roomId];
+    if (own == null || e.readers.isEmpty) continue;
+    final readers = at[(own.roomId, own.id)] ??= {};
+    for (final r in e.readers) {
+      final was = readers[r.userId];
+      if (was == null || (r.ts ?? BigInt.zero) > (was.ts ?? BigInt.zero)) {
+        readers[r.userId] = r;
+      }
+    }
+  }
+  return {for (final MapEntry(:key, :value) in at.entries) key: [...value.values]};
+}
+
 /// Maps the core's bridge protocol ID to a Network.
 Network networkOf(String protocol) => switch (protocol.trim().toLowerCase()) {
   "matrix" => Network.matrix,
