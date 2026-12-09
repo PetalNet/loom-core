@@ -2,7 +2,6 @@ import "dart:async";
 
 import "package:material_ui/material_ui.dart";
 
-import "splash.dart";
 import "src/app/theme.dart";
 
 export "package:flutter/foundation.dart"
@@ -22,7 +21,6 @@ export "package:material_symbols_icons/symbols.dart";
 export "package:material_ui/material_ui.dart";
 
 export "loom.dart";
-
 // Moved to src/app/theme.dart and src/components/; #296 step 10.22 deletes this shim.
 export "src/app/theme.dart";
 export "src/components/ago.dart" show clock;
@@ -47,16 +45,3 @@ Future<T?> go<T>(BuildContext c, Widget page) => c.openPage<T>(page);
 TextStyle bubbleText(Color color) =>
     type(16, FontWeight.w400, color).copyWith(height: 21 / 16);
 const bubblePadding = EdgeInsets.symmetric(horizontal: 14, vertical: 10);
-
-class Brand extends StatelessWidget {
-  const new({super.key});
-  @override
-  Widget build(BuildContext c) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      const Knot(size: 28),
-      const SizedBox(width: 10),
-      Text("Loom", style: type(22, FontWeight.w600)),
-    ],
-  );
-}
