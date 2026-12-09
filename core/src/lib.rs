@@ -2366,6 +2366,17 @@ mod tests {
         TimelineEvent::from_plaintext(Raw::from_json(serde_json::value::to_raw_value(&v).unwrap()))
     }
 
+    #[test]
+    fn read_marker_accepts_bridge_event_ids() {
+        use matrix_sdk::ruma::events::fully_read::FullyReadEvent;
+        for id in ["$abc_123:local_bridge", "$abc:discord:1234567890", "$abc:beeper.local"] {
+            let raw = serde_json::json!({"type": "m.fully_read", "content": {"event_id": id}});
+            let parsed: FullyReadEvent = serde_json::from_value(raw).unwrap_or_else(|e| panic!("{id}: {e}"));
+            assert_eq!(parsed.content.event_id.as_str(), id);
+        }
+        assert!(matrix_sdk::ruma::EventId::parse("abc:beeper.local").is_err());
+    }
+
     #[cfg(not(target_family = "wasm"))]
     #[tokio::test]
     async fn preview_tracks_cached_messages_across_trailing_state_without_paginating() {

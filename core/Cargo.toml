@@ -44,3 +44,6 @@ wiremock = { version = "0.6", default-features = false }
 # rejects every /sync response. See vendor/ruma-client-api/src/sync/sync_events/v3.rs.
 [patch.crates-io]
 ruma-client-api = { path = "vendor/ruma-client-api" }
+# Bridges mint event IDs whose part after ":" is not a server name; see
+# vendor/ruma-identifiers-validation/src/event_id.rs.
+ruma-identifiers-validation = { path = "vendor/ruma-identifiers-validation" }
