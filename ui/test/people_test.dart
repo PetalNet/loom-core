@@ -1,7 +1,6 @@
 import "package:checks/checks.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
-import "package:loom_spike/src/rust/api/loom.dart";
 import "package:loom_ui_shell/loom.dart";
 import "package:loom_ui_shell/mock.dart";
 import "package:loom_ui_shell/providers.dart";
@@ -11,15 +10,15 @@ void main() {
   // Each container is one launch of the app; the session's account data
   // outlives it, as the server's does.
   Future<(ProviderContainer, List<Set<String>>)> launch(_Rooms s) async {
-    final c = ProviderContainer.test(
-      overrides: [accountProvider.overrideWithBuild((_, _) => s)],
-    );
-    c
-      ..listen(roomListProvider(s), (_, _) {})
-      ..listen(manualPeopleProvider(s), (_, _) {});
+    final c =
+        ProviderContainer.test(
+            overrides: [accountProvider.overrideWithBuild((_, _) => s)],
+          )
+          ..listen(roomListProvider(s), (_, _) {})
+          ..listen(manualPeopleProvider(s), (_, _) {});
     await c.read(roomListProvider(s).future);
     await c.read(manualPeopleProvider(s).future);
-    return (c, people(c, s));
+    return (c, _people(c, s));
   }
 
   test("combined people stay one person after a reload", () async {
@@ -43,7 +42,7 @@ void main() {
       {"!parker-signal", "!parker-discord"},
       {"!group"},
     ];
-    check(people(c, s)).deepEquals(combined);
+    check(_people(c, s)).deepEquals(combined);
     c.dispose();
 
     final (_, reloaded) = await launch(s);
@@ -59,7 +58,7 @@ void main() {
         .firstWhere((p) => p.routes.any((r) => r.roomId == room));
     await notifier.combine(who("!parker-signal"), who("!parker-discord"));
     await notifier.combine(who("!eli-sms"), who("!parker-discord"));
-    check(people(c, s)).deepEquals([
+    check(_people(c, s)).deepEquals([
       {"!eli-sms", "!eli-gv", "!parker-signal", "!parker-discord"},
       {"!group"},
     ]);
@@ -81,7 +80,7 @@ void main() {
       {"!eli-gv"},
       {"!group"},
     ];
-    check(people(c, s)).deepEquals(apart);
+    check(_people(c, s)).deepEquals(apart);
     c.dispose();
 
     final (c2, reloaded) = await launch(s);
@@ -94,7 +93,7 @@ void main() {
     await c2
         .read(manualPeopleProvider(s).notifier)
         .combine(who("!eli-gv"), who("!eli-sms"));
-    check(people(c2, s)).deepEquals([
+    check(_people(c2, s)).deepEquals([
       {"!eli-sms", "!eli-gv"},
       {"!parker-signal"},
       {"!parker-discord"},
@@ -103,7 +102,7 @@ void main() {
   });
 }
 
-List<Set<String>> people(ProviderContainer c, _Rooms s) => [
+List<Set<String>> _people(ProviderContainer c, _Rooms s) => [
   for (final p in c.read(contactsProvider(s)))
     {for (final r in p.routes) r.roomId},
 ];
