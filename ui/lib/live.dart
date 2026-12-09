@@ -269,12 +269,15 @@ class LiveSession implements LoomSession {
     durationMs: durationMs == null ? null : BigInt.from(durationMs),
   );
 
-  final _http = http.Client();
   @override
-  Future<LinkPreview?> linkPreview({required String url, String? shown}) async {
+  Future<LinkPreview?> linkPreview({
+    required http.Client client,
+    required String url,
+    String? shown,
+  }) async {
     final base = previewService;
     if (base == null) return null;
-    return await fetchLinkPreview(_http, base, url, shown: shown);
+    return await fetchLinkPreview(client, base, url, shown: shown);
   }
 
   @override

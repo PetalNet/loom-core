@@ -575,6 +575,55 @@ final class MediaBytesFamily extends $Family
   String toString() => r'mediaBytesProvider';
 }
 
+/// The app's one HTTP client, closed with the provider container. Tests
+/// override it with a `MockClient`.
+
+@ProviderFor(httpClient)
+final httpClientProvider = HttpClientProvider._();
+
+/// The app's one HTTP client, closed with the provider container. Tests
+/// override it with a `MockClient`.
+
+final class HttpClientProvider
+    extends $FunctionalProvider<http.Client, http.Client, http.Client>
+    with $Provider<http.Client> {
+  /// The app's one HTTP client, closed with the provider container. Tests
+  /// override it with a `MockClient`.
+  HttpClientProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'httpClientProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$httpClientHash();
+
+  @$internal
+  @override
+  $ProviderElement<http.Client> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  http.Client create(Ref ref) {
+    return httpClient(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(http.Client value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<http.Client>(value),
+    );
+  }
+}
+
+String _$httpClientHash() => r'7ec49beae0f15115de79f9aa98dbd250130e26d8';
+
 /// The preview service's card for a link, kept like [mediaBytes].
 
 @ProviderFor(linkPreview)
@@ -635,7 +684,7 @@ final class LinkPreviewProvider
   }
 }
 
-String _$linkPreviewHash() => r'e4f131ad4798af5dec0ccf819f7890f21452930e';
+String _$linkPreviewHash() => r'a96f822aa02bc77b4e9c658b260f2f067f14deae';
 
 /// The preview service's card for a link, kept like [mediaBytes].
 

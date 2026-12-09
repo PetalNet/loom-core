@@ -2,6 +2,7 @@ import "dart:async";
 import "dart:typed_data";
 
 import "package:flutter/services.dart" show rootBundle;
+import "package:http/http.dart" as http;
 
 import "loom.dart";
 
@@ -935,7 +936,11 @@ class MockLoom implements LoomSession, EventAnnotations {
       throw UnsupportedError("Media sending is unavailable in preview.");
   /// Previews for the demo articles; anything else has none.
   @override
-  Future<LinkPreview?> linkPreview({required String url, String? shown}) async {
+  Future<LinkPreview?> linkPreview({
+    required http.Client client,
+    required String url,
+    String? shown,
+  }) async {
     final uri = Uri.parse(url);
     if (uri.host != "www.androidauthority.com") return null;
     return (
