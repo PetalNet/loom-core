@@ -15,6 +15,7 @@ final preview = ValueNotifier<MockLoom?>(null);
 List<Override> previewOverrides(MockLoom session) => [
   accountProvider.overrideWithBuild((_, _) => session),
   cacheStorageProvider.overrideWithValue(null),
+  offlinePreviewProvider.overrideWithValue(true),
   peopleSourceProvider.overrideWith((_) => session.book),
   sharedPhotosProvider.overrideWith(
     (_, personId) => {
