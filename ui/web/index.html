@@ -5,6 +5,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="Loom">
+  <!-- The versioned Rust core, filled in by tool/build_web.sh. -->
+  <meta name="loom-core" content="">
   <meta name="theme-color" content="#0a0a0a">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
@@ -66,21 +68,30 @@
     </div>
   </div>
   <script>
-    // The versioned glue is a classic script with a top-level lexical binding.
-    // Load it once, but retry a failed wasm fetch without redeclaring that binding.
-    window.loomLoadCore = async (root) => {
-      if (!window.wasm_bindgen) {
-        await new Promise((resolve, reject) => {
-          const script = document.createElement('script');
-          script.onload = resolve;
-          script.onerror = () => reject(new Error('Could not load the Loom core script'));
-          script.src = root + '.js';
-          document.head.append(script);
-        });
-        window.wasm_bindgen = wasm_bindgen;
-      }
-      await window.wasm_bindgen({module_or_path: root + '_bg.wasm'});
-    };
+    {
+      // Fetch and compile the core while Dart and skwasm start, instead of
+      // after the first frame (#13). Without the meta tag's path, or when
+      // the early compile fails, loomLoadCore loads the core itself.
+      const early = document.querySelector('meta[name="loom-core"]').content;
+      const earlyModule = early ? WebAssembly.compileStreaming(fetch(early + '_bg.wasm')) : null;
+      earlyModule?.catch(() => {});
+      // The versioned glue is a classic script with a top-level lexical binding.
+      // Load it once, but retry a failed wasm fetch without redeclaring that binding.
+      window.loomLoadCore = async (root) => {
+        if (!window.wasm_bindgen) {
+          await new Promise((resolve, reject) => {
+            const script = document.createElement('script');
+            script.onload = resolve;
+            script.onerror = () => reject(new Error('Could not load the Loom core script'));
+            script.src = root + '.js';
+            document.head.append(script);
+          });
+          window.wasm_bindgen = wasm_bindgen;
+        }
+        const module = root === early ? await earlyModule.catch(() => null) : null;
+        await window.wasm_bindgen({module_or_path: module ?? root + '_bg.wasm'});
+      };
+    }
     // The formation: formation.webm once, then loop.webm, which picks up
     // where it ends and repeats the circulation.
     (() => {
