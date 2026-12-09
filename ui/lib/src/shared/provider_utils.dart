@@ -2,6 +2,8 @@ import "dart:async";
 
 import "package:riverpod_annotation/riverpod_annotation.dart";
 
+Duration? noRetry(int _, Object _) => null;
+
 /// Riverpod helpers every feature shares (#296).
 extension CacheForExtension on Ref {
   /// Keeps a loaded auto-dispose provider for [duration] after its last

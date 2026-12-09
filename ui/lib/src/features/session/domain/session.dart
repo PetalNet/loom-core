@@ -1,0 +1,372 @@
+import "dart:async";
+import "dart:typed_data";
+
+import "package:http/http.dart" as http;
+
+import "../data/dto.dart";
+
+export "../data/dto.dart";
+
+/// What a linked page says about itself (#172). `url` is where the link
+/// ends up, after redirects and without trackers, `removed` names the
+/// trackers taken out, and `image` is downloaded. `lookalike` names the
+/// site a lookalike link imitates; such a preview has no title or image.
+typedef LinkPreview = ({
+  Uri url,
+  List<String> removed,
+  String? lookalike,
+  String? title,
+  String? siteName,
+  Uint8List? image,
+});
+
+abstract interface class LoomSession {
+  String userId();
+  Stream<String> startSync();
+  Stream<List<RoomSummary>> rooms();
+  Stream<List<TimelineEntry>> timeline({required String roomId});
+  Future<bool> paginateBack({required String roomId, required int count});
+
+  /// Fetches the newest events of a room the inbox has no preview or time
+  /// for yet, so its row fills in without being opened.
+  Future<void> fillPreview({required String roomId});
+  Future<void> sendText({required String roomId, required String body});
+
+  /// Shares a location as m.location; [geoUri] is an RFC 5870 `geo:` URI
+  /// and [body] the plain-text fallback other clients show.
+  Future<void> sendLocation({
+    required String roomId,
+    required String body,
+    required String geoUri,
+  });
+  Future<void> react({
+    required String roomId,
+    required String itemId,
+    required String key,
+  });
+  Future<void> edit({
+    required String roomId,
+    required String itemId,
+    required String body,
+  });
+  Future<void> recover({required String recoveryKey});
+  Future<E2eeStatus> e2EeStatus();
+
+  /// Verifying this device against the account's other devices, or null
+  /// when the session has no devices to verify against (the offline
+  /// preview).
+  DeviceVerification? get verification;
+
+  /// Chats decrypted so far while history recovers, as `[done, total]`, or
+  /// null when nothing is recovering.
+  List<int>? historyProgress();
+
+  /// A restored session holds its sync back until the first frame is
+  /// painted (#287); this lets it go. Does nothing once it runs.
+  void resumeAfterPaint();
+
+  /// Messages to notify about while the app is open (#95).
+  Stream<InAppNotice> get notices;
+
+  /// This account's avatar, a source for [mediaBytes].
+  Future<String?> ownAvatar();
+
+  /// Read receipt on the room's newest event; clears its unread count.
+  Future<void> markRead({required String roomId});
+
+  /// Chat-row long-press (stock1, 4). Pin is the `m.favourite` tag, Low is
+  /// `m.lowpriority`, Mute is the room's push rule, and Mark unread sets
+  /// `m.marked_unread`, so each follows the account to other clients.
+  Future<void> setFavourite({required String roomId, required bool on});
+  Future<void> setLowPriority({required String roomId, required bool on});
+
+  /// Beeper's Archive (`com.beeper.inbox.done`); new activity brings the
+  /// chat back to the inbox, as in Beeper.
+  Future<void> setArchived({required String roomId, required bool on});
+
+  /// The account's contacts combined or split by hand, as JSON (#111).
+  Future<String> peopleLinks();
+  Future<void> setPeopleLinks(String json);
+
+  /// The people typing in the room right now, never this account; a new
+  /// list on every change.
+  Stream<List<Typer>> typing({required String roomId});
+
+  /// The people who can be @mentioned in the room, sorted by name: its
+  /// members other than this account and the bridge's bots (#140).
+  Future<List<Typer>> mentionCandidates({required String roomId});
+  Future<void> setMuted({required String roomId, required bool on});
+  Future<void> markUnread({required String roomId});
+
+  /// [itemId] is the original's item ID or, when it has one, its event ID.
+  Future<void> reply({
+    required String roomId,
+    required String itemId,
+    required String body,
+  });
+
+  /// "Delete for me": hides a message on this account's devices only; the
+  /// list lives in account data and nothing is sent to the room.
+  Future<void> hideForMe({required String roomId, required String itemId});
+
+  /// Removes a sent message (redaction) for everyone.
+  Future<void> redact({required String roomId, required String itemId});
+
+  /// Re-sends a failed message with its original transaction ID, so a send
+  /// that actually reached the server is never duplicated.
+  Future<void> retry({required String roomId, required String itemId});
+
+  /// Re-sends this account's failed tapback [key] on the item.
+  Future<void> retryReaction({
+    required String roomId,
+    required String itemId,
+    required String key,
+  });
+
+  /// Drops a failed or queued message that has not gone out.
+  Future<void> cancel({required String roomId, required String itemId});
+  Future<void> sendMedia({
+    required String roomId,
+    required List<int> bytes,
+    required String filename,
+    required String mimetype,
+    String? caption,
+    int? width,
+    int? height,
+
+    /// A video's length, sent as `info.duration`.
+    int? durationMs,
+  });
+
+  /// The preview service's card for a web link (the device never fetches
+  /// the page), or null when it has none or no service is configured.
+  /// [shown] is the domain the message's link text displays, if any.
+  /// [client] is the app's shared HTTP client (`httpClientProvider`).
+  Future<LinkPreview?> linkPreview({
+    required http.Client client,
+    required String url,
+    String? shown,
+  });
+
+  /// Downloaded and decrypted bytes for `MediaInfo.source` or `.thumbnail`.
+  Future<List<int>> mediaBytes({
+    required String source,
+    int? width,
+    int? height,
+  });
+}
+
+/// Reset is a splice replacing the entire vector. Future SDK deltas can enter
+/// here without changing screens, person merging or stream ownership.
+typedef ListEdit<T> = ({int index, int remove, List<T> insert});
+Stream<ListEdit<T>> snapshots<T>(Stream<List<T>> source) =>
+    Stream.multi((sink) {
+      var length = 0;
+      final sub = source.listen(
+        (items) {
+          sink.add((index: 0, remove: length, insert: items));
+          length = items.length;
+        },
+        onError: sink.addError,
+        onDone: sink.close,
+      );
+      sink.onCancel = sub.cancel;
+    });
+
+Stream<List<T>> applyEdits<T>(Stream<ListEdit<T>> edits) =>
+    Stream.multi((sink) {
+      final values = <T>[];
+      final sub = edits.listen(
+        (e) {
+          values.replaceRange(e.index, e.index + e.remove, e.insert);
+          sink.add(List.unmodifiable(values));
+        },
+        onError: sink.addError,
+        onDone: sink.close,
+      );
+      sink.onCancel = sub.cancel;
+    });
+
+enum Network {
+  matrix("Matrix", "matrix.svg", darkBadge: "matrix-dark.svg"),
+  chat("Google Chat", "google-chat.svg"),
+  discord("Discord", "discord.svg"),
+  instagram("Instagram", "instagram.svg"),
+  voice("Google Voice", "google-voice.svg"),
+  messages("Google Messages", "google-messages.svg"),
+  messenger("Messenger", "messenger.svg"),
+  signal("Signal", "signal.svg"),
+  slack("Slack", "slack.svg"),
+  telegram("Telegram", "telegram.svg"),
+  whatsapp("WhatsApp", "whatsapp.svg"),
+  linkedin("LinkedIn", "linkedin.svg"),
+  twitter("X", "x.svg"),
+  bluesky("Bluesky", "bluesky.svg"),
+  imessage("iMessage", "imessage.svg"),
+  irc("IRC", "irc.png"),
+  teams("Microsoft Teams", "teams.svg"),
+  groupme("GroupMe", "groupme.svg"),
+  tumblr("Tumblr", "tumblr-automattic.svg"),
+  line("LINE", "line.svg"),
+  wechat("WeChat", "wechat.svg"),
+  viber("Viber", "viber.svg"),
+
+  // Named bridges without their own mark yet (#99).
+  zulip("Zulip", "generic-matrix-bridge.svg"),
+  twilio("Twilio", "generic-matrix-bridge.svg"),
+  kakaotalk("KakaoTalk", "generic-matrix-bridge.svg"),
+  steam("Steam", "generic-matrix-bridge.svg"),
+  skype("Skype", "generic-matrix-bridge.svg"),
+  tox("Tox", "generic-matrix-bridge.svg"),
+
+  /// A bridge Loom has no mark for yet.
+  bridge("Bridge", "generic-matrix-bridge.svg");
+
+  new(this.label, this.badge, {this.darkBadge});
+
+  final String label;
+  final String badge;
+
+  /// The dark theme's variant, for marks that are black on white.
+  final String? darkBadge;
+}
+
+enum Kind { chats, channels, agents }
+
+/// [bridges] holds bridge bots' management chats: out of Chats, but one
+/// filter away in search (Parker: Beeper hiding them "drives me bananas").
+enum Folder { inbox, archive, low, bridges }
+
+enum Delivery { received, sent, delivered, read, queued, failed, system }
+
+typedef Endpoint = ({String roomId, Network network, String handle});
+typedef Contact = ({String id, String name, List<Endpoint> routes, Kind kind});
+typedef Event = ({
+  String id,
+  String roomId,
+  String body,
+  DateTime time,
+  Delivery delivery,
+  DateTime? readAt,
+
+  /// Who reacted with each key, oldest first.
+  Map<String, List<String>> reactions,
+  MediaInfo? media,
+  ReplyQuote? reply,
+
+  /// Readers whose read receipt sits on this event (their latest read).
+  List<ReadReceipt> readers,
+
+  /// Set when the bridge rejected this message for good (FAIL_PERMANENT):
+  /// its reason, shown instead of "Tap to retry".
+  String? rejected,
+
+  /// This account's reactions by key: sending, sent, delivered, failed or
+  /// failed_permanent.
+  Map<String, String> myReactions,
+
+  /// This account's tapbacks by key with their receipt step (#5).
+  Map<String, Tapback> tapbacks,
+
+  /// The Matrix event ID once the server has it; replies point at it.
+  String? eventId,
+
+  /// A shared location: its RFC 5870 `geo:` URI.
+  String? geo,
+
+  /// The sanitized HTML `formatted_body` of a text, notice or emote, drawn
+  /// instead of [body] when present (#29).
+  String? html,
+
+  /// Who sent it (a Matrix user ID), their display name and avatar (a media
+  /// source for `mediaBytes`); groups show the name and avatar.
+  String? sender,
+  String? senderName,
+  String? senderAvatar,
+});
+typedef ThreadRow = ({
+  Contact contact,
+  Event latest,
+  int unread,
+  bool pinned,
+  Folder folder,
+
+  /// Every room of this row is muted.
+  bool muted,
+});
+
+/// Maps the core's bridge protocol ID to a Network.
+Network networkOf(String protocol) => switch (protocol.trim().toLowerCase()) {
+  "matrix" => Network.matrix,
+  "googlechat" || "gchat" => Network.chat,
+  "gvoice" || "googlevoice" => Network.voice,
+  "gmessages" ||
+  "gmessages-sms" ||
+  "gmessages-rcs" ||
+  "mautrix-gmessages" ||
+  "googlemessages" ||
+  "rcs" ||
+  "sms" => Network.messages,
+  "instagram" || "instagramgo" => Network.instagram,
+  "discord" || "discordgo" => Network.discord,
+  "facebook" || "facebookgo" || "meta" || "messenger" => Network.messenger,
+  "signal" || "signalgo" => Network.signal,
+  "slack" || "slackgo" => Network.slack,
+  "telegram" || "telegramgo" => Network.telegram,
+  "whatsapp" => Network.whatsapp,
+  "linkedin" => Network.linkedin,
+  "twitter" || "twittergo" || "x" => Network.twitter,
+  "bluesky" || "bsky" => Network.bluesky,
+  "imessage" || "imessagego" || "bluebubbles" => Network.imessage,
+  "irc" || "heisenbridge" => Network.irc,
+  "msteams" || "teams" || "go.mau.fi/mautrix-teams" => Network.teams,
+  "groupme" => Network.groupme,
+  "tumblr" => Network.tumblr,
+  "line" => Network.line,
+  "wechat" => Network.wechat,
+  "viber" => Network.viber,
+  "zulip" => Network.zulip,
+  "twilio" || "go.mau.fi/mautrix-twilio" => Network.twilio,
+  "kakaotalk" || "github.com/bfdev/mautrix-kakaotalk" => Network.kakaotalk,
+  "steam" => Network.steam,
+  "skype" => Network.skype,
+  "tox" => Network.tox,
+  _ => Network.bridge,
+};
+
+/// A Beeper on-device bridge's room: the server has no timeline (#146).
+String onAnotherDevice(String network) =>
+    "${networkOf(network).label} messages are on another device";
+
+/// Some bridges put HTML-escaped text in the plain `body` (Google Chat sends
+/// `&lt;name@x&gt;`). Decode the five XML entities once, `&amp;` last, so a
+/// literal "&amp;lt;" stays "&lt;".
+String plain(String body) => !body.contains("&")
+    ? body
+    : body
+          .replaceAll("&lt;", "<")
+          .replaceAll("&gt;", ">")
+          .replaceAll("&quot;", '"')
+          .replaceAll("&#39;", "'")
+          .replaceAll("&#x27;", "'")
+          .replaceAll("&amp;", "&");
+
+/// Optional event relations not exposed by the spike DTO. Keys are room + event.
+/// The emoji comparison with another device of this account (#48).
+abstract interface class DeviceVerification {
+  /// A request another device sent, if one is waiting.
+  Future<String?> incomingVerification();
+  Future<String> requestSelfVerification();
+  Future<VerificationSnapshot> verificationState({required String flowId});
+
+  /// ConfirmMatch must come from a person comparing all three numbers, never
+  /// a timer.
+  Future<void> verificationAction({
+    required String flowId,
+    required VerificationAction action,
+  });
+}
+
+abstract interface class EventAnnotations {
+  DateTime? readTime(String room, String event);
+}

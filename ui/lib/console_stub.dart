@@ -1,6 +1,2 @@
-/// Prints [report] in one piece.
-void consoleError(String report) {
-  // The deliberate channel for crash reports in release builds.
-  // ignore: avoid_print
-  print(report);
-}
+// Moved to src/shared/console_stub.dart; #296 step 10.15 deletes this shim.
+export "src/shared/console_stub.dart";
