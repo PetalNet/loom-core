@@ -68,7 +68,8 @@ class MatrixPhoto extends HookWidget {
     final px = size <= 48 ? 96 : (size * 2).round();
     final key = "$src@$px";
     final cached = src == null ? null : _photos[key];
-    final got = useState<Uint8List?>(cached);
+    // The photo downloaded here, with the source it is of.
+    final got = useState<(String, Uint8List)?>(null);
     useEffect(() {
       if (src == null || cached != null) return null;
       var alive = true;
@@ -81,13 +82,16 @@ class MatrixPhoto extends HookWidget {
               if (bytes == null || bytes.isEmpty) return;
               final b = Uint8List.fromList(bytes);
               _photos[key] = b;
-              if (alive) got.value = b;
+              if (alive) got.value = (key, b);
             })
             .catchError((Object e) => trace("avatar: $e")),
       );
       return () => alive = false;
     }, [key]);
-    final bytes = got.value;
+    // The element can outlive its source, so [got] may hold another
+    // source's photo, or nothing when that one failed while this one is
+    // already cached.
+    final bytes = cached ?? (got.value?.$1 == key ? got.value?.$2 : null);
     final photo = bytes == null
         ? null
         : Image.memory(
