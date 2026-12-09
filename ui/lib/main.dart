@@ -131,7 +131,7 @@ class LoomApp extends HookConsumerWidget {
   }
 }
 
-class _AccountHome extends ConsumerWidget {
+class _AccountHome extends HookConsumerWidget {
   const new({this.room, this.settings = false});
   final String? room;
   final bool settings;
@@ -140,11 +140,16 @@ class _AccountHome extends ConsumerWidget {
     final account = ref.watch(accountProvider);
     final session = account.value;
     final actions = ref.read(accountProvider.notifier);
-    if (session is LiveSession && session.resolved == null) {
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => session.resumeAfterPaint(),
-      );
-    }
+    // A restored session resumes once its first frame is painted: scheduled
+    // once per session, not from every build (#287).
+    useEffect(() {
+      if (session is LiveSession && session.resolved == null) {
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => session.resumeAfterPaint(),
+        );
+      }
+      return null;
+    }, [session]);
     return account.isLoading
         ? const Splash()
         : session == null
