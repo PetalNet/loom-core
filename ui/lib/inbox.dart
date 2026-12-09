@@ -20,6 +20,7 @@ import "photo.dart";
 import "providers.dart";
 import "shell.dart";
 import "style.dart";
+import "web_notify.dart";
 
 /// A pin's short label: a person's first name, but a whole group name
 /// ("diddyblud, 26096" must not become "diddyblud,").
@@ -205,6 +206,8 @@ class Inbox extends HookConsumerWidget {
       final rooms = r.contact.routes.map((e) => e.roomId).toList();
       try {
         for (final id in rooms) {
+          // Read from here: its notifications go too.
+          if (picked == ChatAction.read && r.unread > 0) closeNotices(id);
           await switch (picked) {
             ChatAction.pin => session.setFavourite(roomId: id, on: !r.pinned),
             ChatAction.mute => session.setMuted(roomId: id, on: !r.muted),

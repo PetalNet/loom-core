@@ -10,6 +10,8 @@ bool get tabInBackground => false;
 void showNotice({
   required String title,
   required String body,
-  required String tag,
+  required String room,
   required void Function() onClick,
 }) {}
+
+void closeNotices(String room) {}
