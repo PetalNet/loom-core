@@ -544,6 +544,7 @@ class _ConversationState extends ConsumerState<Conversation> {
   Event? reactTo;
   final field = FocusNode();
   final emojiMenu = MenuController();
+  final GlobalKey _emojiButton = GlobalKey();
 
   /// The emoji popover's focus while open, so Esc reaches it first.
   final _emojiFocus = FocusNode(debugLabel: "emoji popover");
@@ -943,7 +944,11 @@ class _ConversationState extends ConsumerState<Conversation> {
     field.requestFocus();
   }
 
-  void openEmoji(Event? e) {
+  /// Opens the emoji picker: typing when [e] is null, else reacting to [e].
+  /// On wide layouts the picker is a popover, beside [at] (a message's React
+  /// button, in global coordinates) when given, else above the composer's
+  /// emoji button.
+  void openEmoji(Event? e, {Rect? at}) {
     field.unfocus();
     final popover = isWide(context);
     setState(() {
@@ -951,12 +956,38 @@ class _ConversationState extends ConsumerState<Conversation> {
       attaching = false;
       reactTo = e;
     });
-    if (popover) emojiMenu.open();
+    if (popover) emojiMenu.open(position: at == null ? null : _besides(at));
     // The composer gives up focus, so the picker takes it and Esc reaches
     // the picker before the composer's own Esc.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_emojiFocus.context != null) _emojiFocus.requestFocus();
     });
+  }
+
+  /// Where the emoji popover goes beside [at], relative to the composer's
+  /// emoji button that anchors it: the side of [at] with room, top-aligned
+  /// with it, or bottom-aligned when that would run off the bottom.
+  Offset? _besides(Rect at) {
+    final anchor = _emojiButton.currentContext?.findRenderObject();
+    final screen = Overlay.of(context).context.findRenderObject();
+    if (anchor is! RenderBox || screen is! RenderBox) return null;
+    const edge = 12.0;
+    const gap = 4.0;
+    const s = emojiPopoverSize;
+    final area = (Offset.zero & screen.size).deflate(edge);
+    final rect = Rect.fromPoints(
+      screen.globalToLocal(at.topLeft),
+      screen.globalToLocal(at.bottomRight),
+    );
+    var x = rect.right + gap;
+    if (x + s.width > area.right) x = rect.left - gap - s.width;
+    var y = rect.top;
+    if (y + s.height > area.bottom) y = rect.bottom - s.height;
+    final topLeft = Offset(
+      x.clamp(area.left, math.max(area.left, area.right - s.width)),
+      y.clamp(area.top, math.max(area.top, area.bottom - s.height)),
+    );
+    return topLeft - screen.globalToLocal(anchor.localToGlobal(Offset.zero));
   }
 
   /// Whether [e]'s network takes reactions (#35); unknown rooms do.
@@ -975,11 +1006,12 @@ class _ConversationState extends ConsumerState<Conversation> {
     widget.tick();
     final box = bubble.findRenderObject()! as RenderBox;
     final own = e.delivery != Delivery.received;
+    final from = box.localToGlobal(Offset.zero) & box.size;
     final picked = await showMessageMenu(
       context,
       event: e,
       own: own,
-      from: box.localToGlobal(Offset.zero) & box.size,
+      from: from,
       reactions: _reacts(e),
     );
     if (!mounted) return;
@@ -1010,7 +1042,7 @@ class _ConversationState extends ConsumerState<Conversation> {
           ),
         );
       case MessageAction.moreReactions:
-        openEmoji(e);
+        openEmoji(e, at: from);
       case MessageAction.edit:
         edit(e);
       case MessageAction.delete:
@@ -1587,7 +1619,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                                                     rooms[e.roomId]?.reactions ==
                                                         false
                                                     ? null
-                                                    : () => openEmoji(e),
+                                                    : (at) => openEmoji(e, at: at),
                                                 onReply: () => startReply(e),
                                                 onMore: () => react(e, bubble),
                                                 child: GestureDetector(
@@ -2323,6 +2355,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                                       ),
                                     ],
                                     child: IconButton(
+                                      key: _emojiButton,
                                       tooltip: panel && !widePicker
                                           ? "Keyboard"
                                           : "Emoji",
@@ -3632,8 +3665,9 @@ class _HoverActions extends HookWidget {
   });
   final bool own;
 
+  /// Gets the React button's global rect, for the picker to open beside.
   /// Null where the network takes no reactions (#35).
-  final VoidCallback? onReact;
+  final ValueChanged<Rect>? onReact;
   final VoidCallback onReply;
   final VoidCallback onMore;
   final Widget child;
@@ -3662,7 +3696,16 @@ class _HoverActions extends HookWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (onReact case final react?)
-              action(Symbols.add_reaction_rounded, "React", react),
+              Builder(
+                builder: (b) => action(
+                  Symbols.add_reaction_rounded,
+                  "React",
+                  () {
+                    final box = b.findRenderObject()! as RenderBox;
+                    react(box.localToGlobal(Offset.zero) & box.size);
+                  },
+                ),
+              ),
             action(Symbols.reply_rounded, "Reply", onReply),
             action(Symbols.more_vert_rounded, "More", onMore),
           ],
@@ -3690,7 +3733,7 @@ class _HoverActions extends HookWidget {
     super.debugFillProperties(properties);
     properties
       ..add(DiagnosticsProperty<bool>("own", own))
-      ..add(ObjectFlagProperty<VoidCallback?>.has("onReact", onReact))
+      ..add(ObjectFlagProperty<ValueChanged<Rect>?>.has("onReact", onReact))
       ..add(ObjectFlagProperty<VoidCallback>.has("onReply", onReply))
       ..add(ObjectFlagProperty<VoidCallback>.has("onMore", onMore));
   }
