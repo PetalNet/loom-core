@@ -16,7 +16,10 @@ pub(crate) fn init() {
     } else if on("debug") {
         "warn,loom_core=debug,rust_lib_loom_spike=debug"
     } else {
-        "warn"
+        // One warning pair per undecryptable event floods the console of a
+        // session that hasn't entered its recovery key yet; `?debug=1`
+        // still shows them.
+        "warn,matrix_sdk_crypto::machine=error,matrix_sdk::event_cache::redecryptor=error"
     };
     let _ = tracing_subscriber::registry()
         .with(
