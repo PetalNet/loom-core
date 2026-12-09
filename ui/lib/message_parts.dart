@@ -188,9 +188,19 @@ class MediaView extends HookWidget {
         },
       ),
     );
+    // A hairline on the tile's own shape, so a near-black photo in dark mode
+    // or a near-white one in light still reads as a photo (Eli 12-08), while
+    // photos stay rounded media, not bubble wrapped (Parker 12-04).
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),
-      child: tile,
+      child: DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          border: Border.all(color: Theme.of(c).colorScheme.outlineVariant),
+          borderRadius: BorderRadius.circular(radius),
+        ),
+        child: tile,
+      ),
     );
   }
 
