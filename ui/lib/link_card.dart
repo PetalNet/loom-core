@@ -1,11 +1,11 @@
 // The link card under a message with a web link (#172, Parker's playground
 // revision 6): an M3 filled card tinted from the preview image, the image at
-// 1.91:1, the page title, and a source row with the site's icon (Eli 12-09), the domain
-// and the path. The preview comes from the preview service, never the device.
-// When the service removed trackers or the link redirects to another site, a
-// shield on the source row opens compact details in place. A lookalike site
-// gets an error banner instead of a preview, and opening it takes a second
-// tap ("Open anyway").
+// 1.91:1, the page title, and a source row with the site's icon (else a link
+// glyph), the domain and the path. The preview comes from the preview service,
+// never the device. When the service removed trackers or the link redirects to
+// another site, a shield on the source row opens compact details in place. A
+// lookalike site gets an error banner instead of a preview, and opening it
+// takes a second tap ("Open anyway").
 import "dart:async";
 import "dart:ui" as ui;
 
@@ -162,7 +162,8 @@ class LinkCard extends HookConsumerWidget {
                             spacing: 8,
                             children: [
                               // The site's icon, not the preview image
-                              // again (Eli 12-09); nothing without one.
+                              // again; the link glyph without one (Eli
+                              // 12-09).
                               if (data.icon case final icon?)
                                 ClipRRect(
                                   borderRadius: BorderRadius.circular(4),
@@ -172,6 +173,12 @@ class LinkCard extends HookConsumerWidget {
                                     height: 20,
                                     fit: BoxFit.contain,
                                   ),
+                                )
+                              else
+                                Icon(
+                                  Symbols.link_rounded,
+                                  size: 20,
+                                  color: muted,
                                 ),
                               Expanded(
                                 child: Text.rich(
