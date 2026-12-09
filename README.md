@@ -3,7 +3,7 @@
 Is a Rust core on matrix-rust-sdk, exposed to Flutter through flutter_rust_bridge v2, a viable base for Loom? This repo is the spike that tests it.
 
 - `core/` holds `loom-core`, a UI-agnostic facade over `matrix-sdk` 0.20.0 and `matrix-sdk-ui` 0.20.0. It covers SyncService/RoomListService on MSC4186, Timeline, E2EE (sqlite crypto store) and Beeper's email-code → JWT login. `core/examples/cli.rs` drives it headlessly.
-- `app/` is a minimal Flutter Android app (`dev.petalnet.loom_spike`). `app/rust/src/api/loom.rs` is the FRB 2.13.0 surface, and `lib/main.dart` has the login, room list and room pages.
+- `app/` is the core's Flutter package, `loom_spike`, which `ui/` depends on. `app/rust/src/api/loom.rs` is the FRB 2.13.0 surface, and `app/lib/src/rust` holds its generated bindings. The spike's own Android app and screens are gone; `ui/` is the app.
 
 ## Phase 1 recommendation
 
@@ -53,8 +53,8 @@ The browser's Rust console defaults to warnings and errors. Reload with `?debug=
 
 - CI and the `.137` FHS shell use Flutter 3.50.1 (Dart 3.14.0), NDK 28.2.13676358 and rustup. `app/rust/rust-toolchain.toml` selects Rust 1.100.1 and the cross targets. No native-assets experiment flag is necessary.
 - `cargo install flutter_rust_bridge_codegen@2.13.0`. Then `cd app && flutter_rust_bridge_codegen generate` after editing `rust/src/api/`.
-- `cd app && flutter build apk --release --target-platform android-x64` builds for the emulator. Use `android-arm64` for phones.
-- Rust is built by `app/hook/build.dart`, the FRB 2.13.0 `--integration-backend native-assets` hook. Flutter invokes it for the app or for a downstream package that depends on `loom_spike`. No Cargokit, Gradle Rust plugin, cargo-ndk, generated API change or custom Dart loader is required. On hosts with multiple NDKs, set `ANDROID_NDK_HOME` to the pinned NDK so Flutter's hook compiler matches Gradle's `ndkVersion`. The locked Rust builder uses the app's minimum Android API (24) with the NDK's Clang wrappers.
+- `cd ui && bash tool/build_apk.sh android-x64` builds a release APK for the emulator. Use `android-arm64` for phones. `ui/tool/build_web.sh` builds the web release.
+- Rust is built by `app/hook/build.dart`, the FRB 2.13.0 `--integration-backend native-assets` hook. Flutter invokes it when building `ui/`, which depends on `loom_spike`. No Cargokit, Gradle Rust plugin, cargo-ndk, generated API change or custom Dart loader is required. On hosts with multiple NDKs, set `ANDROID_NDK_HOME` to the pinned NDK so Flutter's hook compiler matches Gradle's `ndkVersion`. The locked Rust builder uses the app's minimum Android API (24) with the NDK's Clang wrappers.
 - TLS: reqwest 0.13 defaults to rustls-platform-verifier, which needs a JNI init on Android. The spike avoids that by trusting the bundled `webpki-root-certs` only. Phase 1 should do the JNI init instead, which is the Element X approach.
 
 ## Gotchas
@@ -62,4 +62,3 @@ The browser's Rust console defaults to warnings and errors. Reload with `?debug=
 - With FRB, keep opaque types thin (`Arc<LoomClient>`) and their methods `&self`. An auto-opaque type is an `RwLock`, and holding it across `.await` serialises calls.
 - All matrix-sdk work runs on the core's own tokio runtime (`loom_core::runtime()`).
 - The session token is stored in plaintext `session.json` in the app's private directory. That is spike-only; Phase 1 should use Android Keystore.
-- In the spike UI, the composer only appears in rooms whose name starts with "Loom spike", so it can't post to real chats.
