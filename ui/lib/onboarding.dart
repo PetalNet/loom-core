@@ -8,6 +8,8 @@ import "package:hooks_riverpod/hooks_riverpod.dart";
 
 import "providers.dart";
 import "splash.dart";
+import "src/features/session/data/saved_identity.dart"
+    if (dart.library.js_interop) "src/features/session/data/saved_identity_web.dart";
 import "style.dart";
 import "verify_sheet.dart";
 
@@ -28,7 +30,14 @@ class VerifyGate extends HookConsumerWidget {
       [s],
     );
     final status = useFuture(checked, preserveState: false);
-    final device = status.data?.deviceId;
+    // The saved session record names this device before the core answers,
+    // so a device already verified or skipped opens straight to the inbox
+    // (#13).
+    final saved = useMemoized(
+      () => savedUserId() == s.userId() ? savedDeviceId() : null,
+      [s],
+    );
+    final device = status.data?.deviceId ?? saved;
     final key = device == null || device.isEmpty
         ? null
         : "onboarding.verify.${s.userId()}.$device";

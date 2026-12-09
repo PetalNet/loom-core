@@ -56,12 +56,60 @@ final class DeviceSettingsProvider
 
 String _$deviceSettingsHash() => r'35dd8076d2689f7a17a9f860f0b55ce3782c2655';
 
-/// Null when no device settings are injected (tests): nothing is persisted.
+/// Null on native, and on a web browser that couldn't make a key.
+
+@ProviderFor(cacheSeal)
+final cacheSealProvider = CacheSealProvider._();
+
+/// Null on native, and on a web browser that couldn't make a key.
+
+final class CacheSealProvider
+    extends $FunctionalProvider<CacheSeal?, CacheSeal?, CacheSeal?>
+    with $Provider<CacheSeal?> {
+  /// Null on native, and on a web browser that couldn't make a key.
+  CacheSealProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'cacheSealProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$cacheSealHash();
+
+  @$internal
+  @override
+  $ProviderElement<CacheSeal?> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  CacheSeal? create(Ref ref) {
+    return cacheSeal(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(CacheSeal? value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<CacheSeal?>(value),
+    );
+  }
+}
+
+String _$cacheSealHash() => r'736fa24f009936455ca02cbe5a971bd0d60c7b29';
+
+/// Null when no device settings are injected (tests), or on a web browser
+/// without a [CacheSeal]: nothing is persisted.
 
 @ProviderFor(cacheStorage)
 final cacheStorageProvider = CacheStorageProvider._();
 
-/// Null when no device settings are injected (tests): nothing is persisted.
+/// Null when no device settings are injected (tests), or on a web browser
+/// without a [CacheSeal]: nothing is persisted.
 
 final class CacheStorageProvider
     extends
@@ -71,7 +119,8 @@ final class CacheStorageProvider
           Storage<String, String>?
         >
     with $Provider<Storage<String, String>?> {
-  /// Null when no device settings are injected (tests): nothing is persisted.
+  /// Null when no device settings are injected (tests), or on a web browser
+  /// without a [CacheSeal]: nothing is persisted.
   CacheStorageProvider._()
     : super(
         from: null,
@@ -106,4 +155,4 @@ final class CacheStorageProvider
   }
 }
 
-String _$cacheStorageHash() => r'90d20939c2f099f6867f2769aaba28c71e5eb55c';
+String _$cacheStorageHash() => r'562478f7747f4e15152b5884f0a76d4611f9f05d';

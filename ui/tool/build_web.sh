@@ -36,7 +36,9 @@ revision=$(cd "$pkg" && sha256sum "${files[@]}" | sha256sum | cut -d' ' -f1)
 # the versioned path, so a console stack from the live site maps back to
 # Dart; browsers fetch them only for devtools.
 n=$(git rev-list --first-parent --count HEAD)
-flutter build web --release --wasm --source-maps --dart-define="LOOM_CORE_REV=$revision" \
+# The renderer comes from this site, not gstatic: the service worker already
+# precaches it, and a cold start needs no second connection (#13).
+flutter build web --release --wasm --source-maps --no-web-resources-cdn --dart-define="LOOM_CORE_REV=$revision" \
   --build-name "0.1.$n" --build-number "$n" --dart-define="GIT_SHA=$(git rev-parse HEAD)"
 # Flutter also copies any old local web/pkg. Never ship that accidental pair.
 rm -rf build/web/pkg
@@ -47,6 +49,26 @@ done
 
 # Both renderers must resolve their entrypoint from the same Flutter build.
 cd build/web
+# Flutter loads every font in the manifest before main() and the service
+# worker precaches them all. Loom draws only the Rounded symbols (style.dart),
+# and icon tree-shaking skips unused families, so the Outlined and Sharp ones
+# would ship whole: 19 MB on every cold start (#13).
+if grep -rhoE --include='*.dart' 'Symbols\.[a-z0-9_]+' ../../lib | grep -v '_rounded$'; then
+  echo "Use the _rounded symbols; the other families are not shipped" >&2
+  exit 1
+fi
+python3 - <<'PY'
+import json, pathlib
+manifest = pathlib.Path("assets/FontManifest.json")
+unused = {f"packages/material_symbols_icons/MaterialSymbols{v}" for v in ("Outlined", "Sharp")}
+fonts = json.loads(manifest.read_text())
+assert unused <= {f["family"] for f in fonts}, "material_symbols_icons renamed its families"
+for f in fonts:
+    if f["family"] in unused:
+        for a in f["fonts"]:
+            pathlib.Path("assets", a["asset"]).unlink()
+manifest.write_text(json.dumps([f for f in fonts if f["family"] not in unused]))
+PY
 app=$(sha256sum main.dart.* | sha256sum | cut -d' ' -f1)
 mkdir -p "app/$app"
 mv main.dart.* "app/$app/"

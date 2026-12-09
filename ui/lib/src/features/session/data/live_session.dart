@@ -21,6 +21,9 @@ class LiveSession implements LoomSession, DeviceVerification {
       _user = session.userId();
   new _restoring(this._user) {
     _paint = Completer<void>();
+    // Load the core alongside Flutter's first frame; only the restore,
+    // which reads the store on the main thread, waits for the paint (#13).
+    _init.ignore();
     ready = _paint!.future.then((_) => _restoreHandle()).then((session) {
       if (session == null || session.userId() != _user) {
         throw StateError("Saved account changed during restore");
