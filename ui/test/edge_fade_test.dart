@@ -5,7 +5,7 @@ import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:loom_ui_shell/conversation.dart";
 import "package:loom_ui_shell/inbox.dart";
 import "package:loom_ui_shell/mock.dart";
-import "package:loom_ui_shell/providers.dart";
+import "package:loom_ui_shell/preview.dart";
 import "package:loom_ui_shell/style.dart";
 
 void main() {
@@ -14,7 +14,7 @@ void main() {
     addTearDown(() => t.binding.setSurfaceSize(null));
     await t.pumpWidget(
       ProviderScope(
-        overrides: [accountProvider.overrideWithBuild((_, _) => session)],
+        overrides: [...previewOverrides(session)],
         child: MaterialApp(home: home),
       ),
     );

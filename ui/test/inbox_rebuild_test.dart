@@ -5,7 +5,7 @@ import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:loom_ui_shell/inbox.dart";
 import "package:loom_ui_shell/main.dart";
 import "package:loom_ui_shell/mock.dart";
-import "package:loom_ui_shell/providers.dart";
+import "package:loom_ui_shell/preview.dart";
 
 void main() {
   // #287: a finger on one chat row, such as the start of every scroll,
@@ -15,7 +15,7 @@ void main() {
   ) async {
     await t.pumpWidget(
       ProviderScope(
-        overrides: [accountProvider.overrideWithBuild((_, _) => MockLoom())],
+        overrides: [...previewOverrides(MockLoom())],
         child: const LoomApp(),
       ),
     );

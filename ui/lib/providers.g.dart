@@ -229,7 +229,7 @@ final class AccountProvider
   Account create() => Account();
 }
 
-String _$accountHash() => r'991c221c975812a5db17f4be5047424a0f17781b';
+String _$accountHash() => r'aa804e5758b4d4ad4e70c89a28fb88ef94b54a91';
 
 abstract class _$Account extends $AsyncNotifier<LoomSession?> {
   FutureOr<LoomSession?> build();
@@ -915,7 +915,7 @@ final class RoomListProvider
   }
 }
 
-String _$roomListHash() => r'7c49f0a8d39533b40ee88468f6508b9fd15d7bc2';
+String _$roomListHash() => r'8e30c59161c82ac3ab653805d0fe3810eb4e644c';
 
 /// The room list, cached on the device so the inbox paints before sync.
 
@@ -970,6 +970,160 @@ abstract class _$RoomList extends $StreamNotifier<IList<RoomSummary>> {
   }
 }
 
+/// The people the inbox starts from before manual links. The live client
+/// has no address book, so people come from its rooms; the offline preview
+/// overrides this with its fixture book.
+
+@ProviderFor(peopleSource)
+final peopleSourceProvider = PeopleSourceProvider._();
+
+/// The people the inbox starts from before manual links. The live client
+/// has no address book, so people come from its rooms; the offline preview
+/// overrides this with its fixture book.
+
+final class PeopleSourceProvider
+    extends $FunctionalProvider<PeopleBook, PeopleBook, PeopleBook>
+    with $Provider<PeopleBook> {
+  /// The people the inbox starts from before manual links. The live client
+  /// has no address book, so people come from its rooms; the offline preview
+  /// overrides this with its fixture book.
+  PeopleSourceProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'peopleSourceProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$peopleSourceHash();
+
+  @$internal
+  @override
+  $ProviderElement<PeopleBook> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  PeopleBook create(Ref ref) {
+    return peopleSource(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(PeopleBook value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<PeopleBook>(value),
+    );
+  }
+}
+
+String _$peopleSourceHash() => r'cb899ff5e20e872f735e7ba31c649a6b6b6ebcd9';
+
+/// Photos shared with a person, by asset ID with their labels, or null when
+/// the client has no media history to show (the live client today). The
+/// offline preview overrides it.
+
+@ProviderFor(sharedPhotos)
+final sharedPhotosProvider = SharedPhotosFamily._();
+
+/// Photos shared with a person, by asset ID with their labels, or null when
+/// the client has no media history to show (the live client today). The
+/// offline preview overrides it.
+
+final class SharedPhotosProvider
+    extends
+        $FunctionalProvider<
+          Map<String, String>?,
+          Map<String, String>?,
+          Map<String, String>?
+        >
+    with $Provider<Map<String, String>?> {
+  /// Photos shared with a person, by asset ID with their labels, or null when
+  /// the client has no media history to show (the live client today). The
+  /// offline preview overrides it.
+  SharedPhotosProvider._({
+    required SharedPhotosFamily super.from,
+    required String super.argument,
+  }) : super(
+         retry: null,
+         name: r'sharedPhotosProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$sharedPhotosHash();
+
+  @override
+  String toString() {
+    return r'sharedPhotosProvider'
+        ''
+        '($argument)';
+  }
+
+  @$internal
+  @override
+  $ProviderElement<Map<String, String>?> $createElement(
+    $ProviderPointer pointer,
+  ) => $ProviderElement(pointer);
+
+  @override
+  Map<String, String>? create(Ref ref) {
+    final argument = this.argument as String;
+    return sharedPhotos(ref, argument);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(Map<String, String>? value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<Map<String, String>?>(value),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is SharedPhotosProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$sharedPhotosHash() => r'2346436cbc2f7b392f0018c6382670e26e36fd20';
+
+/// Photos shared with a person, by asset ID with their labels, or null when
+/// the client has no media history to show (the live client today). The
+/// offline preview overrides it.
+
+final class SharedPhotosFamily extends $Family
+    with $FunctionalFamilyOverride<Map<String, String>?, String> {
+  SharedPhotosFamily._()
+    : super(
+        retry: null,
+        name: r'sharedPhotosProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  /// Photos shared with a person, by asset ID with their labels, or null when
+  /// the client has no media history to show (the live client today). The
+  /// offline preview overrides it.
+
+  SharedPhotosProvider call(String personId) =>
+      SharedPhotosProvider._(argument: personId, from: this);
+
+  @override
+  String toString() => r'sharedPhotosProvider';
+}
+
 /// Contacts combined or split by hand (#111), cached so the inbox paints
 /// them merged before the account data loads.
 
@@ -1018,7 +1172,7 @@ final class ManualPeopleProvider
   }
 }
 
-String _$manualPeopleHash() => r'3936b09995a6d905170c41017518bf4121fa3845';
+String _$manualPeopleHash() => r'40881253c4feee0075ea5c2d76a1c67a82b26294';
 
 /// Contacts combined or split by hand (#111), cached so the inbox paints
 /// them merged before the account data loads.
@@ -1385,7 +1539,7 @@ final class TimelineProvider
   }
 }
 
-String _$timelineHash() => r'c79e9ba1eccc1d7c429f393289b6e1f95a62b4ef';
+String _$timelineHash() => r'f7781bcb2fbc890a6708ee000345dda355559cf1';
 
 /// One room's timeline; the newest 60 events are cached for offline opening.
 

@@ -13,7 +13,6 @@ import "package:shared_preferences/shared_preferences.dart";
 import "debug.dart";
 import "live.dart";
 import "loom.dart";
-import "mock.dart";
 import "push.dart";
 
 part "providers.g.dart";
@@ -148,8 +147,6 @@ class Account extends _$Account {
     _leases.clear();
     state = AsyncData(next);
   }
-
-  void preview() => replace(MockLoom(typingDemo: true));
 }
 
 @Riverpod(keepAlive: true)
@@ -309,19 +306,17 @@ class RoomList extends _$RoomList {
   @override
   Stream<IList<RoomSummary>> build(LoomSession session) {
     _retainSession(ref, session);
-    if (session is! MockLoom) {
-      if (ref.watch(cacheStorageProvider) case final storage?) {
-        persist(
-          storage,
-          key: "rooms.${session.userId()}",
-          options: _cache,
-          encode: (rooms) => jsonEncode([for (final r in rooms) _room(r)]),
-          decode: (raw) => [
-            for (final m in jsonDecode(raw) as List)
-              _roomFrom(m as Map<String, Object?>),
-          ].lock,
-        );
-      }
+    if (ref.watch(cacheStorageProvider) case final storage?) {
+      persist(
+        storage,
+        key: "rooms.${session.userId()}",
+        options: _cache,
+        encode: (rooms) => jsonEncode([for (final r in rooms) _room(r)]),
+        decode: (raw) => [
+          for (final m in jsonDecode(raw) as List)
+            _roomFrom(m as Map<String, Object?>),
+        ].lock,
+      );
     }
     final ready = Completer<void>();
     ref.listen(syncStatusProvider(session), (_, status) {
@@ -408,10 +403,20 @@ RoomSummary _roomFrom(Map<String, Object?> m) => RoomSummary(
   ],
 );
 
+/// The people the inbox starts from before manual links. The live client
+/// has no address book, so people come from its rooms; the offline preview
+/// overrides this with its fixture book.
+@riverpod
+PeopleBook peopleSource(Ref ref) => PeopleBook([], {}, {}, fromRooms: true);
+
+/// Photos shared with a person, by asset ID with their labels, or null when
+/// the client has no media history to show (the live client today). The
+/// offline preview overrides it.
+@riverpod
+Map<String, String>? sharedPhotos(Ref ref, String personId) => null;
+
 PeopleBook _book(Ref ref, LoomSession session) {
-  final b = session is MockLoom
-      ? session.book
-      : PeopleBook([], {}, {}, fromRooms: true);
+  final b = ref.watch(peopleSourceProvider);
   return PeopleBook(
     b.contacts,
     b.pins,
@@ -428,16 +433,14 @@ class ManualPeople extends _$ManualPeople {
   @override
   Future<PeopleLinks> build(LoomSession session) async {
     _retainSession(ref, session);
-    if (session is! MockLoom) {
-      if (ref.watch(cacheStorageProvider) case final storage?) {
-        persist(
-          storage,
-          key: "people.${session.userId()}",
-          options: _cache,
-          encode: encodeLinks,
-          decode: parseLinks,
-        );
-      }
+    if (ref.watch(cacheStorageProvider) case final storage?) {
+      persist(
+        storage,
+        key: "people.${session.userId()}",
+        options: _cache,
+        encode: encodeLinks,
+        decode: parseLinks,
+      );
     }
     return parseLinks(await session.peopleLinks());
   }
@@ -535,22 +538,20 @@ class Timeline extends _$Timeline {
   Stream<IList<Event>> build(LoomSession session, String roomId) {
     _retainSession(ref, session);
     final me = session.userId();
-    if (session is! MockLoom) {
-      if (ref.watch(cacheStorageProvider) case final storage?) {
-        persist(
-          storage,
-          key: "timeline.$me.$roomId",
-          options: _cache,
-          encode: (events) => jsonEncode([
-            for (final e in events.reversed.take(60).toList().reversed)
-              _event(e),
-          ]),
-          decode: (raw) => [
-            for (final m in jsonDecode(raw) as List)
-              _eventFrom(m as Map<String, Object?>),
-          ].lock,
-        );
-      }
+    if (ref.watch(cacheStorageProvider) case final storage?) {
+      persist(
+        storage,
+        key: "timeline.$me.$roomId",
+        options: _cache,
+        encode: (events) => jsonEncode([
+          for (final e in events.reversed.take(60).toList().reversed)
+            _event(e),
+        ]),
+        decode: (raw) => [
+          for (final m in jsonDecode(raw) as List)
+            _eventFrom(m as Map<String, Object?>),
+        ].lock,
+      );
     }
     final events = RoomEvents(me, roomId);
     // A fresh list nothing mutates later; wrapping it skips a copy of the

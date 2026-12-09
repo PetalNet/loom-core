@@ -3,6 +3,7 @@ import "package:flutter_test/flutter_test.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:loom_ui_shell/loom.dart";
 import "package:loom_ui_shell/mock.dart";
+import "package:loom_ui_shell/preview.dart";
 import "package:loom_ui_shell/providers.dart";
 
 // #111: combining and splitting people by hand, stored in account data.
@@ -12,7 +13,7 @@ void main() {
   Future<(ProviderContainer, List<Set<String>>)> launch(_Rooms s) async {
     final c =
         ProviderContainer.test(
-            overrides: [accountProvider.overrideWithBuild((_, _) => s)],
+            overrides: [...previewOverrides(s)],
           )
           ..listen(roomListProvider(s), (_, _) {})
           ..listen(manualPeopleProvider(s), (_, _) {});
