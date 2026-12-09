@@ -46,7 +46,10 @@ class VerifyGate extends HookConsumerWidget {
         unawaited(remember());
       }
       return null;
-    }, [key, store, status.data, dismissed.value]);
+      // remember is a new closure every build; key and store are what it
+      // reads, so they stay.
+      // ignore_keys: remember, key, store
+    }, [s, key, store, status.data, dismissed.value]);
     if (s is! LiveSession) return child;
     Future<void> finish() async {
       if (c.mounted) dismissed.value = s;

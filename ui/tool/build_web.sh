@@ -18,6 +18,8 @@ else
   # an M-series Mac: core rebuild 59 s vs 33 s, gzip 10.6 MB vs 9.1 MB after
   # wasm-opt -O1). Android's .so keeps the release profile in Cargo.toml.
   export CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+  # app/ is a pub workspace member: its packages resolve from the root
+  # pubspec.lock and .dart_tool.
   (
     cd ../app
     flutter_rust_bridge_codegen build-web --release --output "$stage" \

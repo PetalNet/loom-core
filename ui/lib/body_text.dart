@@ -218,6 +218,8 @@ TextSpan useLinkedBodySpan(
   required Color link,
   String? html,
 }) {
+  // New text drops the old links' recognizers (disposed by the effect below).
+  // ignore_keys: text, html
   final taps = useMemoized(() => <Uri, TapGestureRecognizer>{}, [text, html]);
   useEffect(
     () => () {
@@ -231,7 +233,7 @@ TextSpan useLinkedBodySpan(
   // leaves the screen; nothing is saved.
   final revealed = useState(false);
   final spoilerTap = useMemoized(TapGestureRecognizer.new);
-  useEffect(() => spoilerTap.dispose, [spoilerTap]);
+  useEffect(() => spoilerTap.dispose, const []);
   spoilerTap.onTap = () => revealed.value = true;
   TapGestureRecognizer recognizerFor(Uri uri) => taps.putIfAbsent(
     uri,

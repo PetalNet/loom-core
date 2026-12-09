@@ -1,0 +1,18 @@
+# One pub workspace (#287): one lockfile and one resolution for the app, the
+# UI and its plugin package. Run `flutter pub get` from here or any member.
+name: loom_workspace
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+
+workspace:
+  - app
+  - ui
+  - ui/packages/loom_conversations
+
+# A workspace takes overrides only here. unifiedpush_linux 1.1 pulls
+# window_manager -> nativeapi, whose native assets need GTK on the build host
+# and break `flutter test`. Loom only uses UnifiedPush on Android.
+dependency_overrides:
+  unifiedpush_linux: 1.0.0

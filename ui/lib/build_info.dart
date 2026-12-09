@@ -33,7 +33,8 @@ class NewVersionBar extends HookWidget {
           ? const Stream<bool>.empty()
           : platform.deployedChanged(gitSha),
     );
-    if (useStream(stream).data != true) return const SizedBox.shrink();
+    final changed = useStream(stream).data ?? false;
+    if (!changed) return const SizedBox.shrink();
     final s = Theme.of(c).colorScheme;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),

@@ -36,6 +36,8 @@ class IncomingVerification extends HookWidget {
   @override
   Widget build(BuildContext c) {
     final s = session;
+    // The newest callback, without restarting the timer when it changes.
+    final verified = useRef(onVerified)..value = onVerified;
     useEffect(() {
       if (s is! LiveSession) return null;
       var open = false;
@@ -50,11 +52,13 @@ class IncomingVerification extends HookWidget {
         if (flow == null || !c.mounted || open) return;
         open = true;
         if (await showVerification(c, s, incoming: flow) && c.mounted) {
-          await onVerified();
+          await verified.value();
         }
         open = false;
       });
       return t.cancel;
+      // verified is a ref, the same object every build.
+      // ignore_keys: verified
     }, [s]);
     return child;
   }
@@ -136,6 +140,9 @@ class _VerifySheet extends HookWidget {
         live = false;
         t.cancel();
       };
+      // One polling loop for the sheet's life: it reads flow, snap and error
+      // through their notifiers on each tick, and handle never changes.
+      // ignore_keys: act, error.value, flow.value, handle, snap.value
     }, const []);
 
     final cs = Theme.of(c).colorScheme;

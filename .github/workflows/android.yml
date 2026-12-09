@@ -70,7 +70,7 @@ jobs:
           n=$(git rev-list --first-parent --count "$GITHUB_SHA")
           python3 -B -m unittest discover -s ../tool/fdroid
           flutter pub get --enforce-lockfile
-          flutter analyze
+          (cd .. && flutter analyze)
           flutter test --concurrency=1
           bash tool/build_apk.sh android-arm64 --split-per-abi --build-name "0.1.$n" --build-number "$n"
           mkdir -p "$RUNNER_TEMP/unsigned"

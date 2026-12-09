@@ -2,7 +2,7 @@
 
 A Flutter client of the sibling Rust SDK binding. Launch restores the stored device session or shows sign-in: a Matrix password on any homeserver (default `https://mx.petalcat.dev`), or on Android Beeper's emailed code. **Explore offline preview** opens fictional people and bridge routes without an account. In preview, **Settings → Preview sign-in**, an example address and `123456` exercise the code screen without sending email. Live requests do send email. Device verification reads device trust and backup state; recovery submits a key to the SDK, not a simulated verification ceremony.
 
-Use JDK 21 (required by the Android lint tooling), the NDK and Rust Android targets from `app/`. From `ui/`, run `flutter pub get`, `flutter analyze`, `flutter test`, then `LOOM_JDK21=/path/to/jdk-21 tool/build_apk.sh android-arm64,android-x64`. The script refuses any other JDK: on JDK 17 (the lab FHS env's default) AGP 9.3's release lint crashes in whichever plugin it analyses first with `NoSuchMethodError: List.removeLast()`. It also defaults `CARGO_BUILD_JOBS` to 2; on a shared runner, also cap Gradle (`org.gradle.workers.max=2`, `-Xmx2g`) and don't run it alongside another Rust build. The APK uses the debug signing key for sideloading only.
+Use JDK 21 (required by the Android lint tooling), the NDK and Rust Android targets from `app/`. Run `flutter pub get` and `flutter analyze` from the repository root, `flutter test` from `ui/`, then `LOOM_JDK21=/path/to/jdk-21 tool/build_apk.sh android-arm64,android-x64`. The script refuses any other JDK: on JDK 17 (the lab FHS env's default) AGP 9.3's release lint crashes in whichever plugin it analyses first with `NoSuchMethodError: List.removeLast()`. It also defaults `CARGO_BUILD_JOBS` to 2; on a shared runner, also cap Gradle (`org.gradle.workers.max=2`, `-Xmx2g`) and don't run it alongside another Rust build. The APK uses the debug signing key for sideloading only.
 
 For signed arm64 updates from `main`, see [public F-Droid delivery and importer installation](../tool/fdroid/README.md).
 
@@ -27,7 +27,9 @@ The web build runs the same Rust core (matrix-rust-sdk through flutter_rust_brid
 
 ## Lints
 
-`analysis_options.yaml` starts from Eli's PSDTools/app config (8f6f157) on very_good_analysis 11.1. riverpod_lint 3 runs as an analysis_server_plugin inside `flutter analyze` (no custom_lint). Changes from his file:
+The repository is one pub workspace: the root `pubspec.yaml` lists `app`, `ui` and `ui/packages/loom_conversations`, which share the root `pubspec.lock` and `.dart_tool`. Dependency overrides go in the root `pubspec.yaml`.
+
+The root `analysis_options.yaml` covers all three; a workspace loads analyzer plugins only from there. It starts from Eli's PSDTools/app config (8f6f157) on very_good_analysis 11.1. riverpod_lint 3 and flutter_hooks_lint_plugin 0.8 (`exhaustive_keys`, `rules_of_hooks`) run as analysis_server_plugins inside `flutter analyze` (no custom_lint). A hook whose keys are deliberately incomplete says why and names them with `// ignore_keys: a, b`. Changes from his file:
 
 - Removed `one_member_abstracts: false` and `unnecessary_await_in_return: false`: both rules are deprecated in Dart 3.14, and configuring them is itself a warning.
 - Removed `omit_obvious_property_types`: it is now incompatible with VGA's `type_annotate_public_apis`, and the analyzer reports the conflict.

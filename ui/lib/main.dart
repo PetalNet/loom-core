@@ -103,7 +103,7 @@ class LoomApp extends HookConsumerWidget {
         onException: (_, _, router) => router.go("/"),
       ),
     );
-    useEffect(() => router.dispose, [router]);
+    useEffect(() => router.dispose, const []);
     // A tapped notification opens its room (#123).
     useEffect(() {
       void open() {
@@ -117,7 +117,7 @@ class LoomApp extends HookConsumerWidget {
       open();
       unawaited(openLaunchNotification());
       return () => tappedRoom.removeListener(open);
-    }, [router]);
+    }, const []);
     return MaterialApp.router(
       routerConfig: router,
       debugShowCheckedModeBanner: false,
@@ -200,7 +200,7 @@ class _Started extends HookConsumerWidget {
         });
       }
       return null;
-    }, [missing, room]);
+    }, [missing]);
     // Browser notifications (#95): only while the tab is in the background,
     // and only for networks whose Notifications switch is on. `?debug=1`
     // logs which of those gates kept each message quiet.
@@ -252,6 +252,8 @@ class _Started extends HookConsumerWidget {
         );
       });
       return sub.cancel;
+      // n is the listener's own parameter, not a field.
+      // ignore_keys: n
     }, [notify, session]);
     final failed =
         status.hasError || (status.value?.startsWith("error") ?? false);

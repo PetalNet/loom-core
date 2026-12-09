@@ -1,22 +1,24 @@
 name: loom_spike
 description: The Rust core (app/rust, over core/) and its flutter_rust_bridge bindings, used by ui/.
 publish_to: 'none'
-# ui/pubspec.lock records this version; --enforce-lockfile checks it.
+# The workspace's pubspec.lock records this version; --enforce-lockfile checks it.
 version: 1.0.0+1
 
 environment:
   sdk: ^3.14.0
 
+resolution: workspace
+
 dependencies:
   flutter:
     sdk: flutter
   flutter_rust_bridge: 2.13.0
-  freezed_annotation: ^3.1.0
   flutter_rust_bridge_hooks: 2.13.0
-  # Path consumers resolve their own lockfile. Older builders target API 35.
+  freezed_annotation: ^3.1.0
+  # Older builders target API 35.
   native_toolchain_rust: ^1.1.1
 
 # flutter_rust_bridge_codegen generates the freezed parts of lib/src/rust.
 dev_dependencies:
-  freezed: ^4.0.3
   build_runner: ^2.17.1
+  freezed: ^4.0.3

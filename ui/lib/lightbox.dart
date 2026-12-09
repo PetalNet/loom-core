@@ -657,7 +657,7 @@ class _Photo extends HookConsumerWidget {
     final anim = useMemoized(
       () => AnimationController(vsync: tick, duration: motion(c)),
     );
-    useEffect(() => anim.dispose, [anim]);
+    useEffect(() => anim.dispose, const []);
     final tap = useRef<Offset>(Offset.zero);
     final last = useRef<VoidCallback?>(null);
     final w = media.width ?? 0;
@@ -1026,9 +1026,11 @@ class _Player extends HookWidget {
 
   @override
   Widget build(BuildContext c) {
+    // A new video gets a new player; the effect below disposes the old one.
     final player = useMemoized(
       () =>
           videoFromBytes(bytes, media.mimetype ?? "video/mp4", media.filename),
+      [bytes, media],
     );
     final ctrl = player.$1;
     useEffect(() {
@@ -1042,7 +1044,7 @@ class _Player extends HookWidget {
         unawaited(ctrl.dispose());
         player.$2();
       };
-    }, const []);
+    }, [player, ctrl]);
     final v = useValueListenable(ctrl);
     final cs = Theme.of(c).colorScheme;
     const white = Colors.white;
