@@ -6,13 +6,15 @@ import "dart:math" as math;
 import "package:flutter/gestures.dart";
 import "package:flutter/services.dart";
 import "package:flutter_hooks/flutter_hooks.dart";
+import "package:hooks_riverpod/hooks_riverpod.dart";
 
 import "body_text.dart";
+import "providers.dart";
 import "style.dart";
 
 /// An image or video poster from the timeline, downloaded (and decrypted) by
 /// the core. Files and audio get a plain row with the file name.
-class MediaView extends HookWidget {
+class MediaView extends HookConsumerWidget {
   const new({
     required this.session,
     required this.media,
@@ -74,35 +76,32 @@ class MediaView extends HookWidget {
   }
 
   @override
-  Widget build(BuildContext c) {
+  Widget build(BuildContext c, WidgetRef ref) {
     final size = tileSize(c, media);
     // A photo that arrives while its chat is open can fail its first
     // download; retry after 2, 4 and 8 s, then on a tap, instead of
     // keeping the broken tile until the chat is reopened.
     final attempt = useState(0);
-    final bytes = useMemoized(
-      () async => _visual
-          ? Uint8List.fromList(
-              await session.mediaBytes(
-                source: media.thumbnail ?? media.source,
-                width: media.thumbnail == null ? 800 : null,
-                height: media.thumbnail == null ? 800 : null,
-              ),
-            )
-          : null,
-      [session, media.source, media.thumbnail, _visual, attempt.value],
+    final photo = mediaBytesProvider(
+      session,
+      media.thumbnail ?? media.source,
+      width: media.thumbnail == null ? 800 : null,
+      height: media.thumbnail == null ? 800 : null,
     );
-    final data = useFuture(bytes, preserveState: false);
-    final failed = data.hasError;
+    final data = _visual ? ref.watch(photo) : null;
+    void retry() {
+      attempt.value++;
+      ref.invalidate(photo);
+    }
+
+    // Not while a retry is loading: it keeps the error it replaces.
+    final failed = data != null && data.hasError && !data.isLoading;
     useEffect(() {
       if (!failed) return null;
       debugPrint("Media download failed (try ${attempt.value + 1}): ${data.error}");
       if (attempt.value >= 3) return null;
-      final retry = Timer(
-        Duration(seconds: 2 << attempt.value),
-        () => attempt.value++,
-      );
-      return retry.cancel;
+      final timer = Timer(Duration(seconds: 2 << attempt.value), retry);
+      return timer.cancel;
     }, [failed, attempt.value]);
     if (!isTile(media)) {
       return Semantics(
@@ -147,7 +146,7 @@ class MediaView extends HookWidget {
               ),
             ),
           ),
-          AsyncSnapshot(:final Uint8List data) => GestureDetector(
+          AsyncData(value: final data) => GestureDetector(
             onTap: () {
               onTap?.call();
               (onOpen ?? () => _open(c))();
@@ -176,8 +175,8 @@ class MediaView extends HookWidget {
               ],
             ),
           ),
-          AsyncSnapshot(hasError: true) => GestureDetector(
-            onTap: () => attempt.value++,
+          _ when failed => GestureDetector(
+            onTap: retry,
             child: ColoredBox(
               color: Theme.of(c).colorScheme.surfaceContainerHigh,
               child: const Center(child: Icon(Symbols.broken_image_rounded)),
@@ -237,7 +236,7 @@ class MediaView extends HookWidget {
 
 /// The original's photo or video poster in a reply: a rounded square
 /// thumbnail, or [fallback] while it loads, if it cannot, or for a file.
-class QuoteThumb extends HookWidget {
+class QuoteThumb extends ConsumerWidget {
   const new({
     required this.session,
     required this.media,
@@ -273,22 +272,20 @@ class QuoteThumb extends HookWidget {
       (m.mimetype ?? "").startsWith("image/") || m.thumbnail != null;
 
   @override
-  Widget build(BuildContext c) {
+  Widget build(BuildContext c, WidgetRef ref) {
     final px = (size * MediaQuery.devicePixelRatioOf(c)).ceil();
-    final bytes = useMemoized(
-      () async => shows(media)
-          ? Uint8List.fromList(
-              await session.mediaBytes(
-                source: media.thumbnail ?? media.source,
-                width: px,
-                height: px,
-              ),
-            )
-          : null,
-      [session, media.source, media.thumbnail, px],
-    );
-    return switch (useFuture(bytes)) {
-      AsyncSnapshot(:final Uint8List data) => ClipRRect(
+    final bytes = shows(media)
+        ? ref.watch(
+            mediaBytesProvider(
+              session,
+              media.thumbnail ?? media.source,
+              width: px,
+              height: px,
+            ),
+          )
+        : null;
+    return switch (bytes) {
+      AsyncData(value: final data) => ClipRRect(
         borderRadius: BorderRadius.circular(8),
         child: Image.memory(
           data,

@@ -3,6 +3,7 @@ import "dart:math" as math;
 
 import "package:flutter/services.dart";
 import "package:flutter_hooks/flutter_hooks.dart";
+import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:path_provider/path_provider.dart";
 import "package:share_plus/share_plus.dart";
 
@@ -10,6 +11,7 @@ import "package:video_player/video_player.dart";
 
 import "ago.dart";
 import "copy_image.dart";
+import "providers.dart";
 import "style.dart";
 import "video_source.dart";
 
@@ -634,15 +636,7 @@ double? declaredScale(Uint8List b) {
 double imageScale(Uint8List b, double devicePixelRatio) =>
     declaredScale(b) ?? devicePixelRatio;
 
-/// Full-size bytes per source, shared by the page, the strip and the
-/// minimap while the lightbox is open.
-final _full = <String, Future<Uint8List>>{};
-Future<Uint8List> _load(LoomSession s, String source) => _full.putIfAbsent(
-  source,
-  () async => Uint8List.fromList(await s.mediaBytes(source: source)),
-);
-
-class _Photo extends HookWidget {
+class _Photo extends HookConsumerWidget {
   const new({
     required this.session,
     required this.media,
@@ -656,8 +650,8 @@ class _Photo extends HookWidget {
   final void Function(double scale, Rect view) onZoom;
 
   @override
-  Widget build(BuildContext c) {
-    final bytes = useFuture(useMemoized(() => _load(session, media.source)));
+  Widget build(BuildContext c, WidgetRef ref) {
+    final bytes = ref.watch(mediaBytesProvider(session, media.source));
     final ctrl = useTransformationController();
     final tick = useSingleTickerProvider();
     final anim = useMemoized(
@@ -697,7 +691,7 @@ class _Photo extends HookWidget {
           );
         }
 
-        if (bytes.data case final data?) {
+        if (bytes.value case final data?) {
           // Pixel for pixel at 100% (#159), only ever scaled down to fit.
           // Sharp (nearest-neighbour) once a zoom passes 100%, smooth below.
           final px = imageScale(data, dpr);
@@ -806,7 +800,7 @@ class _Photo extends HookWidget {
 
 /// Where you are in a zoomed photo: the page in miniature, the visible part
 /// outlined.
-class _Minimap extends HookWidget {
+class _Minimap extends HookConsumerWidget {
   const new({
     required this.session,
     required this.media,
@@ -817,8 +811,8 @@ class _Minimap extends HookWidget {
   final Rect view;
 
   @override
-  Widget build(BuildContext c) {
-    final bytes = useFuture(useMemoized(() => _load(session, media.source)));
+  Widget build(BuildContext c, WidgetRef ref) {
+    final bytes = ref.watch(mediaBytesProvider(session, media.source));
     final page = MediaQuery.sizeOf(c);
     const width = 72.0;
     final height = width * page.height / page.width;
@@ -833,7 +827,7 @@ class _Minimap extends HookWidget {
       clipBehavior: Clip.antiAlias,
       child: Stack(
         children: [
-          if (bytes.data case final d?)
+          if (bytes.value case final d?)
             Positioned.fill(child: Image.memory(d, gaplessPlayback: true)),
           Positioned(
             left: view.left.clamp(0, 1) * width,
@@ -920,20 +914,21 @@ class _Strip extends StatelessWidget {
                     : null,
               ),
               clipBehavior: Clip.antiAlias,
-              child: FutureBuilder(
-                future: _thumbs.putIfAbsent(
-                  m.thumbnail ?? m.source,
-                  () async => Uint8List.fromList(
-                    await session.mediaBytes(
-                      source: m.thumbnail ?? m.source,
-                      width: m.thumbnail == null ? 96 : null,
-                      height: m.thumbnail == null ? 96 : null,
-                    ),
+              child: Consumer(
+                builder: (_, ref, _) => switch (ref.watch(
+                  mediaBytesProvider(
+                    session,
+                    m.thumbnail ?? m.source,
+                    width: m.thumbnail == null ? 96 : null,
+                    height: m.thumbnail == null ? 96 : null,
                   ),
-                ),
-                builder: (_, s) => s.hasData
-                    ? Image.memory(s.requireData, fit: BoxFit.cover)
-                    : const ColoredBox(color: Colors.white12),
+                )) {
+                  AsyncData(:final value) => Image.memory(
+                    value,
+                    fit: BoxFit.cover,
+                  ),
+                  _ => const ColoredBox(color: Colors.white12),
+                },
               ),
             ),
           );
@@ -952,8 +947,6 @@ class _Strip extends StatelessWidget {
       ..add(ObjectFlagProperty<ValueChanged<int>>.has("onPick", onPick));
   }
 }
-
-final _thumbs = <String, Future<Uint8List>>{};
 
 /// The reaction-bar pill on black.
 class _Pill extends StatelessWidget {
@@ -983,7 +976,7 @@ String _length(Duration d) {
 
 /// A video page (lightbox2, Video): the core downloads and decrypts the
 /// file, then it plays in the same viewer.
-class _Video extends HookWidget {
+class _Video extends HookConsumerWidget {
   const new({
     required this.session,
     required this.media,
@@ -995,9 +988,9 @@ class _Video extends HookWidget {
   final double bottom;
 
   @override
-  Widget build(BuildContext c) {
-    final bytes = useFuture(useMemoized(() => _load(session, media.source)));
-    if (bytes.data case final data?) {
+  Widget build(BuildContext c, WidgetRef ref) {
+    final bytes = ref.watch(mediaBytesProvider(session, media.source));
+    if (bytes.value case final data?) {
       return _Player(bytes: data, media: media, bottom: bottom);
     }
     return Center(

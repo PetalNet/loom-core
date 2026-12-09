@@ -269,48 +269,24 @@ class LiveSession implements LoomSession {
     durationMs: durationMs == null ? null : BigInt.from(durationMs),
   );
 
-  /// Cached per link for the life of the process; a failure asks again.
   final _http = http.Client();
-  final _previews = <String, Future<LinkPreview?>>{};
   @override
   Future<LinkPreview?> linkPreview({required String url, String? shown}) async {
     final base = previewService;
     if (base == null) return null;
-    try {
-      return await (_previews["$url\n${shown ?? ""}"] ??= fetchLinkPreview(
-        _http,
-        base,
-        url,
-        shown: shown,
-      ));
-    } on Object {
-      _previews.remove("$url\n${shown ?? ""}")?.ignore();
-      rethrow;
-    }
+    return await fetchLinkPreview(_http, base, url, shown: shown);
   }
 
-  /// Cached per source for the life of the process, so scrolling back over a
-  /// photo does not download it again.
-  final _media = <String, Future<Uint8List>>{};
   @override
   Future<List<int>> mediaBytes({
     required String source,
     int? width,
     int? height,
-  }) async {
-    final key = "$source@${width}x$height";
-    try {
-      final handle = await ready;
-      return await (_media[key] ??= handle.mediaBytes(
-        source: source,
-        width: width,
-        height: height,
-      ));
-    } on Object {
-      _media.remove(key)?.ignore();
-      rethrow;
-    }
-  }
+  }) async => await (await ready).mediaBytes(
+    source: source,
+    width: width,
+    height: height,
+  );
 
   /// Registers this device's UnifiedPush endpoint as a Matrix HTTP pusher;
   /// a null gateway removes it.
