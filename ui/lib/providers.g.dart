@@ -186,7 +186,7 @@ final class MediaBytesProvider
   }
 }
 
-String _$mediaBytesHash() => r'75e45a6685784ff20817887d4f8efcf82822c73c';
+String _$mediaBytesHash() => r'cce53308b4123506267e9eb21c81fdb62c2c0eda';
 
 /// A photo, thumbnail or file, shared by every widget showing it. The SDK's
 /// media store (IndexedDB on web, SQLite elsewhere) keeps it across reloads;
