@@ -11,6 +11,7 @@ import "package:hooks_riverpod/hooks_riverpod.dart";
 import "account.dart";
 import "ago.dart";
 import "body_text.dart";
+import "build_info.dart";
 import "chat_menu.dart";
 import "conversation.dart";
 import "live.dart";
@@ -288,6 +289,7 @@ class Inbox extends HookConsumerWidget {
             CustomScrollView(
               controller: scroll,
               slivers: [
+                if (!search) const SliverToBoxAdapter(child: NewVersionBar()),
                 if (search)
                   SliverToBoxAdapter(
                     child: Padding(
@@ -743,71 +745,74 @@ class _RowText extends StatelessWidget {
                   "Not saved. Check the connection.",
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: type(14, FontWeight.w400, cs.error)
-                      .copyWith(letterSpacing: .25),
+                  style: type(
+                    14,
+                    FontWeight.w400,
+                    cs.error,
+                  ).copyWith(letterSpacing: .25),
                 ),
               ),
             ],
           )
         else
-        Row(
-          children: [
-            if (own && preview.trim().isNotEmpty) ...[
-              Icon(
-                delivery == Delivery.read
-                    ? Symbols.done_all_rounded
-                    : Symbols.check_rounded,
-                size: 16,
-                semanticLabel: delivery == Delivery.read ? "Read" : "Sent",
-                color: delivery == Delivery.read
-                    ? cs.primary
-                    : cs.onSurfaceVariant,
-              ),
-              const SizedBox(width: 4),
-            ],
-            Expanded(
-              // A row still filling its preview gets a skeleton line.
-              child: preview.trim().isEmpty
-                  ? Align(
-                      alignment: Alignment.centerLeft,
-                      child: Container(
-                        width: 160,
-                        height: 10,
-                        margin: const EdgeInsets.symmetric(vertical: 4),
-                        decoration: BoxDecoration(
-                          color: cs.surfaceContainerHighest,
-                          borderRadius: BorderRadius.circular(5),
+          Row(
+            children: [
+              if (own && preview.trim().isNotEmpty) ...[
+                Icon(
+                  delivery == Delivery.read
+                      ? Symbols.done_all_rounded
+                      : Symbols.check_rounded,
+                  size: 16,
+                  semanticLabel: delivery == Delivery.read ? "Read" : "Sent",
+                  color: delivery == Delivery.read
+                      ? cs.primary
+                      : cs.onSurfaceVariant,
+                ),
+                const SizedBox(width: 4),
+              ],
+              Expanded(
+                // A row still filling its preview gets a skeleton line.
+                child: preview.trim().isEmpty
+                    ? Align(
+                        alignment: Alignment.centerLeft,
+                        child: Container(
+                          width: 160,
+                          height: 10,
+                          margin: const EdgeInsets.symmetric(vertical: 4),
+                          decoration: BoxDecoration(
+                            color: cs.surfaceContainerHighest,
+                            borderRadius: BorderRadius.circular(5),
+                          ),
                         ),
+                      )
+                    : Text.rich(
+                        query.isEmpty
+                            ? bodySpan(
+                                _flat(shown),
+                                type(
+                                  14,
+                                  FontWeight.w400,
+                                  bold ? cs.onSurface : cs.onSurfaceVariant,
+                                ).copyWith(letterSpacing: .25),
+                                link: bold ? cs.onSurface : cs.onSurfaceVariant,
+                              )
+                            : _hits(
+                                _snippet(_flat(previewOf(shown)), query),
+                                query,
+                                type(
+                                  14,
+                                  FontWeight.w400,
+                                  bold ? cs.onSurface : cs.onSurfaceVariant,
+                                ).copyWith(letterSpacing: .25),
+                                cs.primary,
+                              ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                    )
-                  : Text.rich(
-                      query.isEmpty
-                          ? bodySpan(
-                              _flat(shown),
-                              type(
-                                14,
-                                FontWeight.w400,
-                                bold ? cs.onSurface : cs.onSurfaceVariant,
-                              ).copyWith(letterSpacing: .25),
-                              link: bold ? cs.onSurface : cs.onSurfaceVariant,
-                            )
-                          : _hits(
-                              _snippet(_flat(previewOf(shown)), query),
-                              query,
-                              type(
-                                14,
-                                FontWeight.w400,
-                                bold ? cs.onSurface : cs.onSurfaceVariant,
-                              ).copyWith(letterSpacing: .25),
-                              cs.primary,
-                            ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-            ),
-            if (bold) ...[const SizedBox(width: 8), _Count(unread)],
-          ],
-        ),
+              ),
+              if (bold) ...[const SizedBox(width: 8), _Count(unread)],
+            ],
+          ),
       ],
     );
   }

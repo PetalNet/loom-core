@@ -23,4 +23,6 @@ export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
 
 platforms=${1:-android-arm64}
 if (($#)); then shift; fi
-flutter build apk --release --target-platform "$platforms" "$@"
+# Bake in which commit this is (#10), shown in Settings › About.
+flutter build apk --release --target-platform "$platforms" \
+  --dart-define="GIT_SHA=$(git rev-parse HEAD 2>/dev/null || true)" "$@"

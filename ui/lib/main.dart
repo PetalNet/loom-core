@@ -14,6 +14,7 @@ import "package:loom_spike/src/rust/api/loom.dart" as rust;
 import "package:shared_preferences/shared_preferences.dart";
 
 import "account.dart";
+import "build_info.dart";
 import "licenses.dart";
 import "live.dart";
 import "onboarding.dart";
@@ -45,6 +46,9 @@ Future<void> main(List<String> args) async {
   ErrorWidget.builder = (_) => const _BuildFailed();
   usePathUrlStrategy();
   registerLicenses();
+  // Name the build in every console dump (#10).
+  // ignore: avoid_print
+  print("Loom $buildLabel");
   // Notifications failing to set up must never keep the app from opening.
   try {
     await initPush(_notificationAction);
@@ -212,9 +216,8 @@ class _Started extends HookConsumerWidget {
             tag: n.roomId,
             onClick: () {
               if (c.mounted) {
-                GoRouter.of(
-                  c,
-                ).go(Uri(pathSegments: ["", "room", n.roomId]).toString());
+                GoRouter.of(c)
+                    .go(Uri(pathSegments: ["", "room", n.roomId]).toString());
               }
             },
           );
