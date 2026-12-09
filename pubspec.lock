@@ -42,7 +42,7 @@ packages:
     source: hosted
     version: "0.14.20"
   android_file_picker:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: android_file_picker
       sha256: "868183c959e754e915954d8074c20cfa4cfdb4684b35ecc08378437be1a542d8"
@@ -106,7 +106,7 @@ packages:
     source: hosted
     version: "4.1.7"
   build_runner:
-    dependency: "direct dev"
+    dependency: transitive
     description:
       name: build_runner
       sha256: "96b9da39a3a8d4365aa1ca6f7655437d80f514ba13d4c21d8408cc8aacb94681"
@@ -146,7 +146,7 @@ packages:
     source: hosted
     version: "2.0.4"
   checks:
-    dependency: "direct dev"
+    dependency: transitive
     description:
       name: checks
       sha256: "9c360a078576950976c9045fe28392dfb5f3b0b648ae897e8c1fe307a6ffbed2"
@@ -178,7 +178,7 @@ packages:
     source: hosted
     version: "2.2.0"
   collection:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: collection
       sha256: "2f5709ae4d3d59dd8f7cd309b4e023046b57d8a6c82130785d2b0e5868084e76"
@@ -242,7 +242,7 @@ packages:
     source: hosted
     version: "0.7.15"
   emoji_picker_flutter:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: emoji_picker_flutter
       sha256: "50f4da413a3dc5d2f59f2b0835ab3b3cce76c0779eb275058213506e6709503b"
@@ -258,7 +258,7 @@ packages:
     source: hosted
     version: "1.3.3"
   fast_immutable_collections:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: fast_immutable_collections
       sha256: "524aa3e42d46cec08de11bfc49e39da7baf1877b49f796da198e17f54692530c"
@@ -298,7 +298,7 @@ packages:
     source: hosted
     version: "4.2.0"
   file_selector:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: file_selector
       sha256: bd15e43e9268db636b53eeaca9f56324d1622af30e5c34d6e267649758c84d9a
@@ -370,12 +370,12 @@ packages:
     source: hosted
     version: "1.1.1"
   flutter:
-    dependency: "direct main"
+    dependency: transitive
     description: flutter
     source: sdk
     version: "0.0.0"
   flutter_checks:
-    dependency: "direct dev"
+    dependency: transitive
     description:
       name: flutter_checks
       sha256: "800acdd6973e1306f65ef3b2287d91c0e45c8e64b696d593297c0c1c1e2740bc"
@@ -383,7 +383,7 @@ packages:
     source: hosted
     version: "0.1.2"
   flutter_hooks:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: flutter_hooks
       sha256: b4f6eb8f13fc92523023a47d4a2e541b17827535334941f9a974f10da0797a7e
@@ -391,7 +391,7 @@ packages:
     source: hosted
     version: "0.21.4"
   flutter_local_notifications:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: flutter_local_notifications
       sha256: "2b7579556c117b535ef83835798a7f3c4003dc892a888a4a99f2107bca7b6675"
@@ -468,7 +468,7 @@ packages:
     source: hosted
     version: "2.13.0"
   flutter_svg:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: flutter_svg
       sha256: "5b0dd02de78d110e4acaca042e3be80c9b2ec04c1f41a83ca39a717497c7e2d2"
@@ -476,15 +476,23 @@ packages:
     source: hosted
     version: "2.5.1"
   flutter_test:
-    dependency: "direct dev"
+    dependency: transitive
     description: flutter
     source: sdk
     version: "0.0.0"
   flutter_web_plugins:
-    dependency: "direct main"
+    dependency: transitive
     description: flutter
     source: sdk
     version: "0.0.0"
+  freezed:
+    dependency: transitive
+    description:
+      name: freezed
+      sha256: cb910646cb09265d49077b63b600ef1f5a718c1d6031836432237ddeabae1b12
+      url: "https://pub.dev"
+    source: hosted
+    version: "4.0.3"
   freezed_annotation:
     dependency: transitive
     description:
@@ -502,7 +510,7 @@ packages:
     source: hosted
     version: "0.1.1"
   geolocator:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: geolocator
       sha256: "2b3bc0f7320d5a5fa02f8209ffcf1aaa7c2cabb7b2bedbc0cfeb5ff2778b8b09"
@@ -566,7 +574,7 @@ packages:
     source: hosted
     version: "2.2.0"
   go_router:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: go_router
       sha256: f1c2d3c2b0b2096b435d7af033dd4e586fa31f51d988c5985e64495cd926d872
@@ -598,7 +606,7 @@ packages:
     source: hosted
     version: "2.2.0"
   hooks_riverpod:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: hooks_riverpod
       sha256: bfafc8ca13e33e191fd3c3c2e920eed08918ef669e0b4df253b401fa78f82f47
@@ -606,7 +614,7 @@ packages:
     source: hosted
     version: "3.5.0"
   html:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: html
       sha256: "43b67b8f43321ab066817dfac5619596c98bb1b61624e77203bb4351785f9699"
@@ -614,7 +622,7 @@ packages:
     source: hosted
     version: "0.15.7"
   http:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: http
       sha256: "87721a4a50b19c7f1d49001e51409bddc46303966ce89a65af4f4e6004896412"
@@ -638,7 +646,7 @@ packages:
     source: hosted
     version: "4.1.2"
   image_picker:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: image_picker
       sha256: e71b1bd9e40124041128d60fc3034c7b1598e1bba4e570bba0c70301c817013a
@@ -702,7 +710,7 @@ packages:
     source: hosted
     version: "0.2.2"
   intl:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: intl
       sha256: "1ca20c894b1717686a2319b8548763d812bc0aabdac580420a44c5178c57a867"
@@ -774,7 +782,7 @@ packages:
     source: hosted
     version: "3.0.2"
   legacy_checks:
-    dependency: "direct dev"
+    dependency: transitive
     description:
       name: legacy_checks
       sha256: "1322d6f15e27c214b225d32c9802cd8d312a0373a45efccf48e5e2bb42c7611b"
@@ -797,20 +805,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.3.0"
-  loom_conversations:
-    dependency: "direct main"
-    description:
-      path: "packages/loom_conversations"
-      relative: true
-    source: path
-    version: "0.1.0"
-  loom_spike:
-    dependency: "direct main"
-    description:
-      path: "../app"
-      relative: true
-    source: path
-    version: "1.0.0+1"
   matcher:
     dependency: transitive
     description:
@@ -828,7 +822,7 @@ packages:
     source: hosted
     version: "0.13.0"
   material_symbols_icons:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: material_symbols_icons
       sha256: bd513edc2bc9b034108d5518c48cf5cebbb67d0653728cc452368cb27ca80bb0
@@ -836,7 +830,7 @@ packages:
     source: hosted
     version: "4.2960.0"
   material_ui:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: material_ui
       sha256: "222670e8b0340f8dd873b21e7a5fcc7fd1872402faa3b21848cd6d96366a3c88"
@@ -916,7 +910,7 @@ packages:
     source: hosted
     version: "1.1.0"
   path_provider:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: path_provider
       sha256: a7f4874f987173da295a61c181b8ee71dab59b332a486b391babf26a1b884825
@@ -972,7 +966,7 @@ packages:
     source: hosted
     version: "7.2.0"
   photo_manager:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: photo_manager
       sha256: "2d00a785b501bf1e5f6180bbef772846e767be11d45d11112b63092ef54a419e"
@@ -980,7 +974,7 @@ packages:
     source: hosted
     version: "3.12.0"
   photo_manager_image_provider:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: photo_manager_image_provider
       sha256: b6015b67b32f345f57cf32c126f871bced2501236c405aafaefa885f7c821e4f
@@ -1028,7 +1022,7 @@ packages:
     source: hosted
     version: "1.7.0"
   record:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: record
       sha256: "3bbb68002de8bb2fc7178b6c955254fa882e2fe4c33fa98db4b98dd662d8a1d6"
@@ -1108,7 +1102,7 @@ packages:
     source: hosted
     version: "1.0.0"
   riverpod_annotation:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: riverpod_annotation
       sha256: "61baad25ae2164778032a4dd1fabf97372eb314bcd81fd2645ed9ec7fadb0208"
@@ -1116,7 +1110,7 @@ packages:
     source: hosted
     version: "4.0.8"
   riverpod_generator:
-    dependency: "direct dev"
+    dependency: transitive
     description:
       name: riverpod_generator
       sha256: "3d5dc44c50452633ee700d8c31d680d80306dd19733c653b4117b9fc3e1d7399"
@@ -1124,7 +1118,7 @@ packages:
     source: hosted
     version: "4.0.10"
   riverpod_lint:
-    dependency: "direct dev"
+    dependency: transitive
     description:
       name: riverpod_lint
       sha256: "948ad74ce14bac286be014483891fb65a5584a353b0f77dd7d493a8f7880cd41"
@@ -1172,7 +1166,7 @@ packages:
     source: hosted
     version: "0.2.2"
   share_plus:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: share_plus
       sha256: db40767f130189d53f3ae8a6393c217ff4a492da1baff718a9873679c0c00224
@@ -1188,7 +1182,7 @@ packages:
     source: hosted
     version: "7.2.0"
   shared_preferences:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: shared_preferences
       sha256: "1e85e0dccf5b4a016077fea7dfbb4a7cb39c759ac1596fcf60c06deadb7da91f"
@@ -1361,7 +1355,7 @@ packages:
     source: hosted
     version: "1.4.0"
   unifiedpush:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: unifiedpush
       sha256: "2aba2120de8de89e7ffa44242172dce9adae9680d09fdb36fe128a2110e18164"
@@ -1401,7 +1395,7 @@ packages:
     source: hosted
     version: "1.0.0"
   url_launcher:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: url_launcher
       sha256: e8cc955c97e06df9879140a1fe301f3d493f01b7c62dec7f46834be31d7e9fda
@@ -1505,7 +1499,7 @@ packages:
     source: hosted
     version: "2.4.3"
   very_good_analysis:
-    dependency: "direct dev"
+    dependency: transitive
     description:
       name: very_good_analysis
       sha256: "352e9305e051c8183b2abed1802a1759c9111d0df39d99de14991af3e89e4f0d"
@@ -1513,7 +1507,7 @@ packages:
     source: hosted
     version: "11.1.0"
   video_player:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: video_player
       sha256: "07ae1e03f2d4c8e2e9a75ee678f90acbc4506d4458a9c628512d119a1eee5754"
@@ -1569,7 +1563,7 @@ packages:
     source: hosted
     version: "1.2.1"
   web:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: web
       sha256: e119e82ac4795c7925103b7cf3768191f33941b99e7ccffbd6c645201d9f606b

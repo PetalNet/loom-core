@@ -526,7 +526,10 @@ class LoginPage extends HookWidget {
         }
       });
       return t.cancel;
-    }, [typed]);
+      // discover is a new closure every build; keying it would restart the
+      // pause on every rebuild.
+      // ignore_keys: discover
+    }, [typed, live]);
 
     void done(LoomSession session) {
       if (!c.mounted) return;

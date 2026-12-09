@@ -8,21 +8,29 @@ analyzer:
     unused_element_parameter: ignore
 
   exclude:
-    - build/**
-    - android/**
-    - web/**
+    - "**/build/**"
+    - ui/android/**
+    - ui/web/**
     - "**/*.g.dart"
     - "**/*.freezed.dart"
+    # flutter_rust_bridge_codegen output.
+    - app/lib/src/rust/**
 
   language:
     strict-casts: true
     strict-inference: true
     strict-raw-types: true
 
-# riverpod_lint 3 is an analysis_server_plugin: it runs inside `dart analyze`
-# and `flutter analyze`, no custom_lint process.
+# Both are analysis_server_plugins: they run inside `dart analyze` and
+# `flutter analyze`, no custom_lint process. A workspace loads plugins only
+# from this root file.
 plugins:
   riverpod_lint: ^3.2.0
+  flutter_hooks_lint_plugin:
+    version: ^0.8.1
+    diagnostics:
+      exhaustive_keys: true
+      rules_of_hooks: true
 
 linter:
   rules:

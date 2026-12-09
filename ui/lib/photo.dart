@@ -37,6 +37,7 @@ class MatrixPhoto extends HookConsumerWidget {
     final key = "$src@$px";
     // Already loaded when this source first showed here: no fade, so
     // scrolling back never flickers.
+    // ignore_keys: bytes, key
     final cached = useMemoized(() => bytes != null, [key]);
     final photo = bytes == null
         ? null

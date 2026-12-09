@@ -39,7 +39,7 @@ class Shell extends HookConsumerWidget {
         });
       }
       return null;
-    }, [expanded]);
+    }, [expanded, self]);
     final base = Theme.of(context);
     final tonal = base.colorScheme.surfaceContainerLow;
     final selected = room == null ? ref.watch(selectedChatProvider) : null;

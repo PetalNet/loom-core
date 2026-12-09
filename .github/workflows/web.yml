@@ -123,17 +123,19 @@ jobs:
             ~/.cargo/registry/src
             ~/.cargo/git/db
             ~/.cargo/git/checkouts
-            ui/.dart_tool/hooks_runner
-          key: core-native-${{ hashFiles('app/rust/rust-toolchain.toml', 'app/rust/Cargo.lock', 'ui/pubspec.lock') }}-${{ hashFiles('core/**', 'app/rust/**', 'app/hook/**') }}
+            .dart_tool/hooks_runner
+          key: core-native-${{ hashFiles('app/rust/rust-toolchain.toml', 'app/rust/Cargo.lock', 'pubspec.lock') }}-${{ hashFiles('core/**', 'app/rust/**', 'app/hook/**') }}
           restore-keys: |
-            core-native-${{ hashFiles('app/rust/rust-toolchain.toml', 'app/rust/Cargo.lock', 'ui/pubspec.lock') }}-
+            core-native-${{ hashFiles('app/rust/rust-toolchain.toml', 'app/rust/Cargo.lock', 'pubspec.lock') }}-
             core-native-
 
       - name: Analyze and test the UI
         run: |
           flutter config --no-analytics
+          # One pub workspace (root pubspec.yaml): one lock and one analysis
+          # for app/, ui/ and ui/packages, with the hook cache at the root.
           flutter pub get --enforce-lockfile
-          flutter analyze
+          (cd .. && flutter analyze)
           flutter test
 
       - name: Build the web release

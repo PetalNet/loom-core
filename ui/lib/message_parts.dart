@@ -102,6 +102,9 @@ class MediaView extends HookConsumerWidget {
       if (attempt.value >= 3) return null;
       final timer = Timer(Duration(seconds: 2 << attempt.value), retry);
       return timer.cancel;
+      // Runs when a load fails, not on every new AsyncValue; retry is a new
+      // closure every build.
+      // ignore_keys: data, retry
     }, [failed, attempt.value]);
     if (!isTile(media)) {
       return Semantics(
@@ -431,7 +434,7 @@ class SwipeToReply extends HookWidget {
           from.value * (1 - Curves.easeOutBack.transform(back.value));
       back.addListener(tick);
       return () => back.removeListener(tick);
-    }, [back]);
+    }, const []);
     final sign = own ? -1.0 : 1.0;
     final pulled = (dx.value * sign).clamp(0.0, threshold);
     final armed = pulled >= threshold;
