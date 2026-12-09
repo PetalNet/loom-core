@@ -25,6 +25,7 @@ import "providers.dart";
 import "push.dart";
 import "shell.dart";
 import "splash.dart";
+import "src/app/cursors.dart";
 import "src/shared/cache_seal.dart"
     if (dart.library.js_interop) "src/shared/cache_seal_web.dart";
 import "style.dart";
@@ -36,6 +37,7 @@ Future<void> _notificationAction(NotificationResponse r) =>
     notificationAction(r);
 
 Future<void> main(List<String> args) async {
+  if (nativeDesktop) CursorBinding();
   WidgetsFlutterBinding.ensureInitialized();
   // Release builds print only the exception; keep what was building and
   // the stack too, so a tester's console says where it broke. On web the
