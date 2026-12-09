@@ -1,0 +1,5 @@
+# Formatting-only commits, skipped by `git blame` when
+# blame.ignoreRevsFile is set (GitHub uses this file by default).
+
+# Run cargo fmt over core and app/rust (#300)
+00d349471b6beb78eac97fc848233f828db38367
