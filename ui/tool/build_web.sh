@@ -30,9 +30,11 @@ fi
 revision=$(cd "$pkg" && sha256sum "${files[@]}" | sha256sum | cut -d' ' -f1)
 # Bake in which build this is (#10): Settings › About shows it and the app
 # compares the commit with the deployed /version.json. The version counts
-# first parents, as the Android release does.
+# first parents, as the Android release does. Source maps ride along under
+# the versioned path, so a console stack from the live site maps back to
+# Dart; browsers fetch them only for devtools.
 n=$(git rev-list --first-parent --count HEAD)
-flutter build web --release --wasm --dart-define="LOOM_CORE_REV=$revision" \
+flutter build web --release --wasm --source-maps --dart-define="LOOM_CORE_REV=$revision" \
   --build-name "0.1.$n" --build-number "$n" --dart-define="GIT_SHA=$(git rev-parse HEAD)"
 # Flutter also copies any old local web/pkg. Never ship that accidental pair.
 rm -rf build/web/pkg
