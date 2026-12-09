@@ -17,7 +17,7 @@ import "dart:ui" as ui;
 
 import "package:flutter/rendering.dart" show CustomPainter, RadialGradient;
 import "package:flutter_test/flutter_test.dart";
-import "package:loom_ui_shell/knot/formation.dart";
+import "package:loom_ui_shell/src/components/knot/formation.dart";
 
 const ground = ui.Color(0xff0a0a0a);
 
