@@ -25,6 +25,42 @@ void main() {
     senderAvatar: null,
   );
 
+  // Eli 12-08: one reader counts once under a message, with their newest
+  // read, however many receipts of theirs land before your next message.
+  test("a reader with several receipts is seen once, at their newest", () {
+    Event at(String id, Delivery d, List<ReadReceipt> readers) => (
+      id: id,
+      roomId: "dm",
+      body: id,
+      time: DateTime.utc(2026, 12, 8),
+      delivery: d,
+      readAt: null,
+      reactions: const {},
+      media: null,
+      reply: null,
+      readers: readers,
+      rejected: null,
+      myReactions: const {},
+      tapbacks: const {},
+      eventId: null,
+      geo: null,
+      html: null,
+      sender: null,
+      senderName: null,
+      senderAvatar: null,
+    );
+    final unthreaded = ReadReceipt(userId: "@parker:x", ts: BigInt.from(1));
+    final main = ReadReceipt(userId: "@parker:x", ts: BigInt.from(2));
+    final seen = seenAt([
+      at("photo", Delivery.sent, const []),
+      at("p1", Delivery.received, [unthreaded, main]),
+      at("p2", Delivery.received, [main]),
+      at("wht", Delivery.sent, const []),
+    ]);
+    check(seen.keys).deepEquals([("dm", "photo")]);
+    check(seen[("dm", "photo")]!).deepEquals([main]);
+  });
+
   // #100: a merged person's rooms interleave by time without a full sort.
   test("a person's rooms merge oldest first, earlier rooms first on a tie", () {
     final merged = byTime([

@@ -136,8 +136,26 @@ class _RunTimeline extends MockLoom {
         delivery: i == 4 ? "failed" : "sent", edited: false,
         reactions: i == 2 || i == 5 ? {"love": ["@peer:example.org"]} : {}, myReactions: const [], reactionStates: const {},
         reactionBridge: const {}, tapbacks: i == 5 ? const {"love": Tapback(step: "failed", retry: true)} : {},
-        readBy: const [], readReceipts: i == 2 || i == 7 ? const [ReadReceipt(userId: "@reader:loom.test")] : [],
+        readBy: const [], readReceipts: i == 2 || i == 7 ? const [ReadReceipt(userId: "@theo:example.org")] : [],
       ),
+  ]);
+}
+
+/// Theo's DM, where a bridge bot reads your message along with Theo.
+class _BotReads extends MockLoom {
+  @override
+  Stream<List<TimelineEntry>> timeline({required String roomId}) => Stream.value([
+    TimelineEntry(
+      id: "mine", sender: userId(), body: "Wht???", isOwn: true, kind: "text",
+      ts: BigInt.from(DateTime(2026, 12, 8, 22, 22).millisecondsSinceEpoch),
+      delivery: "sent", edited: false, reactions: const {}, myReactions: const [],
+      reactionStates: const {}, reactionBridge: const {}, tapbacks: const {},
+      readBy: const ["@theo:example.org", "@bridgebot:example.org"],
+      readReceipts: const [
+        ReadReceipt(userId: "@theo:example.org"),
+        ReadReceipt(userId: "@bridgebot:example.org"),
+      ],
+    ),
   ]);
 }
 
@@ -368,6 +386,21 @@ void main() {
       check(corners(2).bottomRight.x).equals(r);
       check(corners(3).topRight.x).equals(r);
     }
+  });
+  // Eli 12-08: "Seen by Parker Hasenkamp and Parker Hasenkamp". A DM named
+  // every reader it had no member name for after the person.
+  testWidgets("a DM's Seen by names only its people", (tester) async {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel("com.llfbandit.record/messages"), (_) async => null,
+    );
+    final s = _BotReads();
+    final dm = s.book.contacts.firstWhere((p) => p.id == "theo");
+    await tester.pumpWidget(ProviderScope(
+      overrides: [accountProvider.overrideWithBuild((_, _) => s)],
+      child: MaterialApp(home: Conversation(session: s, person: dm, tick: () {})),
+    ));
+    await tester.pumpAndSettle();
+    check(find.text("Seen by ${dm.name}")).findsOne();
   });
   testWidgets("pins preview only unread messages from others", (tester) async {
     final session = MockLoom();
