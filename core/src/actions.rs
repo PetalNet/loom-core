@@ -1,6 +1,6 @@
 //! UI actions delegate to the SDK objects that own their state.
-use crate::SdkResult;
 use crate::LoomClient;
+use crate::SdkResult;
 use anyhow::{Context, Result, ensure};
 use matrix_sdk::{
     encryption::verification::{VerificationRequest, VerificationRequestState},
@@ -14,13 +14,17 @@ use matrix_sdk::{
         },
     },
 };
-use matrix_sdk_ui::timeline::{AttachmentConfig, AttachmentSource, SendTarget, TimelineEventItemId};
+use matrix_sdk_ui::timeline::{
+    AttachmentConfig, AttachmentSource, SendTarget, TimelineEventItemId,
+};
 
 pub enum ItemAction {
     Edit(String),
     Reply(String),
     React(String),
-    Read { private: bool },
+    Read {
+        private: bool,
+    },
     /// Re-sends a failed local echo with its original transaction ID.
     Retry,
     /// Same for this account's reaction, edit or redaction of the item.
@@ -29,7 +33,9 @@ pub enum ItemAction {
     RetryRedaction,
     /// Drops a local echo that has not gone out.
     Cancel,
-    Redact { reason: Option<String> },
+    Redact {
+        reason: Option<String>,
+    },
 }
 
 pub enum PushResult {
@@ -65,7 +71,9 @@ impl LoomClient {
     ) -> Result<bool> {
         let tl = self.timeline(room_id).await?;
         if let (ItemAction::Reply(body), Ok(original)) = (&action, EventId::parse(item_id)) {
-            tl.send_reply(crate::markdown_message(&body), original).await.sdk()?;
+            tl.send_reply(crate::markdown_message(&body), original)
+                .await
+                .sdk()?;
             return Ok(true);
         }
         let items = tl.items().await;
@@ -85,12 +93,14 @@ impl LoomClient {
                     &id,
                     EditedContent::RoomMessage(crate::markdown_message(&body)),
                 )
-                .await.sdk()?;
+                .await
+                .sdk()?;
                 Ok(true)
             }
             ItemAction::Reply(body) => {
                 tl.send_reply(crate::markdown_message(&body), remote()?)
-                    .await.sdk()?;
+                    .await
+                    .sdk()?;
                 Ok(true)
             }
             ItemAction::React(key) => Ok(tl.toggle_reaction(&id, &key).await.sdk()?),
@@ -103,7 +113,8 @@ impl LoomClient {
                     },
                     remote()?,
                 )
-                .await.sdk()?),
+                .await
+                .sdk()?),
             // A local send failure re-sends the queued request with its
             // transaction ID. Otherwise the homeserver has the event and the
             // bridge reported FAIL_RETRIABLE, so it goes out again as a new
@@ -113,18 +124,26 @@ impl LoomClient {
                     return Ok(true);
                 }
                 let target = remote()?;
-                ensure!(event.content().as_message().is_some(), "only messages can be re-sent");
+                ensure!(
+                    event.content().as_message().is_some(),
+                    "only messages can be re-sent"
+                );
                 // The copy keeps the original content (reply relation,
                 // mentions, media) and carries mautrix's retry marker, so
                 // every device and every restart sees it was re-sent.
                 let raw = event.original_json().context("no original event")?;
-                let mut content: serde_json::Value = raw.get_field("content")?.context("no content")?;
+                let mut content: serde_json::Value =
+                    raw.get_field("content")?.context("no content")?;
                 content[crate::bridged::RETRY] =
                     serde_json::json!({"original_event_id": target.as_str(), "retry_count": 1});
-                self.bridge_retry(room_id, target.as_str(), |b| b.event(target.as_str())).await?;
+                self.bridge_retry(room_id, target.as_str(), |b| b.event(target.as_str()))
+                    .await?;
                 self.room(room_id)?
                     .send_queue()
-                    .send_raw(matrix_sdk::ruma::serde::Raw::new(&content)?.cast_unchecked(), "m.room.message".to_owned())
+                    .send_raw(
+                        matrix_sdk::ruma::serde::Raw::new(&content)?.cast_unchecked(),
+                        "m.room.message".to_owned(),
+                    )
                     .await
                     .sdk()?;
                 // The marker already records the re-send; hiding is cosmetic.
@@ -134,13 +153,21 @@ impl LoomClient {
                 Ok(true)
             }
             ItemAction::RetryReaction(key) => {
-                if tl.retry_send(&id, SendTarget::Reaction { key: key.clone() }).await.sdk()? {
+                if tl
+                    .retry_send(&id, SendTarget::Reaction { key: key.clone() })
+                    .await
+                    .sdk()?
+                {
                     return Ok(true);
                 }
                 let target = remote()?;
                 let b = self.bridged(room_id).await?;
-                let reaction = b.reaction_event(target.as_str(), &key).context("no reaction of ours")?.to_owned();
-                self.bridge_retry(room_id, &reaction, |b| b.reaction(target.as_str(), &key)).await?;
+                let reaction = b
+                    .reaction_event(target.as_str(), &key)
+                    .context("no reaction of ours")?
+                    .to_owned();
+                self.bridge_retry(room_id, &reaction, |b| b.reaction(target.as_str(), &key))
+                    .await?;
                 // Toggle off (redacts the failed reaction), then on again.
                 tl.toggle_reaction(&id, &key).await.sdk()?;
                 tl.toggle_reaction(&id, &key).await.sdk()?;
@@ -152,10 +179,19 @@ impl LoomClient {
                 }
                 let target = remote()?;
                 let b = self.bridged(room_id).await?;
-                let edit = b.edit_event(target.as_str()).context("no edit of ours")?.to_owned();
-                self.bridge_retry(room_id, &edit, |b| b.edit(target.as_str())).await?;
+                let edit = b
+                    .edit_event(target.as_str())
+                    .context("no edit of ours")?
+                    .to_owned();
+                self.bridge_retry(room_id, &edit, |b| b.edit(target.as_str()))
+                    .await?;
                 let msg = event.content().as_message().context("not a message")?;
-                tl.edit(&id, EditedContent::RoomMessage(Message::new(msg.msgtype().clone()))).await.sdk()?;
+                tl.edit(
+                    &id,
+                    EditedContent::RoomMessage(Message::new(msg.msgtype().clone())),
+                )
+                .await
+                .sdk()?;
                 Ok(true)
             }
             ItemAction::RetryRedaction => {
@@ -179,9 +215,19 @@ impl LoomClient {
     pub(crate) async fn bridged(&self, room_id: &str) -> Result<crate::bridged::Bridged> {
         let room = self.room(room_id)?;
         let bots = crate::bridge_bots(&room).await;
-        let (cache, _drop) = self.client().event_cache().context("event cache")?.room(room.room_id()).await.sdk()?;
+        let (cache, _drop) = self
+            .client()
+            .event_cache()
+            .context("event cache")?
+            .room(room.room_id())
+            .await
+            .sdk()?;
         let events = cache.events().await.sdk()?;
-        Ok(crate::bridged::Bridged::new(&self.user_id(), &bots, &events))
+        Ok(crate::bridged::Bridged::new(
+            &self.user_id(),
+            &bots,
+            &events,
+        ))
     }
 
     /// Allows one re-send per failed event, and only for FAIL_RETRIABLE.
@@ -198,7 +244,10 @@ impl LoomClient {
             _ => anyhow::bail!("nothing to retry"),
         }
         anyhow::ensure!(!b.retried(failed_event), "already re-sent");
-        anyhow::ensure!(self.resent.lock().unwrap().insert(failed_event.to_owned()), "already re-sent");
+        anyhow::ensure!(
+            self.resent.lock().unwrap().insert(failed_event.to_owned()),
+            "already re-sent"
+        );
         Ok(())
     }
 
@@ -209,7 +258,12 @@ impl LoomClient {
         if room.is_marked_unread() {
             room.set_unread_flag(false).await.sdk()?;
         }
-        Ok(self.timeline(room_id).await?.mark_as_read(ReceiptType::Read).await.sdk()?)
+        Ok(self
+            .timeline(room_id)
+            .await?
+            .mark_as_read(ReceiptType::Read)
+            .await
+            .sdk()?)
     }
 
     /// Chat-row actions (stock1, 4): Pin is the `m.favourite` tag, Low is
@@ -234,7 +288,8 @@ impl LoomClient {
             .is_ok_and(|f| f.iter().any(|f| f.as_str() == "com.beeper.inbox_state"));
         if !beeper {
             let now = u64::from(matrix_sdk::ruma::MilliSecondsSinceUnixEpoch::now().0);
-            let content = serde_json::json!({"at_order": u64::from(on), "at_ts": now, "updated_ts": now});
+            let content =
+                serde_json::json!({"at_order": u64::from(on), "at_ts": now, "updated_ts": now});
             room.set_account_data_raw(
                 crate::INBOX_DONE.into(),
                 matrix_sdk::ruma::serde::Raw::new(&content)?.cast_unchecked(),
@@ -257,12 +312,19 @@ impl LoomClient {
             .json(&serde_json::json!({"done": {"at_delta": 0, "at_order": order}}))
             .send()
             .await?;
-        ensure!(resp.status().is_success(), "inbox_state: HTTP {}", resp.status());
+        ensure!(
+            resp.status().is_success(),
+            "inbox_state: HTTP {}",
+            resp.status()
+        );
         Ok(())
     }
 
     pub async fn set_low_priority(&self, room_id: &str, on: bool) -> Result<()> {
-        self.room(room_id)?.set_is_low_priority(on, None).await.sdk()?;
+        self.room(room_id)?
+            .set_is_low_priority(on, None)
+            .await
+            .sdk()?;
         Ok(())
     }
 
@@ -271,9 +333,13 @@ impl LoomClient {
         let room = self.room(room_id)?;
         let settings = self.client.notification_settings().await;
         if on {
-            settings.set_room_notification_mode(room.room_id(), M::Mute).await?;
+            settings
+                .set_room_notification_mode(room.room_id(), M::Mute)
+                .await?;
         } else {
-            settings.delete_user_defined_room_rules(room.room_id()).await?;
+            settings
+                .delete_user_defined_room_rules(room.room_id())
+                .await?;
         }
         // Refresh the cached mode the room list reads.
         room.user_defined_notification_mode().await;
@@ -331,7 +397,14 @@ impl LoomClient {
         };
         self.timeline(room_id)
             .await?
-            .send_attachment(AttachmentSource::Data { bytes, filename: filename.to_owned() }, mime, config)
+            .send_attachment(
+                AttachmentSource::Data {
+                    bytes,
+                    filename: filename.to_owned(),
+                },
+                mime,
+                config,
+            )
             .use_send_queue()
             .await
             .sdk()?;
@@ -344,11 +417,21 @@ impl LoomClient {
 
     pub(crate) async fn load_hidden(&self) {
         use matrix_sdk::ruma::events::GlobalAccountDataEventType as T;
-        let Ok(Some(raw)) = self.client().account().account_data_raw(T::from(Self::HIDDEN)).await else { return };
+        let Ok(Some(raw)) = self
+            .client()
+            .account()
+            .account_data_raw(T::from(Self::HIDDEN))
+            .await
+        else {
+            return;
+        };
         if let Ok(v) = raw.deserialize_as::<serde_json::Value>()
             && let Some(ids) = v["events"].as_array()
         {
-            self.hidden.lock().unwrap().extend(ids.iter().filter_map(|i| i.as_str().map(ToOwned::to_owned)));
+            self.hidden
+                .lock()
+                .unwrap()
+                .extend(ids.iter().filter_map(|i| i.as_str().map(ToOwned::to_owned)));
         }
     }
 
@@ -374,8 +457,14 @@ impl LoomClient {
             h.insert(id);
             h.iter().cloned().collect()
         };
-        let content = Raw::from_json(serde_json::value::to_raw_value(&serde_json::json!({ "events": all }))?);
-        self.client().account().set_account_data_raw(T::from(Self::HIDDEN), content).await.sdk()?;
+        let content = Raw::from_json(serde_json::value::to_raw_value(
+            &serde_json::json!({ "events": all }),
+        )?);
+        self.client()
+            .account()
+            .set_account_data_raw(T::from(Self::HIDDEN), content)
+            .await
+            .sdk()?;
         Ok(())
     }
 
@@ -386,7 +475,12 @@ impl LoomClient {
     /// The account's manual contact links as JSON, or `{}` when none are set.
     pub async fn people_links(&self) -> Result<String> {
         use matrix_sdk::ruma::events::GlobalAccountDataEventType as T;
-        let raw = self.client().account().account_data_raw(T::from(Self::PEOPLE)).await.sdk()?;
+        let raw = self
+            .client()
+            .account()
+            .account_data_raw(T::from(Self::PEOPLE))
+            .await
+            .sdk()?;
         Ok(raw.map_or_else(|| "{}".to_owned(), |r| r.json().get().to_owned()))
     }
 
@@ -396,7 +490,11 @@ impl LoomClient {
         let value: serde_json::Value = serde_json::from_str(json)?;
         ensure!(value.is_object(), "people links must be a JSON object");
         let content = Raw::from_json(serde_json::value::to_raw_value(&value)?);
-        self.client().account().set_account_data_raw(T::from(Self::PEOPLE), content).await.sdk()?;
+        self.client()
+            .account()
+            .set_account_data_raw(T::from(Self::PEOPLE), content)
+            .await
+            .sdk()?;
         Ok(())
     }
 
@@ -422,7 +520,15 @@ impl LoomClient {
         // answers GET with {"unifiedpush":{"gateway":"matrix"}}; otherwise
         // use the public one.
         let ok = async {
-            let v: serde_json::Value = crate::http().ok()?.get(gateway).send().await.ok()?.json().await.ok()?;
+            let v: serde_json::Value = crate::http()
+                .ok()?
+                .get(gateway)
+                .send()
+                .await
+                .ok()?
+                .json()
+                .await
+                .ok()?;
             (v["unifiedpush"]["gateway"] == "matrix").then_some(())
         };
         let gateway = if ok.await.is_some() {
@@ -441,12 +547,21 @@ impl LoomClient {
             profile_tag: None,
             lang: "en".to_owned(),
         };
-        Ok(self.client().pusher().set(pusher.into(), false).await.sdk()?)
+        Ok(self
+            .client()
+            .pusher()
+            .set(pusher.into(), false)
+            .await
+            .sdk()?)
     }
 
     /// Downloads (and decrypts) media from a `MediaInfo.source`. With a size
     /// and an unencrypted source, asks the server for a thumbnail instead.
-    pub async fn media_bytes(&self, source: &str, thumbnail: Option<(u32, u32)>) -> Result<Vec<u8>> {
+    pub async fn media_bytes(
+        &self,
+        source: &str,
+        thumbnail: Option<(u32, u32)>,
+    ) -> Result<Vec<u8>> {
         use matrix_sdk::media::{MediaFormat, MediaRequestParameters, MediaThumbnailSettings};
         use matrix_sdk::ruma::events::room::MediaSource;
         let source: MediaSource = serde_json::from_str(source).context("media source")?;
@@ -482,7 +597,9 @@ impl LoomClient {
                 return Ok(PushResult::NotFound);
             }
         };
-        let Ok(parsed) = ev.raw().deserialize() else { return Ok(PushResult::NotFound) };
+        let Ok(parsed) = ev.raw().deserialize() else {
+            return Ok(PushResult::NotFound);
+        };
         if Some(parsed.sender()) == self.client().user_id() {
             return Ok(PushResult::Filtered);
         }
@@ -494,7 +611,10 @@ impl LoomClient {
     /// rules apply, except this account's own. Call once per session.
     pub async fn subscribe_notifications(
         &self,
-        on: impl Fn(String, PushResult) + matrix_sdk_common::SendOutsideWasm + matrix_sdk_common::SyncOutsideWasm + 'static,
+        on: impl Fn(String, PushResult)
+        + matrix_sdk_common::SendOutsideWasm
+        + matrix_sdk_common::SyncOutsideWasm
+        + 'static,
     ) {
         let since = u64::from(matrix_sdk::ruma::MilliSecondsSinceUnixEpoch::now().0);
         let on = std::sync::Arc::new(on);
@@ -505,10 +625,14 @@ impl LoomClient {
                     use matrix_sdk::deserialized_responses::RawAnySyncOrStrippedTimelineEvent as E;
                     // Invites arrive stripped; only timeline messages notify here.
                     let E::Sync(raw) = n.event else { return };
-                    let Ok(parsed) = raw.deserialize() else { return };
+                    let Ok(parsed) = raw.deserialize() else {
+                        return;
+                    };
                     // The first sync after opening brings back what arrived
                     // while the app was closed; that is not new.
-                    if Some(parsed.sender()) == client.user_id() || u64::from(parsed.origin_server_ts().0) < since {
+                    if Some(parsed.sender()) == client.user_id()
+                        || u64::from(parsed.origin_server_ts().0) < since
+                    {
                         return;
                     }
                     if let r @ PushResult::Message { .. } = push_result(&room, &parsed).await {
@@ -521,60 +645,74 @@ impl LoomClient {
 }
 
 /// A notification's text, sender and media for a fetched or synced event.
-async fn push_result(room: &matrix_sdk::Room, parsed: &matrix_sdk::ruma::events::AnySyncTimelineEvent) -> PushResult {
-        use matrix_sdk::ruma::events::{AnySyncMessageLikeEvent as M, AnySyncTimelineEvent as T};
-        use matrix_sdk::ruma::events::room::message::MessageType;
-        let mut image = None;
-        let body = match parsed {
-            T::MessageLike(M::RoomMessage(m)) => match m.as_original() {
-                None => return PushResult::Redacted,
-                Some(m) => Some(match &m.content.msgtype {
-                    MessageType::Image(i) => {
-                        let source = i.info.as_ref().and_then(|i| i.thumbnail_source.as_ref()).unwrap_or(&i.source);
-                        image = serde_json::to_string(source).ok();
-                        i.caption().unwrap_or("📷 Photo").to_owned()
-                    }
-                    MessageType::Video(v) => v.caption().unwrap_or("🎥 Video").to_owned(),
-                    other if matches!(
+async fn push_result(
+    room: &matrix_sdk::Room,
+    parsed: &matrix_sdk::ruma::events::AnySyncTimelineEvent,
+) -> PushResult {
+    use matrix_sdk::ruma::events::room::message::MessageType;
+    use matrix_sdk::ruma::events::{AnySyncMessageLikeEvent as M, AnySyncTimelineEvent as T};
+    let mut image = None;
+    let body = match parsed {
+        T::MessageLike(M::RoomMessage(m)) => match m.as_original() {
+            None => return PushResult::Redacted,
+            Some(m) => Some(match &m.content.msgtype {
+                MessageType::Image(i) => {
+                    let source = i
+                        .info
+                        .as_ref()
+                        .and_then(|i| i.thumbnail_source.as_ref())
+                        .unwrap_or(&i.source);
+                    image = serde_json::to_string(source).ok();
+                    i.caption().unwrap_or("📷 Photo").to_owned()
+                }
+                MessageType::Video(v) => v.caption().unwrap_or("🎥 Video").to_owned(),
+                other
+                    if matches!(
                         m.content.relates_to,
                         Some(matrix_sdk::ruma::events::room::message::Relation::Reply { .. })
                     ) =>
-                    {
-                        crate::strip_reply_fallback(other.body()).to_owned()
-                    }
-                    other => other.body().to_owned(),
-                }),
-            },
-            T::MessageLike(M::RoomEncrypted(_)) => None,
-            T::MessageLike(M::Sticker(_)) => Some("Sticker".to_owned()),
-            T::MessageLike(M::Reaction(r)) => r
-                .as_original()
-                .map(|r| format!("Reacted {}", r.content.relates_to.key)),
-            _ => return PushResult::Filtered,
-        };
-        let (sender, sender_avatar) = match room.get_member_no_sync(parsed.sender()).await {
-            Ok(Some(m)) => (m.name().to_owned(), m.avatar_url().and_then(crate::avatar_source)),
-            _ => (parsed.sender().to_string(), None),
-        };
-        let name = match room.cached_display_name() {
-            Some(n) => n.to_string(),
-            None => room.display_name().await.map(|n| n.to_string()).unwrap_or_default(),
-        };
-        PushResult::Message {
-            room: name,
-            sender,
-            sender_id: parsed.sender().to_string(),
-            sender_avatar,
-            room_avatar: room.avatar_url().as_deref().and_then(crate::avatar_source),
-            body,
-            image,
-            is_direct: room.is_direct().await.unwrap_or(false),
-            ts: parsed.origin_server_ts().0.into(),
-        }
+                {
+                    crate::strip_reply_fallback(other.body()).to_owned()
+                }
+                other => other.body().to_owned(),
+            }),
+        },
+        T::MessageLike(M::RoomEncrypted(_)) => None,
+        T::MessageLike(M::Sticker(_)) => Some("Sticker".to_owned()),
+        T::MessageLike(M::Reaction(r)) => r
+            .as_original()
+            .map(|r| format!("Reacted {}", r.content.relates_to.key)),
+        _ => return PushResult::Filtered,
+    };
+    let (sender, sender_avatar) = match room.get_member_no_sync(parsed.sender()).await {
+        Ok(Some(m)) => (
+            m.name().to_owned(),
+            m.avatar_url().and_then(crate::avatar_source),
+        ),
+        _ => (parsed.sender().to_string(), None),
+    };
+    let name = match room.cached_display_name() {
+        Some(n) => n.to_string(),
+        None => room
+            .display_name()
+            .await
+            .map(|n| n.to_string())
+            .unwrap_or_default(),
+    };
+    PushResult::Message {
+        room: name,
+        sender,
+        sender_id: parsed.sender().to_string(),
+        sender_avatar,
+        room_avatar: room.avatar_url().as_deref().and_then(crate::avatar_source),
+        body,
+        image,
+        is_direct: room.is_direct().await.unwrap_or(false),
+        ts: parsed.origin_server_ts().0.into(),
+    }
 }
 
 impl LoomClient {
-
     /// Asks all of this account's other devices to verify this one (the
     /// own identity's request goes to every device; the first to accept
     /// wins). Returns the flow ID.
@@ -613,7 +751,8 @@ impl LoomClient {
             .context("unknown device")?;
         Ok(dev
             .request_verification_with_methods(vec![VerificationMethod::SasV1])
-            .await.sdk()?
+            .await
+            .sdk()?
             .flow_id()
             .to_owned())
     }
@@ -652,9 +791,23 @@ impl LoomClient {
                 let sas = verification.sas().context("not a SAS flow")?;
                 let emoji = sas
                     .emoji()
-                    .map(|e| e.iter().map(|e| (e.symbol.to_owned(), e.description.to_owned())).collect())
+                    .map(|e| {
+                        e.iter()
+                            .map(|e| (e.symbol.to_owned(), e.description.to_owned()))
+                            .collect()
+                    })
                     .unwrap_or_default();
-                (if sas.is_done() { "done" } else if sas.is_cancelled() { "cancelled" } else { "sas" }, sas.decimals(), emoji)
+                (
+                    if sas.is_done() {
+                        "done"
+                    } else if sas.is_cancelled() {
+                        "cancelled"
+                    } else {
+                        "sas"
+                    },
+                    sas.decimals(),
+                    emoji,
+                )
             }
             Done => ("done", None, vec![]),
             Cancelled(_) => ("cancelled", None, vec![]),
@@ -664,12 +817,15 @@ impl LoomClient {
     pub async fn advance_sas(&self, flow_id: &str, action: SasAction) -> Result<()> {
         let req = self.verification_request(flow_id).await?;
         match action {
-            SasAction::AcceptRequest => {
-                req.accept_with_methods(vec![VerificationMethod::SasV1])
-                    .await.sdk()?
-            }
+            SasAction::AcceptRequest => req
+                .accept_with_methods(vec![VerificationMethod::SasV1])
+                .await
+                .sdk()?,
             SasAction::Start => {
-                req.start_sas().await.sdk()?.context("request is not ready")?;
+                req.start_sas()
+                    .await
+                    .sdk()?
+                    .context("request is not ready")?;
             }
             SasAction::Cancel => req.cancel().await.sdk()?,
             SasAction::AcceptSas | SasAction::ConfirmMatch => {

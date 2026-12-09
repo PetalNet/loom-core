@@ -4,8 +4,8 @@
 //! `TimelineEntry`) plus callbacks that receive full snapshots. The FFI crate
 //! (`app/rust`) turns the callbacks into Dart streams.
 
-pub mod beeper;
 pub mod actions;
+pub mod beeper;
 pub mod bridged;
 
 pub use bridged::{BridgeStatus, Tapback};
@@ -23,18 +23,21 @@ use futures_util::StreamExt;
 use matrix_sdk::{
     Client, SessionMeta, SessionTokens,
     authentication::matrix::MatrixSession,
-    encryption::{BackupDownloadStrategy, EncryptionSettings},
-    ruma::{OwnedRoomId, events::room::message::{RoomMessageEventContent, RoomMessageEventContentWithoutRelation}},
     config::SyncSettings,
+    encryption::{BackupDownloadStrategy, EncryptionSettings},
     ruma::events::{StateEventType, room::message::MessageType},
+    ruma::{
+        OwnedRoomId,
+        events::room::message::{RoomMessageEventContent, RoomMessageEventContentWithoutRelation},
+    },
     sliding_sync::VersionBuilder,
 };
+use matrix_sdk_common::{SendOutsideWasm, SyncOutsideWasm, executor::JoinHandle, sleep::sleep};
 use matrix_sdk_ui::timeline::{
     LatestEventValue, MsgLikeKind, Profile, RoomExt, Timeline, TimelineDetails, TimelineItem,
     TimelineItemContent,
 };
 use serde::{Deserialize, Serialize};
-use matrix_sdk_common::{SendOutsideWasm, SyncOutsideWasm, executor::JoinHandle, sleep::sleep};
 use tracing::{info, warn};
 use web_time::Instant;
 
@@ -338,7 +341,11 @@ mod disk {
 
     #[cfg(target_family = "wasm")]
     pub fn read(dir: &Path) -> Option<String> {
-        storage().ok()?.get_item(&format!("{}/session.json", dir.display())).ok().flatten()
+        storage()
+            .ok()?
+            .get_item(&format!("{}/session.json", dir.display()))
+            .ok()
+            .flatten()
     }
 
     #[cfg(target_family = "wasm")]
@@ -391,7 +398,8 @@ async fn build_client(data_dir: &Path, store: &str, homeserver: &str) -> Result<
         })
         .handle_refresh_tokens()
         .build()
-        .await.sdk()?)
+        .await
+        .sdk()?)
 }
 
 /// Where an account signs in, found before asking for a password.
@@ -418,14 +426,24 @@ pub async fn discover_login(user: &str, homeserver: &str) -> Result<LoginServer>
     }
     let builder = Client::builder().server_name_or_homeserver_url(&server);
     #[cfg(not(target_family = "wasm"))]
-    let builder = builder.disable_built_in_root_certificates().add_root_certificates(root_certs());
+    let builder = builder
+        .disable_built_in_root_certificates()
+        .add_root_certificates(root_certs());
     let client = builder.build().await.sdk().context("discovery")?;
-    let flows = client.matrix_auth().get_login_types().await.sdk().context("login flows")?;
+    let flows = client
+        .matrix_auth()
+        .get_login_types()
+        .await
+        .sdk()
+        .context("login flows")?;
     use matrix_sdk::ruma::api::client::session::get_login_types::v3::LoginType;
     let homeserver = client.homeserver().to_string();
     Ok(LoginServer {
         beeper: client.homeserver().host_str() == Some("matrix.beeper.com"),
-        password: flows.flows.iter().any(|f| matches!(f, LoginType::Password(_))),
+        password: flows
+            .flows
+            .iter()
+            .any(|f| matches!(f, LoginType::Password(_))),
         homeserver,
     })
 }
@@ -466,19 +484,31 @@ impl LoomClient {
     /// Restores the session this app saved earlier, if any.
     pub async fn restore(data_dir: impl AsRef<Path>) -> Result<Option<Self>> {
         let data_dir = data_dir.as_ref().to_path_buf();
-        let Some(raw) = disk::read(&data_dir) else { return Ok(None) };
+        let Some(raw) = disk::read(&data_dir) else {
+            return Ok(None);
+        };
         let s: StoredSession = serde_json::from_str(&raw)?;
         let start = Instant::now();
         let client = build_client(&data_dir, &s.store, &s.homeserver).await?;
         let opened = Instant::now();
         client
             .restore_session(MatrixSession {
-                meta: SessionMeta { user_id: s.user_id.parse()?, device_id: s.device_id.into() },
-                tokens: SessionTokens { access_token: s.access_token, refresh_token: None },
+                meta: SessionMeta {
+                    user_id: s.user_id.parse()?,
+                    device_id: s.device_id.into(),
+                },
+                tokens: SessionTokens {
+                    access_token: s.access_token,
+                    refresh_token: None,
+                },
             })
-            .await.sdk()?;
-        info!(store_client_ms = (opened - start).as_millis() as u64,
-              restore_crypto_ms = opened.elapsed().as_millis() as u64, "restored session");
+            .await
+            .sdk()?;
+        info!(
+            store_client_ms = (opened - start).as_millis() as u64,
+            restore_crypto_ms = opened.elapsed().as_millis() as u64,
+            "restored session"
+        );
         Ok(Some(Self::new(client, data_dir)))
     }
 
@@ -546,7 +576,10 @@ impl LoomClient {
     }
 
     pub fn user_id(&self) -> String {
-        self.client.user_id().map(|u| u.to_string()).unwrap_or_default()
+        self.client
+            .user_id()
+            .map(|u| u.to_string())
+            .unwrap_or_default()
     }
 
     /// This account's avatar as a `media_bytes` source: the cached one,
@@ -573,7 +606,10 @@ impl LoomClient {
     /// v3 everywhere. Reports "running" at once (the store already holds the
     /// rooms from the last run), "synced" once the first response is in,
     /// then "error: …"/"running" as requests fail and recover.
-    pub async fn start_sync(&self, on_state: impl Fn(String) + SendOutsideWasm + SyncOutsideWasm + 'static) -> Result<()> {
+    pub async fn start_sync(
+        &self,
+        on_state: impl Fn(String) + SendOutsideWasm + SyncOutsideWasm + 'static,
+    ) -> Result<()> {
         use std::sync::atomic::Ordering;
         if self.syncing.swap(true, Ordering::SeqCst) {
             on_state("running".to_owned());
@@ -599,7 +635,14 @@ impl LoomClient {
                         {
                             let mut s = stale.lock().unwrap();
                             let r = &res.rooms;
-                            s.rooms.extend(r.joined.keys().chain(r.left.keys()).chain(r.invited.keys()).chain(r.knocked.keys()).cloned());
+                            s.rooms.extend(
+                                r.joined
+                                    .keys()
+                                    .chain(r.left.keys())
+                                    .chain(r.invited.keys())
+                                    .chain(r.knocked.keys())
+                                    .cloned(),
+                            );
                             // Global account data (m.direct, pin order,
                             // bridge state) can change any row.
                             s.all |= !res.account_data.is_empty();
@@ -698,17 +741,29 @@ impl LoomClient {
                 changes.mark_unchanged();
                 let (all, touched) = {
                     let mut s = stale.lock().unwrap();
-                    let all = std::mem::take(&mut s.all) || rows.is_empty() || full_at.elapsed() > FULL_REFRESH;
+                    let all = std::mem::take(&mut s.all)
+                        || rows.is_empty()
+                        || full_at.elapsed() > FULL_REFRESH;
                     (all, std::mem::take(&mut s.rooms))
                 };
                 if all {
                     full_at = Instant::now();
                 }
                 let latest = client.latest_events().await;
-                let accounts = client.account().account_data_raw("com.beeper.bridge_state".into()).await
-                    .ok().flatten().and_then(|raw| raw.deserialize_as::<serde_json::Value>().ok()).unwrap_or_default();
+                let accounts = client
+                    .account()
+                    .account_data_raw("com.beeper.bridge_state".into())
+                    .await
+                    .ok()
+                    .flatten()
+                    .and_then(|raw| raw.deserialize_as::<serde_json::Value>().ok())
+                    .unwrap_or_default();
                 let mut out = Vec::new();
-                for room in client.joined_rooms().into_iter().chain(client.invited_rooms()) {
+                for room in client
+                    .joined_rooms()
+                    .into_iter()
+                    .chain(client.invited_rooms())
+                {
                     if let Some(latest) = latest
                         && !listening.contains(room.room_id())
                         && matches!(latest.listen_to_room(room.room_id()).await, Ok(true))
@@ -727,19 +782,31 @@ impl LoomClient {
                     out.push(row);
                 }
                 rows.retain(|id, _| out.iter().any(|r| r.id == id.as_str()));
-                let favourites = client.account().account_data_raw(FAVOURITES_ORDER.into()).await
-                    .ok().flatten().and_then(|raw| raw.deserialize_as::<serde_json::Value>().ok());
+                let favourites = client
+                    .account()
+                    .account_data_raw(FAVOURITES_ORDER.into())
+                    .await
+                    .ok()
+                    .flatten()
+                    .and_then(|raw| raw.deserialize_as::<serde_json::Value>().ok());
                 apply_favourites_order(&mut out, favourites.as_ref());
                 // Newest message first, by the time each row shows. Ranking
                 // by homeserver sequence put rows out of time order wherever
                 // a room's sequence and timestamp disagreed (backfilled or
                 // late-bridged history), so it only breaks ties now.
                 out.sort_by(|a, b| {
-                    b.last_ts.cmp(&a.last_ts).then_with(|| b.order.cmp(&a.order)).then_with(|| a.id.cmp(&b.id))
+                    b.last_ts
+                        .cmp(&a.last_ts)
+                        .then_with(|| b.order.cmp(&a.order))
+                        .then_with(|| a.id.cmp(&b.id))
                 });
                 if first && !out.is_empty() {
                     first = false;
-                    info!(rooms = out.len(), ms = started.elapsed().as_millis() as u64, "first room list");
+                    info!(
+                        rooms = out.len(),
+                        ms = started.elapsed().as_millis() as u64,
+                        "first room list"
+                    );
                 }
                 on_rooms(out);
                 // After a sync, or when a room's latest event changes (it is
@@ -789,7 +856,11 @@ impl LoomClient {
         let room = self.room(room_id)?;
         // Lazy loading skips the member events that name who left.
         if is_alone(&room) && !room.are_members_synced() && room.sync_members().await.is_ok() {
-            self.stale.lock().unwrap().rooms.insert(room.room_id().to_owned());
+            self.stale
+                .lock()
+                .unwrap()
+                .rooms
+                .insert(room.room_id().to_owned());
             self.changes.send_modify(|n| *n += 1);
         }
         // A latest event timestamp alone is not a preview: rooms whose newest
@@ -803,18 +874,26 @@ impl LoomClient {
             if !fill.can_fetch(room.room_id()) {
                 return Ok(());
             }
-            fill.pending.insert(room.room_id().to_owned(), Instant::now());
+            fill.pending
+                .insert(room.room_id().to_owned(), Instant::now());
         }
         let fetch = async {
-            let (cache, _drop) =
-                self.client.event_cache().context("event cache")?.room(room.room_id()).await.sdk()?;
+            let (cache, _drop) = self
+                .client
+                .event_cache()
+                .context("event cache")?
+                .room(room.room_id())
+                .await
+                .sdk()?;
             // A batch of 20 gets past trailing state, reactions and receipts
             // to a message in most rooms; rooms that end in a run of joins
             // (bridged groups) need a few more. The timeout covers all pages.
             let mut seen = cache.events().await.sdk()?;
             seen.reverse(); // cache is oldest first, backward pages newest first
             for _ in 0..3 {
-                if seen.iter().find_map(fallback).is_some() { break; }
+                if seen.iter().find_map(fallback).is_some() {
+                    break;
+                }
                 let out = cache.pagination().run_backwards_once(20).await.sdk()?;
                 seen.extend(out.events);
                 if out.reached_start {
@@ -831,7 +910,8 @@ impl LoomClient {
                 fill.completed.insert(room.room_id().to_owned());
                 fill.failed_at.remove(room.room_id());
             } else {
-                fill.failed_at.insert(room.room_id().to_owned(), Instant::now());
+                fill.failed_at
+                    .insert(room.room_id().to_owned(), Instant::now());
             }
         }
         let events = match res {
@@ -842,11 +922,19 @@ impl LoomClient {
             }
             Err(_) => {
                 warn!(room = %room.room_id(), "preview fill timed out");
-                self.fill.lock().unwrap().timed_out.push(room.room_id().to_string());
+                self.fill
+                    .lock()
+                    .unwrap()
+                    .timed_out
+                    .push(room.room_id().to_string());
                 return Ok(());
             }
         };
-        self.stale.lock().unwrap().rooms.insert(room.room_id().to_owned());
+        self.stale
+            .lock()
+            .unwrap()
+            .rooms
+            .insert(room.room_id().to_owned());
         self.changes.send_modify(|n| *n += 1);
         rescue_utds(&self.client, &self.rescued, room.room_id(), &events).await;
         Ok(())
@@ -894,7 +982,10 @@ impl LoomClient {
                 info!(
                     rooms = f.total,
                     timed_out = f.timed_out.len(),
-                    ms = f.started.map(|s| s.elapsed().as_millis() as u64).unwrap_or_default(),
+                    ms = f
+                        .started
+                        .map(|s| s.elapsed().as_millis() as u64)
+                        .unwrap_or_default(),
                     "preview fill done"
                 );
                 return;
@@ -910,7 +1001,10 @@ impl LoomClient {
         FillProgress {
             done: f.done,
             total: f.total,
-            ms: f.started.map(|s| s.elapsed().as_millis() as u64).unwrap_or_default(),
+            ms: f
+                .started
+                .map(|s| s.elapsed().as_millis() as u64)
+                .unwrap_or_default(),
             stale: f
                 .pending
                 .iter()
@@ -923,7 +1017,9 @@ impl LoomClient {
 
     fn room(&self, room_id: &str) -> Result<matrix_sdk::Room> {
         let id: OwnedRoomId = room_id.parse()?;
-        self.client.get_room(&id).ok_or_else(|| anyhow!("unknown room {room_id}"))
+        self.client
+            .get_room(&id)
+            .ok_or_else(|| anyhow!("unknown room {room_id}"))
     }
 
     async fn timeline(&self, room_id: &str) -> Result<Arc<Timeline>> {
@@ -932,7 +1028,10 @@ impl LoomClient {
             return Ok(t.clone());
         }
         let t = Arc::new(room.timeline().await.sdk()?);
-        self.timelines.lock().unwrap().insert(room.room_id().to_owned(), t.clone());
+        self.timelines
+            .lock()
+            .unwrap()
+            .insert(room.room_id().to_owned(), t.clone());
         Ok(t)
     }
 
@@ -951,19 +1050,37 @@ impl LoomClient {
         self.load_hidden().await;
         let hidden = self.hidden.clone();
         let visible = move |e: &TimelineEntry| {
-            e.event_id.as_ref().is_none_or(|id| !hidden.lock().unwrap().contains(id))
+            e.event_id
+                .as_ref()
+                .is_none_or(|id| !hidden.lock().unwrap().contains(id))
         };
         // MSS events are not timeline items; the room's event cache has them
         // and wakes this task when one arrives.
         let bots = bridge_bots(&room).await;
-        let cache = self.client.event_cache().context("event cache")?.room(room.room_id()).await.sdk()?;
+        let cache = self
+            .client
+            .event_cache()
+            .context("event cache")?
+            .room(room.room_id())
+            .await
+            .sdk()?;
         let (events, mut updates) = cache.0.subscribe().await.sdk()?;
         let me_str = me.as_ref().map(|m| m.to_string()).unwrap_or_default();
         let bridged = Bridged::new(&me_str, &bots, &events)
             .with_receipts(author_receipts(&room, &items, me.as_deref()).await);
-        on_items(items.iter().filter_map(|i| entry(i, me.as_deref(), &bridged)).filter(&visible).collect());
+        on_items(
+            items
+                .iter()
+                .filter_map(|i| entry(i, me.as_deref(), &bridged))
+                .filter(&visible)
+                .collect(),
+        );
         rescue_utds(&self.client, &self.rescued, room.room_id(), &events).await;
-        let (client, rescued, room_id) = (self.client.clone(), self.rescued.clone(), room.room_id().to_owned());
+        let (client, rescued, room_id) = (
+            self.client.clone(),
+            self.rescued.clone(),
+            room.room_id().to_owned(),
+        );
         self.spawn(async move {
             let _keep = cache.1;
             futures_util::pin_mut!(stream);
@@ -997,7 +1114,9 @@ impl LoomClient {
                         }
                         () = quiet => break,
                     }
-                    window.get_or_insert_with(|| Box::pin(sleep(std::time::Duration::from_millis(30))));
+                    window.get_or_insert_with(|| {
+                        Box::pin(sleep(std::time::Duration::from_millis(30)))
+                    });
                 }
                 if ended && window.is_none() {
                     break;
@@ -1006,7 +1125,13 @@ impl LoomClient {
                 let events = cache.0.events().await.unwrap_or_default();
                 let bridged = Bridged::new(&me_str, &bots, &events)
                     .with_receipts(author_receipts(&room, &items, me.as_deref()).await);
-                on_items(items.iter().filter_map(|i| entry(i, me.as_deref(), &bridged)).filter(&visible).collect());
+                on_items(
+                    items
+                        .iter()
+                        .filter_map(|i| entry(i, me.as_deref(), &bridged))
+                        .filter(&visible)
+                        .collect(),
+                );
                 rescue_utds(&client, &rescued, &room_id, &events).await;
             }
         });
@@ -1039,7 +1164,9 @@ impl LoomClient {
                     let member = room.get_member_no_sync(&id).await.ok().flatten();
                     typers.push(Typer {
                         user_id: id.to_string(),
-                        name: member.as_ref().map_or_else(|| id.localpart().to_owned(), |m| m.name().to_owned()),
+                        name: member
+                            .as_ref()
+                            .map_or_else(|| id.localpart().to_owned(), |m| m.name().to_owned()),
                         avatar: member.and_then(|m| m.avatar_url().and_then(avatar_source)),
                     });
                 }
@@ -1053,14 +1180,20 @@ impl LoomClient {
 
     /// Back-paginates; returns true when the start of the room is reached.
     pub async fn paginate_back(&self, room_id: &str, count: u16) -> Result<bool> {
-        Ok(self.timeline(room_id).await?.paginate_backwards(count).await.sdk()?)
+        Ok(self
+            .timeline(room_id)
+            .await?
+            .paginate_backwards(count)
+            .await
+            .sdk()?)
     }
 
     pub async fn send_text(&self, room_id: &str, body: &str) -> Result<()> {
         self.timeline(room_id)
             .await?
             .send(markdown_message(body).with_relation(None).into())
-            .await.sdk()?;
+            .await
+            .sdk()?;
         Ok(())
     }
 
@@ -1072,8 +1205,15 @@ impl LoomClient {
         if !room.are_members_synced() {
             room.sync_members().await.sdk()?;
         }
-        let accounts = self.client.account().account_data_raw("com.beeper.bridge_state".into()).await
-            .ok().flatten().and_then(|raw| raw.deserialize_as::<serde_json::Value>().ok()).unwrap_or_default();
+        let accounts = self
+            .client
+            .account()
+            .account_data_raw("com.beeper.bridge_state".into())
+            .await
+            .ok()
+            .flatten()
+            .and_then(|raw| raw.deserialize_as::<serde_json::Value>().ok())
+            .unwrap_or_default();
         let mut people = joined_people(&room, &bridge_info(&room, &accounts).await.excluded).await;
         people.sort_by_key(|p| p.name.to_lowercase());
         Ok(people)
@@ -1086,21 +1226,36 @@ impl LoomClient {
         self.timeline(room_id)
             .await?
             .send(RoomMessageEventContent::new(MessageType::Location(content)).into())
-            .await.sdk()?;
+            .await
+            .sdk()?;
         Ok(())
     }
 
     /// Unlocks secret storage with the recovery key: imports cross-signing
     /// keys and the key backup, so history from other devices decrypts.
     pub async fn recover(&self, recovery_key: &str) -> Result<()> {
-        self.client.encryption().wait_for_e2ee_initialization_tasks().await;
+        self.client
+            .encryption()
+            .wait_for_e2ee_initialization_tasks()
+            .await;
         // Beeper displays recovery keys as dash-separated groups.
         let key = recovery_key.trim().replace('-', " ");
-        self.client.encryption().recovery().recover(&key).await.sdk()?;
+        self.client
+            .encryption()
+            .recovery()
+            .recover(&key)
+            .await
+            .sdk()?;
         // Events that failed to decrypt before now never ask the backup again.
-        let (client, rescued, history) = (self.client.clone(), self.rescued.clone(), self.history.clone());
+        let (client, rescued, history) = (
+            self.client.clone(),
+            self.rescued.clone(),
+            self.history.clone(),
+        );
         self.spawn(async move {
-            let Some(ec) = client.event_cache() else { return };
+            let Some(ec) = client.event_cache() else {
+                return;
+            };
             let rooms = client.joined_rooms();
             let total = rooms.len() as u32;
             for (i, room) in rooms.iter().enumerate() {
@@ -1126,7 +1281,11 @@ impl LoomClient {
         let cs = enc.cross_signing_status().await;
         let dev = enc.get_own_device().await?;
         Ok(E2eeStatus {
-            device_id: self.client.device_id().map(|d| d.to_string()).unwrap_or_default(),
+            device_id: self
+                .client
+                .device_id()
+                .map(|d| d.to_string())
+                .unwrap_or_default(),
             recovery: format!("{:?}", enc.recovery().state()),
             backup: format!("{:?}", enc.backups().state()),
             cross_signing_complete: cs.map(|c| c.is_complete()).unwrap_or(false),
@@ -1143,19 +1302,24 @@ impl LoomClient {
     /// Creates an encrypted private room only this account is in.
     pub async fn create_test_room(&self, name: &str) -> Result<String> {
         use matrix_sdk::ruma::{
-            api::client::room::create_room::v3::Request, events::room::encryption::RoomEncryptionEventContent,
-            events::InitialStateEvent,
+            api::client::room::create_room::v3::Request, events::InitialStateEvent,
+            events::room::encryption::RoomEncryptionEventContent,
         };
         let mut req = Request::new();
         req.name = Some(name.to_owned());
-        req.initial_state =
-            vec![InitialStateEvent::with_empty_state_key(RoomEncryptionEventContent::with_recommended_defaults()).to_raw_any()];
+        req.initial_state = vec![
+            InitialStateEvent::with_empty_state_key(
+                RoomEncryptionEventContent::with_recommended_defaults(),
+            )
+            .to_raw_any(),
+        ];
         let room = self.client.create_room(req).await.sdk()?;
         Ok(room.room_id().to_string())
     }
 
     pub async fn stop(&self) {
-        self.syncing.store(false, std::sync::atomic::Ordering::SeqCst);
+        self.syncing
+            .store(false, std::sync::atomic::Ordering::SeqCst);
         for t in self.tasks.lock().unwrap().drain(..) {
             t.abort();
         }
@@ -1164,7 +1328,10 @@ impl LoomClient {
 
 /// A plain (unencrypted) avatar as the `MediaSource` JSON `media_bytes` takes.
 fn avatar_source(url: &matrix_sdk::ruma::MxcUri) -> Option<String> {
-    serde_json::to_string(&matrix_sdk::ruma::events::room::MediaSource::Plain(url.to_owned())).ok()
+    serde_json::to_string(&matrix_sdk::ruma::events::room::MediaSource::Plain(
+        url.to_owned(),
+    ))
+    .ok()
 }
 
 /// Someone typing in a room: their user ID, display name and avatar.
@@ -1190,7 +1357,9 @@ fn mention_links(md: &str) -> Vec<(std::ops::Range<usize>, &str, &str)> {
     let mut from = 0;
     while let Some(at) = md[from..].find(TO).map(|i| i + from) {
         let user = at + TO.len() - 1;
-        let Some(close) = md[user..].find(')').map(|i| i + user) else { break };
+        let Some(close) = md[user..].find(')').map(|i| i + user) else {
+            break;
+        };
         if let Some(open) = md[..at].rfind('[')
             && !md[open + 1..at].contains([']', '\n'])
         {
@@ -1208,8 +1377,10 @@ pub(crate) fn markdown_message(body: &str) -> RoomMessageEventContentWithoutRela
     use matrix_sdk::ruma::{OwnedUserId, events::Mentions};
     let content = RoomMessageEventContentWithoutRelation::text_markdown(body);
     let links = mention_links(body);
-    let users: std::collections::BTreeSet<OwnedUserId> =
-        links.iter().filter_map(|(_, _, user)| OwnedUserId::try_from(*user).ok()).collect();
+    let users: std::collections::BTreeSet<OwnedUserId> = links
+        .iter()
+        .filter_map(|(_, _, user)| OwnedUserId::try_from(*user).ok())
+        .collect();
     if users.is_empty() {
         return content;
     }
@@ -1234,7 +1405,8 @@ fn html_body(msgtype: &MessageType) -> Option<String> {
         MessageType::Emote(e) => e.formatted.as_ref(),
         _ => None,
     }?;
-    (formatted.format == MessageFormat::Html && !formatted.body.trim().is_empty()).then(|| formatted.body.clone())
+    (formatted.format == MessageFormat::Html && !formatted.body.trim().is_empty())
+        .then(|| formatted.body.clone())
 }
 
 /// A message's HTML as plain text for previews and reply quotes: the markup
@@ -1262,7 +1434,11 @@ fn html_text(html: &str) -> String {
         if name == "mx-reply" {
             return;
         }
-        if e.attrs.borrow().iter().any(|a| &*a.name.local == "data-mx-spoiler") {
+        if e.attrs
+            .borrow()
+            .iter()
+            .any(|a| &*a.name.local == "data-mx-spoiler")
+        {
             out.push_str("spoiler");
             return;
         }
@@ -1276,8 +1452,26 @@ fn html_text(html: &str) -> String {
             }
             _ => {}
         }
-        let block = matches!(name, "p" | "div" | "li" | "blockquote" | "pre" | "ul" | "ol" | "tr" | "table"
-            | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "hr" | "details" | "summary");
+        let block = matches!(
+            name,
+            "p" | "div"
+                | "li"
+                | "blockquote"
+                | "pre"
+                | "ul"
+                | "ol"
+                | "tr"
+                | "table"
+                | "h1"
+                | "h2"
+                | "h3"
+                | "h4"
+                | "h5"
+                | "h6"
+                | "hr"
+                | "details"
+                | "summary"
+        );
         if block && !out.is_empty() && !out.ends_with('\n') {
             out.push('\n');
         }
@@ -1292,7 +1486,11 @@ fn html_text(html: &str) -> String {
     for node in Html::parse(html).children() {
         walk(node, false, &mut out);
     }
-    out.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n")
+    out.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn content_text(c: &TimelineItemContent) -> (String, String) {
@@ -1322,25 +1520,24 @@ fn content_text(c: &TimelineItemContent) -> (String, String) {
             MsgLikeKind::Poll(_) => ("other".into(), "(poll)".into()),
             _ => ("other".into(), "(unsupported message)".into()),
         },
-        TimelineItemContent::MembershipChange(m) => (
-            "state".into(),
-            {
-                use matrix_sdk_ui::timeline::MembershipChange as C;
-                let who = m.display_name().unwrap_or_else(|| m.user_id().to_string());
-                let what = match m.change() {
-                    Some(C::Joined | C::InvitationAccepted | C::KnockAccepted) => "joined",
-                    Some(C::Left) => "left",
-                    Some(C::Invited) => "was invited",
-                    Some(C::Kicked | C::KickedAndBanned) => "was removed",
-                    Some(C::Banned) => "was banned",
-                    Some(C::InvitationRejected | C::InvitationRevoked) => "declined",
-                    _ => "updated membership",
-                };
-                format!("{who} {what}")
-            },
-        ),
+        TimelineItemContent::MembershipChange(m) => ("state".into(), {
+            use matrix_sdk_ui::timeline::MembershipChange as C;
+            let who = m.display_name().unwrap_or_else(|| m.user_id().to_string());
+            let what = match m.change() {
+                Some(C::Joined | C::InvitationAccepted | C::KnockAccepted) => "joined",
+                Some(C::Left) => "left",
+                Some(C::Invited) => "was invited",
+                Some(C::Kicked | C::KickedAndBanned) => "was removed",
+                Some(C::Banned) => "was banned",
+                Some(C::InvitationRejected | C::InvitationRevoked) => "declined",
+                _ => "updated membership",
+            };
+            format!("{who} {what}")
+        }),
         TimelineItemContent::ProfileChange(_) => ("state".into(), "profile changed".into()),
-        TimelineItemContent::OtherState(s) => ("state".into(), format!("{:?}", s.content().event_type())),
+        TimelineItemContent::OtherState(s) => {
+            ("state".into(), format!("{:?}", s.content().event_type()))
+        }
         _ => ("other".into(), "(unsupported event)".into()),
     }
 }
@@ -1361,7 +1558,10 @@ pub fn strip_reply_fallback(body: &str) -> &str {
         return body;
     }
     // A fallback is always followed by a blank line and the reply itself.
-    match rest.strip_prefix("\r\n").or_else(|| rest.strip_prefix('\n')) {
+    match rest
+        .strip_prefix("\r\n")
+        .or_else(|| rest.strip_prefix('\n'))
+    {
         Some(reply) if !reply.trim().is_empty() => reply,
         _ => body,
     }
@@ -1370,7 +1570,10 @@ pub fn strip_reply_fallback(body: &str) -> &str {
 /// Room list previews read "📷 Photo" rather than a bridge's file name.
 fn preview_text(c: &TimelineItemContent) -> String {
     let (kind, mut body) = content_text(c);
-    if let Some(text) = c.as_message().and_then(|m| html_body(m.msgtype())).map(|h| html_text(&h))
+    if let Some(text) = c
+        .as_message()
+        .and_then(|m| html_body(m.msgtype()))
+        .map(|h| html_text(&h))
         && !text.is_empty()
     {
         body = text;
@@ -1479,7 +1682,9 @@ fn fetch_replies(
 ) {
     for item in items.iter() {
         let Some(ev) = item.as_event() else { continue };
-        let Some(reply) = ev.content().in_reply_to() else { continue };
+        let Some(reply) = ev.content().in_reply_to() else {
+            continue;
+        };
         if !matches!(reply.event, TimelineDetails::Unavailable) {
             continue;
         }
@@ -1522,7 +1727,8 @@ async fn author_receipts(
     for a in authors {
         let mut best: Option<(String, Option<u64>)> = None;
         for thread in [ReceiptThread::Unthreaded, ReceiptThread::Main] {
-            if let Ok(Some((id, r))) = room.load_user_receipt(ReceiptType::Read, &thread, &a).await {
+            if let Ok(Some((id, r))) = room.load_user_receipt(ReceiptType::Read, &thread, &a).await
+            {
                 let ts = r.ts.map(|t| t.0.into());
                 if best.as_ref().is_none_or(|(_, b)| ts > *b) {
                     best = Some((id.to_string(), ts));
@@ -1542,14 +1748,21 @@ fn send_label(s: &matrix_sdk_ui::timeline::EventSendState) -> String {
         NotSentYet { .. } => "sending",
         // Recoverable failures go out again once the send queue is
         // re-enabled after the next successful sync.
-        SendingFailed { is_recoverable: true, .. } => "sending",
+        SendingFailed {
+            is_recoverable: true,
+            ..
+        } => "sending",
         SendingFailed { .. } => "failed",
         Sent { .. } => "sent",
     }
     .to_owned()
 }
 
-fn entry(item: &Arc<TimelineItem>, me: Option<&matrix_sdk::ruma::UserId>, bridged: &Bridged) -> Option<TimelineEntry> {
+fn entry(
+    item: &Arc<TimelineItem>,
+    me: Option<&matrix_sdk::ruma::UserId>,
+    bridged: &Bridged,
+) -> Option<TimelineEntry> {
     let ev = item.as_event()?;
     let (kind, body) = content_text(ev.content());
     let send_state = ev.send_state().map(send_label);
@@ -1558,12 +1771,24 @@ fn entry(item: &Arc<TimelineItem>, me: Option<&matrix_sdk::ruma::UserId>, bridge
     let mut reaction_bridge = HashMap::new();
     let mut tapbacks = HashMap::new();
     for (k, by) in ev.reactions().iter() {
-        let Some(info) = me.and_then(|me| by.get(me)) else { continue };
+        let Some(info) = me.and_then(|me| by.get(me)) else {
+            continue;
+        };
         {
             use matrix_sdk_ui::timeline::EventSendState::*;
             let local = info.send_state.as_ref().map(|s| match s {
-                SendingFailed { error, is_recoverable: false } => ("failed", Some(error.to_string())),
-                other => (if send_label(other) == "sending" { "sending" } else { "sent" }, None),
+                SendingFailed {
+                    error,
+                    is_recoverable: false,
+                } => ("failed", Some(error.to_string())),
+                other => (
+                    if send_label(other) == "sending" {
+                        "sending"
+                    } else {
+                        "sent"
+                    },
+                    None,
+                ),
             });
             let sent = match &info.send_state {
                 Some(Sent { event_id }) => Some(event_id.to_string()),
@@ -1573,7 +1798,13 @@ fn entry(item: &Arc<TimelineItem>, me: Option<&matrix_sdk::ruma::UserId>, bridge
             let local = local.as_ref().map(|(s, e)| (*s, e.clone()));
             tapbacks.insert(
                 k.clone(),
-                bridged::tapback(bridged, local, sent.as_deref(), ev.sender().as_str(), me.map(|m| m.as_str()).unwrap_or_default()),
+                bridged::tapback(
+                    bridged,
+                    local,
+                    sent.as_deref(),
+                    ev.sender().as_str(),
+                    me.map(|m| m.as_str()).unwrap_or_default(),
+                ),
             );
         }
         let bridge = bridged.reaction(&event_id, k);
@@ -1596,7 +1827,13 @@ fn entry(item: &Arc<TimelineItem>, me: Option<&matrix_sdk::ruma::UserId>, bridge
             ),
             _ => (None, None, None, None),
         };
-        ReplyQuote { event_id: r.event_id.to_string(), sender, sender_name, body, media }
+        ReplyQuote {
+            event_id: r.event_id.to_string(),
+            sender,
+            sender_name,
+            body,
+            media,
+        }
     });
     let my_reactions = ev
         .reactions()
@@ -1625,14 +1862,19 @@ fn entry(item: &Arc<TimelineItem>, me: Option<&matrix_sdk::ruma::UserId>, bridge
             .map(|(k, by)| {
                 let mut by: Vec<_> = by.iter().collect();
                 by.sort_by_key(|(_, info)| info.timestamp);
-                (k.clone(), by.into_iter().map(|(who, _)| who.to_string()).collect())
+                (
+                    k.clone(),
+                    by.into_iter().map(|(who, _)| who.to_string()).collect(),
+                )
             })
             .collect(),
         my_reactions,
         reaction_states,
         reaction_bridge,
         tapbacks,
-        delivery: ev.is_own().then(|| delivery(send_state.as_deref(), bridge_status.as_ref())),
+        delivery: ev
+            .is_own()
+            .then(|| delivery(send_state.as_deref(), bridge_status.as_ref())),
         send_state,
         edit_status: bridged.edit(&event_id).cloned(),
         redaction_status: bridged.redaction(&event_id).cloned(),
@@ -1641,7 +1883,10 @@ fn entry(item: &Arc<TimelineItem>, me: Option<&matrix_sdk::ruma::UserId>, bridge
         read_receipts: ev
             .read_receipts()
             .iter()
-            .map(|(u, r)| ReadReceipt { user_id: u.to_string(), ts: r.ts.map(|t| t.0.into()) })
+            .map(|(u, r)| ReadReceipt {
+                user_id: u.to_string(),
+                ts: r.ts.map(|t| t.0.into()),
+            })
             .collect(),
         media: media_info(ev.content()),
         reply,
@@ -1650,7 +1895,10 @@ fn entry(item: &Arc<TimelineItem>, me: Option<&matrix_sdk::ruma::UserId>, bridge
             MessageType::Location(l) => Some(l.geo_uri.clone()),
             _ => None,
         }),
-        html: ev.content().as_message().and_then(|m| html_body(m.msgtype())),
+        html: ev
+            .content()
+            .as_message()
+            .and_then(|m| html_body(m.msgtype())),
     })
 }
 
@@ -1724,44 +1972,73 @@ async fn bridge_info(room: &matrix_sdk::Room, accounts: &serde_json::Value) -> B
     for kind in ["m.bridge", "uk.half-shot.bridge", "com.beeper.bridge"] {
         for e in raw_state(room, kind).await {
             let c = &e["content"];
-            if c.as_object().is_none_or(|c| c.is_empty()) { continue; }
+            if c.as_object().is_none_or(|c| c.is_empty()) {
+                continue;
+            }
             bridged = true;
             legacy_dm |= c["com.beeper.room_type"] == "dm";
             if kind != "com.beeper.bridge" {
                 dm |= c["com.beeper.room_type"] == "dm";
-                if c["protocol"]["id"].as_str().is_some_and(|p| p.contains("discord") || p.starts_with("slack"))
+                if c["protocol"]["id"]
+                    .as_str()
+                    .is_some_and(|p| p.contains("discord") || p.starts_with("slack"))
                     && c["network"]["id"].as_str().is_some_and(|g| !g.is_empty())
                     && c["com.beeper.room_type"] != "dm"
-                    && !matches!(c["com.beeper.room_type.v2"].as_str(), Some("dm" | "group_dm" | "space"))
+                    && !matches!(
+                        c["com.beeper.room_type.v2"].as_str(),
+                        Some("dm" | "group_dm" | "space")
+                    )
                 {
                     channel = true;
-                    server = server.or_else(|| c["network"]["displayname"].as_str().filter(|n| !n.is_empty()).map(ToOwned::to_owned));
+                    server = server.or_else(|| {
+                        c["network"]["displayname"]
+                            .as_str()
+                            .filter(|n| !n.is_empty())
+                            .map(ToOwned::to_owned)
+                    });
                 }
             }
             if let Some(t) = c["com.beeper.room_type.v2"].as_str() {
                 direct = Some(t == "dm");
             }
-            let account = c["com.beeper.bridge_name"].as_str().and_then(|k| accounts["bridges"].get(k));
+            let account = c["com.beeper.bridge_name"]
+                .as_str()
+                .and_then(|k| accounts["bridges"].get(k));
             // Beeper's per-account rooms carry a bridge UUID, not a protocol.
-            let id = c["protocol"]["id"].as_str().filter(|id| !id.is_empty() && !(id.len() == 36 && id.matches('-').count() == 4));
+            let id = c["protocol"]["id"]
+                .as_str()
+                .filter(|id| !id.is_empty() && !(id.len() == 36 && id.matches('-').count() == 4));
             if network.is_none() {
-                network = id.or_else(|| account?["bridgeState"]["bridgeType"].as_str()).map(str::to_owned);
+                network = id
+                    .or_else(|| account?["bridgeState"]["bridgeType"].as_str())
+                    .map(str::to_owned);
             }
             if let Some(bot) = c["bridgebot"].as_str() {
                 excluded.insert(bot.to_owned());
-                let Some((local, server)) = bot.split_once(':') else { continue };
-                let Some(prefix) = local.strip_suffix("bot") else { continue };
+                let Some((local, server)) = bot.split_once(':') else {
+                    continue;
+                };
+                let Some(prefix) = local.strip_suffix("bot") else {
+                    continue;
+                };
                 let name = prefix.trim_start_matches('@').trim_start_matches("sh-");
                 if bot_network.is_none() && !name.is_empty() {
                     bot_network = Some(name.to_owned());
                 }
                 let namespace = format!("{prefix}_");
-                let mut logins = account.and_then(|a| a["remoteState"].as_object()).into_iter()
-                    .flat_map(|states| states.values()).filter_map(|s| s["remote_id"].as_str())
-                    .filter(|id| !id.is_empty()).peekable();
+                let mut logins = account
+                    .and_then(|a| a["remoteState"].as_object())
+                    .into_iter()
+                    .flat_map(|states| states.values())
+                    .filter_map(|s| s["remote_id"].as_str())
+                    .filter(|id| !id.is_empty())
+                    .peekable();
                 if logins.peek().is_none() {
                     // Without account state, require the ghost profile to confirm the portal receiver.
-                    if let Some(receiver) = c["channel"]["fi.mau.receiver"].as_str().filter(|id| !id.is_empty()) {
+                    if let Some(receiver) = c["channel"]["fi.mau.receiver"]
+                        .as_str()
+                        .filter(|id| !id.is_empty())
+                    {
                         local_ids.push((namespace.clone(), server.to_owned(), receiver.to_owned()));
                     }
                 } else {
@@ -1771,9 +2048,14 @@ async fn bridge_info(room: &matrix_sdk::Room, accounts: &serde_json::Value) -> B
                     }
                 }
                 // Legacy mautrix-googlechat creates a 1:1 portal as the other person's ghost.
-                if id == Some("googlechat") && c["channel"]["id"].as_str().is_some_and(|s| s.starts_with("dm:"))
+                if id == Some("googlechat")
+                    && c["channel"]["id"]
+                        .as_str()
+                        .is_some_and(|s| s.starts_with("dm:"))
                     && let Some(creator) = c["creator"].as_str()
-                    && creator.split_once(':').is_some_and(|(l, s)| l.starts_with(&namespace) && s == server)
+                    && creator
+                        .split_once(':')
+                        .is_some_and(|(l, s)| l.starts_with(&namespace) && s == server)
                 {
                     legacy_peer = Some(creator.to_owned());
                 }
@@ -1783,7 +2065,11 @@ async fn bridge_info(room: &matrix_sdk::Room, accounts: &serde_json::Value) -> B
     if bridged {
         for e in raw_state(room, "io.element.functional_members").await {
             if let Some(members) = e["content"]["service_members"].as_array() {
-                excluded.extend(members.iter().filter_map(|id| id.as_str().map(str::to_owned)));
+                excluded.extend(
+                    members
+                        .iter()
+                        .filter_map(|id| id.as_str().map(str::to_owned)),
+                );
             }
         }
     }
@@ -1796,7 +2082,9 @@ async fn bridge_info(room: &matrix_sdk::Room, accounts: &serde_json::Value) -> B
     let classify_roster = dm || joined <= 4;
     if classify_roster || (bridged && (direct == Some(true) || room.name().is_none())) {
         for m in raw_state(room, "m.room.member").await {
-            let Some(user) = m["state_key"].as_str() else { continue };
+            let Some(user) = m["state_key"].as_str() else {
+                continue;
+            };
             let c = &m["content"];
             if c["membership"] != "join" {
                 continue;
@@ -1806,7 +2094,9 @@ async fn bridge_info(room: &matrix_sdk::Room, accounts: &serde_json::Value) -> B
                 continue;
             }
             if network.is_none() {
-                network = c["com.beeper.bridge.service"].as_str().map(ToOwned::to_owned);
+                network = c["com.beeper.bridge.service"]
+                    .as_str()
+                    .map(ToOwned::to_owned);
             }
             others += 1;
             if c["com.beeper.bridge.is_bridge_bot"] == true {
@@ -1814,20 +2104,36 @@ async fn bridge_info(room: &matrix_sdk::Room, accounts: &serde_json::Value) -> B
                 excluded.insert(user.to_owned());
                 continue;
             }
-            let Some((local, server)) = user.split_once(':') else { continue };
-            if legacy_peer.as_deref() != Some(user) && (excluded.contains(user)
-                || local_ids.iter().any(|(ns, host, remote)| server == host && local.starts_with(ns)
-                    && c["com.beeper.bridge.remote_id"].as_str() == Some(remote))) {
+            let Some((local, server)) = user.split_once(':') else {
+                continue;
+            };
+            if legacy_peer.as_deref() != Some(user)
+                && (excluded.contains(user)
+                    || local_ids.iter().any(|(ns, host, remote)| {
+                        server == host
+                            && local.starts_with(ns)
+                            && c["com.beeper.bridge.remote_id"].as_str() == Some(remote)
+                    }))
+            {
                 excluded.insert(user.to_owned());
                 continue;
             }
             if bridged && let Ok(id) = matrix_sdk::ruma::UserId::parse(user) {
                 peers.push(matrix_sdk_base::RoomHero {
-                    display_name: Some(c["displayname"].as_str().filter(|s| !s.is_empty()).unwrap_or(id.localpart()).to_owned()),
-                    avatar_url: c["avatar_url"].as_str().map(Into::into), user_id: id,
+                    display_name: Some(
+                        c["displayname"]
+                            .as_str()
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or(id.localpart())
+                            .to_owned(),
+                    ),
+                    avatar_url: c["avatar_url"].as_str().map(Into::into),
+                    user_id: id,
                 });
             }
-            if legacy_peer.as_deref().is_some_and(|peer| peer != user) { continue; }
+            if legacy_peer.as_deref().is_some_and(|peer| peer != user) {
+                continue;
+            }
             if let Some(ids) = c["com.beeper.bridge.identifiers"].as_array() {
                 identifiers.extend(ids.iter().filter_map(|v| v.as_str().map(ToOwned::to_owned)));
             }
@@ -1835,30 +2141,64 @@ async fn bridge_info(room: &matrix_sdk::Room, accounts: &serde_json::Value) -> B
     }
     // A bot may be the only *known* peer in a lazy-loaded room. Only move
     // the room out of Chats when its joined roster accounts for the summary.
-    let bot = classify_roster && !dm && !channel && room.state() == matrix_sdk::RoomState::Joined
-        && room.is_state_fully_synced() && own_join && others > 0
-        && bots == others && others + 1 == joined && room.invited_members_count() == 0;
+    let bot = classify_roster
+        && !dm
+        && !channel
+        && room.state() == matrix_sdk::RoomState::Joined
+        && room.is_state_fully_synced()
+        && own_join
+        && others > 0
+        && bots == others
+        && others + 1 == joined
+        && room.invited_members_count() == 0;
     let complete = own_join && others + 1 == joined && room.invited_members_count() == 0;
     let peer = if let Some(user) = &legacy_peer {
         peers.iter().find(|p| p.user_id.as_str() == user).cloned()
-    } else if peers.len() == 1 && complete { peers.first().cloned() } else { None };
+    } else if peers.len() == 1 && complete {
+        peers.first().cloned()
+    } else {
+        None
+    };
     if direct.is_none() {
-        if legacy_peer.is_some() { direct = Some(true); }
-        else if legacy_dm { direct = Some(!complete || peers.len() <= 1); }
+        if legacy_peer.is_some() {
+            direct = Some(true);
+        } else if legacy_dm {
+            direct = Some(!complete || peers.len() <= 1);
+        }
     }
     // An incomplete roster can include several unidentified ghosts. Don't link
     // those accounts to one contact merely because the portal declares a DM.
-    if bridged && peer.is_none() { identifiers.clear(); }
-    let name = if room.name().is_some() || room.canonical_alias().is_some() { None }
-        else if legacy_peer.is_some() { peer.as_ref().and_then(|p| p.display_name.clone()) }
-        else if bridged && complete && !peers.is_empty() && peers.len() < others as usize {
-            let count = peers.len() as u64 + 1;
-            peers.sort_by(|a, b| a.user_id.cmp(&b.user_id));
-            peers.truncate(5);
-            Some(matrix_sdk_base::Room::compute_display_name_with_fields(None, None, peers, count).to_string())
-        } else { None };
-    Bridge { network: network.or(bot_network).unwrap_or_else(|| if bridged { "bridge" } else { "matrix" }.to_owned()),
-        direct, name, peer, excluded, channel: channel && !dm, server: server.filter(|_| channel && !dm), bot, identifiers }
+    if bridged && peer.is_none() {
+        identifiers.clear();
+    }
+    let name = if room.name().is_some() || room.canonical_alias().is_some() {
+        None
+    } else if legacy_peer.is_some() {
+        peer.as_ref().and_then(|p| p.display_name.clone())
+    } else if bridged && complete && !peers.is_empty() && peers.len() < others as usize {
+        let count = peers.len() as u64 + 1;
+        peers.sort_by(|a, b| a.user_id.cmp(&b.user_id));
+        peers.truncate(5);
+        Some(
+            matrix_sdk_base::Room::compute_display_name_with_fields(None, None, peers, count)
+                .to_string(),
+        )
+    } else {
+        None
+    };
+    Bridge {
+        network: network
+            .or(bot_network)
+            .unwrap_or_else(|| if bridged { "bridge" } else { "matrix" }.to_owned()),
+        direct,
+        name,
+        peer,
+        excluded,
+        channel: channel && !dm,
+        server: server.filter(|_| channel && !dm),
+        bot,
+        identifiers,
+    }
 }
 
 const FILL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
@@ -1880,8 +2220,12 @@ struct FillState {
 
 impl FillState {
     fn can_fetch(&self, id: &matrix_sdk::ruma::RoomId) -> bool {
-        !self.pending.contains_key(id) && !self.completed.contains(id)
-            && self.failed_at.get(id).is_none_or(|at| at.elapsed() >= FILL_TIMEOUT)
+        !self.pending.contains_key(id)
+            && !self.completed.contains(id)
+            && self
+                .failed_at
+                .get(id)
+                .is_none_or(|at| at.elapsed() >= FILL_TIMEOUT)
     }
 }
 
@@ -1895,33 +2239,54 @@ pub struct FillProgress {
 }
 
 /// Preview of a cached event. Callers scan newest first.
-fn fallback(e: &matrix_sdk::deserialized_responses::TimelineEvent) -> Option<(Option<String>, String, Option<u64>, Option<u64>)> {
-        let v = e.raw().deserialize_as::<serde_json::Value>().ok()?;
-        if v.get("state_key").is_some() { return None; }
-        let c = &v["content"];
-        let text = match v["type"].as_str().unwrap_or_default() {
-            "m.room.encrypted" => "Encrypted message".to_owned(),
-            "m.room.message" => match c["msgtype"].as_str().unwrap_or_default() {
-                "m.image" => "📷 Photo".into(),
-                "m.video" => "🎥 Video".into(),
-                "m.audio" => "🎤 Audio".into(),
-                "m.file" => "📎 File".into(),
-                _ => match (c["format"].as_str(), c["formatted_body"].as_str(), c["body"].as_str()) {
-                    (Some("org.matrix.custom.html"), Some(h), _) if !html_text(h).is_empty() => html_text(h),
-                    (_, _, Some(b)) if !b.is_empty() => b.to_owned(),
-                    _ => "Message".into(),
-                },
+fn fallback(
+    e: &matrix_sdk::deserialized_responses::TimelineEvent,
+) -> Option<(Option<String>, String, Option<u64>, Option<u64>)> {
+    let v = e.raw().deserialize_as::<serde_json::Value>().ok()?;
+    if v.get("state_key").is_some() {
+        return None;
+    }
+    let c = &v["content"];
+    let text = match v["type"].as_str().unwrap_or_default() {
+        "m.room.encrypted" => "Encrypted message".to_owned(),
+        "m.room.message" => match c["msgtype"].as_str().unwrap_or_default() {
+            "m.image" => "📷 Photo".into(),
+            "m.video" => "🎥 Video".into(),
+            "m.audio" => "🎤 Audio".into(),
+            "m.file" => "📎 File".into(),
+            _ => match (
+                c["format"].as_str(),
+                c["formatted_body"].as_str(),
+                c["body"].as_str(),
+            ) {
+                (Some("org.matrix.custom.html"), Some(h), _) if !html_text(h).is_empty() => {
+                    html_text(h)
+                }
+                (_, _, Some(b)) if !b.is_empty() => b.to_owned(),
+                _ => "Message".into(),
             },
-            "m.sticker" => "Sticker".into(),
-            "m.reaction" => format!("Reacted {}", c["m.relates_to"]["key"].as_str().unwrap_or_default()),
-            "m.room.redaction" => "Message deleted".into(),
-            t if t.starts_with("m.call.") || t.ends_with("call.notify") || t == "m.rtc.notification" => {
-                "Call".into()
-            }
-            // State and membership never name a row (Beeper skips them).
-            _ => return None,
-        };
-        Some((v["sender"].as_str().map(str::to_owned), text, v["origin_server_ts"].as_u64(), v["unsigned"]["com.beeper.hs.order"].as_u64()))
+        },
+        "m.sticker" => "Sticker".into(),
+        "m.reaction" => format!(
+            "Reacted {}",
+            c["m.relates_to"]["key"].as_str().unwrap_or_default()
+        ),
+        "m.room.redaction" => "Message deleted".into(),
+        t if t.starts_with("m.call.")
+            || t.ends_with("call.notify")
+            || t == "m.rtc.notification" =>
+        {
+            "Call".into()
+        }
+        // State and membership never name a row (Beeper skips them).
+        _ => return None,
+    };
+    Some((
+        v["sender"].as_str().map(str::to_owned),
+        text,
+        v["origin_server_ts"].as_u64(),
+        v["unsigned"]["com.beeper.hs.order"].as_u64(),
+    ))
 }
 
 /// The SDK fetches a backup key only when an event first fails to decrypt.
@@ -1941,7 +2306,8 @@ async fn rescue_utds(
         .iter()
         .filter_map(|e| {
             let v = e.raw().deserialize_as::<serde_json::Value>().ok()?;
-            (v["type"] == "m.room.encrypted").then(|| v["content"]["session_id"].as_str().map(ToOwned::to_owned))?
+            (v["type"] == "m.room.encrypted")
+                .then(|| v["content"]["session_id"].as_str().map(ToOwned::to_owned))?
         })
         .filter(|s| tried.lock().unwrap().insert(format!("{room_id}|{s}")))
         .collect();
@@ -1949,7 +2315,12 @@ async fn rescue_utds(
         return;
     }
     for s in &sessions {
-        if let Err(e) = client.encryption().backups().download_room_key(room_id, s).await {
+        if let Err(e) = client
+            .encryption()
+            .backups()
+            .download_room_key(room_id, s)
+            .await
+        {
             warn!("backup key {s}: {e}");
         }
     }
@@ -1975,7 +2346,9 @@ fn is_state(c: &TimelineItemContent) -> bool {
 /// Whether the room list already has a real (non-state) latest event.
 async fn has_preview(room: &matrix_sdk::Room) -> bool {
     match RoomExt::latest_event(room).await {
-        LatestEventValue::Remote { content, .. } | LatestEventValue::Local { content, .. } => !is_state(&content),
+        LatestEventValue::Remote { content, .. } | LatestEventValue::Local { content, .. } => {
+            !is_state(&content)
+        }
         LatestEventValue::RemoteInvite { .. } => true,
         LatestEventValue::None => false,
     }
@@ -1984,10 +2357,14 @@ async fn has_preview(room: &matrix_sdk::Room) -> bool {
 async fn summarize(room: &matrix_sdk::Room, accounts: &serde_json::Value) -> RoomSummary {
     let name = match room.cached_display_name() {
         Some(n) => n.to_string(),
-        None => room.display_name().await.map(|n| n.to_string()).unwrap_or_else(|e| {
-            warn!("display name: {e}");
-            room.room_id().to_string()
-        }),
+        None => room
+            .display_name()
+            .await
+            .map(|n| n.to_string())
+            .unwrap_or_else(|e| {
+                warn!("display name: {e}");
+                room.room_id().to_string()
+            }),
     };
     let raw_latest = (**room).latest_event();
     let (mut last_sender, mut last_message, mut last_ts) = match RoomExt::latest_event(room).await {
@@ -1998,8 +2375,18 @@ async fn summarize(room: &matrix_sdk::Room, accounts: &serde_json::Value) -> Roo
         {
             (None, None, None)
         }
-        LatestEventValue::Remote { timestamp, sender, content, .. }
-        | LatestEventValue::Local { timestamp, sender, content, .. } => (
+        LatestEventValue::Remote {
+            timestamp,
+            sender,
+            content,
+            ..
+        }
+        | LatestEventValue::Local {
+            timestamp,
+            sender,
+            content,
+            ..
+        } => (
             Some(sender.to_string()),
             Some(preview_text(&content)),
             Some(timestamp.0.into()),
@@ -2010,12 +2397,18 @@ async fn summarize(room: &matrix_sdk::Room, accounts: &serde_json::Value) -> Roo
         LatestEventValue::None => (None, None, None),
     };
     let mut order = match raw_latest {
-        matrix_sdk::latest_events::LatestEventValue::Remote(e) if last_ts.is_some()
-            && e.event_id().is_some() && e.event_id() == (**room).latest_event().event_id().as_deref()
-            && e.timestamp().map(|t| u64::from(t.0)) == last_ts => {
-                e.raw().get_field::<serde_json::Value>("unsigned").ok().flatten()
-                    .and_then(|u| u["com.beeper.hs.order"].as_u64())
-            }
+        matrix_sdk::latest_events::LatestEventValue::Remote(e)
+            if last_ts.is_some()
+                && e.event_id().is_some()
+                && e.event_id() == (**room).latest_event().event_id().as_deref()
+                && e.timestamp().map(|t| u64::from(t.0)) == last_ts =>
+        {
+            e.raw()
+                .get_field::<serde_json::Value>("unsigned")
+                .ok()
+                .flatten()
+                .and_then(|u| u["com.beeper.hs.order"].as_u64())
+        }
         _ => None,
     };
     // A sync (or decryption) can change the answer after a successful fill.
@@ -2023,29 +2416,48 @@ async fn summarize(room: &matrix_sdk::Room, accounts: &serde_json::Value) -> Roo
     if last_message.is_none()
         && let Some(ec) = room.client().event_cache()
         && let Ok((cache, _keep)) = ec.room(room.room_id()).await
-        && let Ok(Some((sender, text, ts, seq))) = cache.rfind_map_event_in_memory_by(fallback).await
+        && let Ok(Some((sender, text, ts, seq))) =
+            cache.rfind_map_event_in_memory_by(fallback).await
     {
         (last_sender, last_message, last_ts, order) = (sender, Some(text), ts, seq);
     }
     let bridge = bridge_info(room, accounts).await;
-    let present = if is_alone(room) { present_name(room, &bridge.excluded).await } else { None };
+    let present = if is_alone(room) {
+        present_name(room, &bridge.excluded).await
+    } else {
+        None
+    };
     let alone = is_alone(room) && present.is_none();
     let is_channel = bridge.channel;
     let is_direct = match bridge.direct {
         Some(value) => value,
-        None => room.is_direct().await.unwrap_or(false) && !has_other_people(room, &bridge.excluded).await,
+        None => {
+            room.is_direct().await.unwrap_or(false)
+                && !has_other_people(room, &bridge.excluded).await
+        }
     };
     let local_bridge = local_bridge(room.room_id()).map(ToOwned::to_owned);
     let network = match &local_bridge {
         Some(local) if bridge.network == "matrix" || bridge.network == "bridge" => local.clone(),
         _ => bridge.network,
     };
-    let dm_identifiers = if is_direct { bridge.identifiers } else { Vec::new() };
+    let dm_identifiers = if is_direct {
+        bridge.identifiers
+    } else {
+        Vec::new()
+    };
     let avatar = match room.avatar_url() {
         Some(u) => Some(u),
         None if is_direct => match &bridge.peer {
             Some(p) if p.avatar_url.is_some() => p.avatar_url.clone(),
-            peer => dm_avatar(room, &bridge.excluded, peer.as_ref().map(|p| p.user_id.as_str())).await,
+            peer => {
+                dm_avatar(
+                    room,
+                    &bridge.excluded,
+                    peer.as_ref().map(|p| p.user_id.as_str()),
+                )
+                .await
+            }
         },
         // A two-person room that isn't a DM (Beeper's "PetalCat", outside
         // m.direct) shows the other person's photo, as Element does (#118).
@@ -2057,12 +2469,20 @@ async fn summarize(room: &matrix_sdk::Room, accounts: &serde_json::Value) -> Roo
         }
         _ => false,
     };
-    let former = if alone { former_members(room, &bridge.excluded).await } else { None };
+    let former = if alone {
+        former_members(room, &bridge.excluded).await
+    } else {
+        None
+    };
     // Only you, and nobody known to have left: Beeper's "Notes to self".
     // Rooms everyone left keep their former members' names (#114).
-    let solo = bridge.name.is_none() && former.is_none() && present.is_none() && local_bridge.is_none()
+    let solo = bridge.name.is_none()
+        && former.is_none()
+        && present.is_none()
+        && local_bridge.is_none()
         && room.state() == matrix_sdk::RoomState::Joined
-        && room.joined_members_count() == 1 && room.invited_members_count() == 0;
+        && room.joined_members_count() == 1
+        && room.invited_members_count() == 0;
     RoomSummary {
         id: room.room_id().to_string(),
         name: match bridge.name {
@@ -2088,16 +2508,24 @@ async fn summarize(room: &matrix_sdk::Room, accounts: &serde_json::Value) -> Roo
         is_bridge_bot: bridge.bot,
         favourite: room.is_favourite(),
         pin_order: room.tags().await.ok().flatten().and_then(|t| {
-            t.get(&matrix_sdk::ruma::events::tag::TagName::Favorite).and_then(|i| i.order)
+            t.get(&matrix_sdk::ruma::events::tag::TagName::Favorite)
+                .and_then(|i| i.order)
         }),
         low_priority: room.is_low_priority(),
         muted: room.user_defined_notification_mode().await
             == Some(matrix_sdk::notification_settings::RoomNotificationMode::Mute),
         // A local bridge's room never has a timeline here; it is not dead
         // (#146). A pinned room stays where the user pinned it.
-        archived: archived(room, last_ts).await || alone && !solo && local_bridge.is_none() && !room.is_favourite() && last_ts.is_none_or(|t| {
-            u64::from(matrix_sdk::ruma::MilliSecondsSinceUnixEpoch::now().0).saturating_sub(t) > ALONE_ARCHIVE
-        }),
+        archived: archived(room, last_ts).await
+            || alone
+                && !solo
+                && local_bridge.is_none()
+                && !room.is_favourite()
+                && last_ts.is_none_or(|t| {
+                    u64::from(matrix_sdk::ruma::MilliSecondsSinceUnixEpoch::now().0)
+                        .saturating_sub(t)
+                        > ALONE_ARCHIVE
+                }),
         faces: if avatar.is_none() && !is_direct && !is_channel {
             group_faces(room, &bridge.excluded).await
         } else {
@@ -2132,9 +2560,15 @@ fn local_bridge(room_id: &matrix_sdk::ruma::RoomId) -> Option<&str> {
     let (_, server) = room_id.as_str().split_once(':')?;
     let (account, rest) = server.strip_prefix("ba_")?.split_once('.')?;
     let network = rest.strip_prefix("local-")?.strip_suffix(".localhost")?;
-    let valid = |s: &str, extra: &[char]| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || extra.contains(&c));
-    (valid(account, &['_', '-']) && valid(network, &[]) && network.bytes().all(|b| !b.is_ascii_uppercase()))
-        .then_some(network)
+    let valid = |s: &str, extra: &[char]| {
+        !s.is_empty()
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || extra.contains(&c))
+    };
+    (valid(account, &['_', '-'])
+        && valid(network, &[])
+        && network.bytes().all(|b| !b.is_ascii_uppercase()))
+    .then_some(network)
 }
 
 /// Whether two or more real people besides this account have joined. A
@@ -2142,63 +2576,111 @@ fn local_bridge(room_id: &matrix_sdk::ruma::RoomId) -> Option<&str> {
 /// to); Beeper then shows it as a group, so Loom does too. Bridge bots,
 /// the bridge's own users (`excluded`) and service members never count, so
 /// a bridged DM with its bot or a relay user stays a DM.
-async fn has_other_people(room: &matrix_sdk::Room, excluded: &std::collections::HashSet<String>) -> bool {
+async fn has_other_people(
+    room: &matrix_sdk::Room,
+    excluded: &std::collections::HashSet<String>,
+) -> bool {
     if room.joined_members_count() <= 2 {
         return false;
     }
     let mut service: std::collections::HashSet<String> = excluded.clone();
     for e in raw_state(room, "io.element.functional_members").await {
         if let Some(members) = e["content"]["service_members"].as_array() {
-            service.extend(members.iter().filter_map(|id| id.as_str().map(str::to_owned)));
+            service.extend(
+                members
+                    .iter()
+                    .filter_map(|id| id.as_str().map(str::to_owned)),
+            );
         }
     }
     let me = room.own_user_id().as_str();
-    let people = raw_state(room, "m.room.member").await.into_iter().filter(|m| {
-        let Some(user) = m["state_key"].as_str() else { return false };
-        m["content"]["membership"] == "join"
-            && user != me
-            && !service.contains(user)
-            && m["content"]["com.beeper.bridge.is_bridge_bot"] != true
-    });
+    let people = raw_state(room, "m.room.member")
+        .await
+        .into_iter()
+        .filter(|m| {
+            let Some(user) = m["state_key"].as_str() else {
+                return false;
+            };
+            m["content"]["membership"] == "join"
+                && user != me
+                && !service.contains(user)
+                && m["content"]["com.beeper.bridge.is_bridge_bot"] != true
+        });
     people.take(2).count() == 2
 }
 
 /// The avatar of the only other joined person in a room without its own
 /// avatar, leaving out this account, the bridge's users and its bots.
-async fn sole_other_avatar(room: &matrix_sdk::Room, excluded: &std::collections::HashSet<String>) -> Option<matrix_sdk::ruma::OwnedMxcUri> {
+async fn sole_other_avatar(
+    room: &matrix_sdk::Room,
+    excluded: &std::collections::HashSet<String>,
+) -> Option<matrix_sdk::ruma::OwnedMxcUri> {
     let me = room.own_user_id().as_str();
-    let mut others = raw_state(room, "m.room.member").await.into_iter().filter(|m| {
-        m["content"]["membership"] == "join"
-            && m["state_key"].as_str().is_some_and(|u| u != me && !excluded.contains(u))
-            && m["content"]["com.beeper.bridge.is_bridge_bot"] != true
-    });
+    let mut others = raw_state(room, "m.room.member")
+        .await
+        .into_iter()
+        .filter(|m| {
+            m["content"]["membership"] == "join"
+                && m["state_key"]
+                    .as_str()
+                    .is_some_and(|u| u != me && !excluded.contains(u))
+                && m["content"]["com.beeper.bridge.is_bridge_bot"] != true
+        });
     let only = others.next()?;
     if others.next().is_some() {
         return None;
     }
-    only["content"]["avatar_url"].as_str().and_then(|u| u.try_into().ok())
+    only["content"]["avatar_url"]
+        .as_str()
+        .and_then(|u| u.try_into().ok())
 }
 
 /// Joined people other than this account and the bridge's bots and users.
-async fn joined_people(room: &matrix_sdk::Room, excluded: &std::collections::HashSet<String>) -> Vec<Typer> {
+async fn joined_people(
+    room: &matrix_sdk::Room,
+    excluded: &std::collections::HashSet<String>,
+) -> Vec<Typer> {
     let me = room.own_user_id().as_str();
-    raw_state(room, "m.room.member").await.into_iter().filter_map(|m| {
-        let user = m["state_key"].as_str()?;
-        let c = &m["content"];
-        (c["membership"] == "join" && user != me && !excluded.contains(user)
-            && c["com.beeper.bridge.is_bridge_bot"] != true).then(|| Typer {
-            user_id: user.to_owned(),
-            name: c["displayname"].as_str().filter(|s| !s.is_empty()).map_or_else(
-                || user.trim_start_matches('@').split(':').next().unwrap_or(user).to_owned(), ToOwned::to_owned),
-            avatar: c["avatar_url"].as_str().and_then(|u| avatar_source(<&matrix_sdk::ruma::MxcUri>::from(u))),
+    raw_state(room, "m.room.member")
+        .await
+        .into_iter()
+        .filter_map(|m| {
+            let user = m["state_key"].as_str()?;
+            let c = &m["content"];
+            (c["membership"] == "join"
+                && user != me
+                && !excluded.contains(user)
+                && c["com.beeper.bridge.is_bridge_bot"] != true)
+                .then(|| Typer {
+                    user_id: user.to_owned(),
+                    name: c["displayname"]
+                        .as_str()
+                        .filter(|s| !s.is_empty())
+                        .map_or_else(
+                            || {
+                                user.trim_start_matches('@')
+                                    .split(':')
+                                    .next()
+                                    .unwrap_or(user)
+                                    .to_owned()
+                            },
+                            ToOwned::to_owned,
+                        ),
+                    avatar: c["avatar_url"]
+                        .as_str()
+                        .and_then(|u| avatar_source(<&matrix_sdk::ruma::MxcUri>::from(u))),
+                })
         })
-    }).collect()
+        .collect()
 }
 
 /// [`RoomSummary::faces`]: joined people other than this account and the
 /// bridge's bots and users, recent message senders first (from the events
 /// already in memory), then the rest of the roster.
-async fn group_faces(room: &matrix_sdk::Room, excluded: &std::collections::HashSet<String>) -> Vec<Typer> {
+async fn group_faces(
+    room: &matrix_sdk::Room,
+    excluded: &std::collections::HashSet<String>,
+) -> Vec<Typer> {
     const FACES: usize = 2;
     let people = joined_people(room, excluded).await;
     if people.len() < 2 {
@@ -2208,18 +2690,37 @@ async fn group_faces(room: &matrix_sdk::Room, excluded: &std::collections::HashS
     if let Some(ec) = room.client().event_cache()
         && let Ok((cache, _keep)) = ec.room(room.room_id()).await
     {
-        let _ = cache.rfind_map_event_in_memory_by(|e| {
-            let sender = e.raw().get_field::<String>("sender").ok().flatten()?;
-            let is_state = e.raw().get_field::<serde_json::Value>("state_key").ok().flatten().is_some();
-            if !is_state && !recent.contains(&sender) && people.iter().any(|p| p.user_id == sender) {
-                recent.push(sender);
-            }
-            (recent.len() >= FACES).then_some(())
-        }).await;
+        let _ = cache
+            .rfind_map_event_in_memory_by(|e| {
+                let sender = e.raw().get_field::<String>("sender").ok().flatten()?;
+                let is_state = e
+                    .raw()
+                    .get_field::<serde_json::Value>("state_key")
+                    .ok()
+                    .flatten()
+                    .is_some();
+                if !is_state
+                    && !recent.contains(&sender)
+                    && people.iter().any(|p| p.user_id == sender)
+                {
+                    recent.push(sender);
+                }
+                (recent.len() >= FACES).then_some(())
+            })
+            .await;
     }
-    let rank = |p: &Typer| recent.iter().position(|id| *id == p.user_id).unwrap_or(usize::MAX);
+    let rank = |p: &Typer| {
+        recent
+            .iter()
+            .position(|id| *id == p.user_id)
+            .unwrap_or(usize::MAX)
+    };
     let mut people = people;
-    people.sort_by(|a, b| rank(a).cmp(&rank(b)).then_with(|| a.user_id.cmp(&b.user_id)));
+    people.sort_by(|a, b| {
+        rank(a)
+            .cmp(&rank(b))
+            .then_with(|| a.user_id.cmp(&b.user_id))
+    });
     people.truncate(FACES);
     people
 }
@@ -2238,9 +2739,15 @@ const FAVOURITES_ORDER: &str = "com.beeper.favourites_order";
 /// follows the listed ones by recency. Without the event the `m.favourite`
 /// tag order stays.
 fn apply_favourites_order(rows: &mut [RoomSummary], content: Option<&serde_json::Value>) {
-    let Some(list) = content.and_then(|c| c["Inbox"].as_array()) else { return };
-    let index: std::collections::HashMap<&str, usize> =
-        list.iter().enumerate().rev().filter_map(|(i, id)| Some((id.as_str()?, i))).collect();
+    let Some(list) = content.and_then(|c| c["Inbox"].as_array()) else {
+        return;
+    };
+    let index: std::collections::HashMap<&str, usize> = list
+        .iter()
+        .enumerate()
+        .rev()
+        .filter_map(|(i, id)| Some((id.as_str()?, i)))
+        .collect();
     for r in rows.iter_mut().filter(|r| r.favourite) {
         r.pin_order = index.get(r.id.as_str()).map(|&i| i as f64);
     }
@@ -2251,7 +2758,10 @@ const ALONE_ARCHIVE: u64 = 7 * 24 * 60 * 60 * 1000;
 
 /// Everyone else left or was never there: the SDK names the room "Empty Room".
 fn is_alone(room: &matrix_sdk::Room) -> bool {
-    matches!(room.cached_display_name(), Some(matrix_sdk::RoomDisplayName::Empty | matrix_sdk::RoomDisplayName::EmptyWas(_)))
+    matches!(
+        room.cached_display_name(),
+        Some(matrix_sdk::RoomDisplayName::Empty | matrix_sdk::RoomDisplayName::EmptyWas(_))
+    )
 }
 
 /// Whether anyone but `me` and the bridge's bots has read up to `event_id`.
@@ -2264,8 +2774,12 @@ async fn read_by_others(
 ) -> bool {
     use matrix_sdk::ruma::events::receipt::{ReceiptThread, ReceiptType};
     for thread in [ReceiptThread::Unthreaded, ReceiptThread::Main] {
-        if let Ok(readers) = room.load_event_receipts(ReceiptType::Read, &thread, event_id).await
-            && readers.iter().any(|(who, _)| who != me && !excluded.contains(who.as_str()))
+        if let Ok(readers) = room
+            .load_event_receipts(ReceiptType::Read, &thread, event_id)
+            .await
+            && readers
+                .iter()
+                .any(|(who, _)| who != me && !excluded.contains(who.as_str()))
         {
             return true;
         }
@@ -2277,48 +2791,102 @@ async fn read_by_others(
 /// people in it. The SDK names a room when a sync touches it, so one whose
 /// sync carried no member state keeps that name after `/members` loads its
 /// people until another sync arrives, which a quiet room never gets.
-async fn present_name(room: &matrix_sdk::Room, excluded: &std::collections::HashSet<String>) -> Option<String> {
+async fn present_name(
+    room: &matrix_sdk::Room,
+    excluded: &std::collections::HashSet<String>,
+) -> Option<String> {
     let me = room.own_user_id().as_str();
     let mut service = excluded.clone();
     for e in raw_state(room, "io.element.functional_members").await {
         if let Some(members) = e["content"]["service_members"].as_array() {
-            service.extend(members.iter().filter_map(|id| id.as_str().map(str::to_owned)));
+            service.extend(
+                members
+                    .iter()
+                    .filter_map(|id| id.as_str().map(str::to_owned)),
+            );
         }
     }
-    let mut heroes: Vec<matrix_sdk::RoomHero> = raw_state(room, "m.room.member").await.into_iter().filter_map(|m| {
-        let user = m["state_key"].as_str()?;
-        let c = &m["content"];
-        if !matches!(c["membership"].as_str(), Some("join" | "invite")) || user == me || service.contains(user)
-            || c["com.beeper.bridge.is_bridge_bot"] == true {
-            return None;
-        }
-        let name = c["displayname"].as_str().filter(|s| !s.is_empty()).map_or_else(
-            || user.trim_start_matches('@').split(':').next().unwrap_or(user).to_owned(), ToOwned::to_owned);
-        Some(matrix_sdk::RoomHero { user_id: user.try_into().ok()?, display_name: Some(name), avatar_url: None })
-    }).collect();
+    let mut heroes: Vec<matrix_sdk::RoomHero> = raw_state(room, "m.room.member")
+        .await
+        .into_iter()
+        .filter_map(|m| {
+            let user = m["state_key"].as_str()?;
+            let c = &m["content"];
+            if !matches!(c["membership"].as_str(), Some("join" | "invite"))
+                || user == me
+                || service.contains(user)
+                || c["com.beeper.bridge.is_bridge_bot"] == true
+            {
+                return None;
+            }
+            let name = c["displayname"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map_or_else(
+                    || {
+                        user.trim_start_matches('@')
+                            .split(':')
+                            .next()
+                            .unwrap_or(user)
+                            .to_owned()
+                    },
+                    ToOwned::to_owned,
+                );
+            Some(matrix_sdk::RoomHero {
+                user_id: user.try_into().ok()?,
+                display_name: Some(name),
+                avatar_url: None,
+            })
+        })
+        .collect();
     if heroes.is_empty() {
         return None;
     }
     let count = heroes.len() as u64 + 1;
     heroes.sort_by(|a, b| a.display_name.cmp(&b.display_name));
     heroes.truncate(5);
-    Some(matrix_sdk::BaseRoom::compute_display_name_with_fields(None, None, heroes, count).to_string())
+    Some(
+        matrix_sdk::BaseRoom::compute_display_name_with_fields(None, None, heroes, count)
+            .to_string(),
+    )
 }
 
 /// The people a room was with before they left, by their last display names.
 /// A leave event usually drops the name, so read the one it replaced.
-async fn former_members(room: &matrix_sdk::Room, excluded: &std::collections::HashSet<String>) -> Option<String> {
-    let mut names: Vec<String> = raw_state(room, "m.room.member").await.into_iter().filter_map(|m| {
-        let user = m["state_key"].as_str()?;
-        let prev = &m["unsigned"]["prev_content"];
-        let gone = matches!(m["content"]["membership"].as_str(), Some("leave" | "ban"));
-        if !gone || user == room.own_user_id().as_str() || excluded.contains(user)
-            || prev["com.beeper.bridge.is_bridge_bot"] == true {
-            return None;
-        }
-        let name = m["content"]["displayname"].as_str().or(prev["displayname"].as_str()).filter(|s| !s.is_empty());
-        Some(name.map_or_else(|| user.trim_start_matches('@').split(':').next().unwrap_or(user).to_owned(), ToOwned::to_owned))
-    }).collect();
+async fn former_members(
+    room: &matrix_sdk::Room,
+    excluded: &std::collections::HashSet<String>,
+) -> Option<String> {
+    let mut names: Vec<String> = raw_state(room, "m.room.member")
+        .await
+        .into_iter()
+        .filter_map(|m| {
+            let user = m["state_key"].as_str()?;
+            let prev = &m["unsigned"]["prev_content"];
+            let gone = matches!(m["content"]["membership"].as_str(), Some("leave" | "ban"));
+            if !gone
+                || user == room.own_user_id().as_str()
+                || excluded.contains(user)
+                || prev["com.beeper.bridge.is_bridge_bot"] == true
+            {
+                return None;
+            }
+            let name = m["content"]["displayname"]
+                .as_str()
+                .or(prev["displayname"].as_str())
+                .filter(|s| !s.is_empty());
+            Some(name.map_or_else(
+                || {
+                    user.trim_start_matches('@')
+                        .split(':')
+                        .next()
+                        .unwrap_or(user)
+                        .to_owned()
+                },
+                ToOwned::to_owned,
+            ))
+        })
+        .collect();
     names.sort();
     names.truncate(5);
     (!names.is_empty()).then(|| names.join(", "))
@@ -2326,7 +2894,11 @@ async fn former_members(room: &matrix_sdk::Room, excluded: &std::collections::Ha
 
 /// A DM's partner's avatar: from the room's heroes, else their member
 /// event in the store (bridged DMs often send only that).
-async fn dm_avatar(room: &matrix_sdk::Room, excluded: &std::collections::HashSet<String>, peer: Option<&str>) -> Option<matrix_sdk::ruma::OwnedMxcUri> {
+async fn dm_avatar(
+    room: &matrix_sdk::Room,
+    excluded: &std::collections::HashSet<String>,
+    peer: Option<&str>,
+) -> Option<matrix_sdk::ruma::OwnedMxcUri> {
     let mut heroes = room.heroes().await;
     heroes.retain(|h| match peer {
         Some(id) => h.user_id.as_str() == id,
@@ -2348,14 +2920,20 @@ async fn dm_avatar(room: &matrix_sdk::Room, excluded: &std::collections::HashSet
 /// Archived while nothing happened after it was archived: Beeper brings a
 /// chat back on any new activity, and writes `at_order` 0 to unarchive.
 async fn archived(room: &matrix_sdk::Room, last_ts: Option<u64>) -> bool {
-    let Ok(Some(raw)) = room.account_data(INBOX_DONE.into()).await else { return false };
-    let Ok(v) = serde_json::from_str::<serde_json::Value>(raw.json().get()) else { return false };
+    let Ok(Some(raw)) = room.account_data(INBOX_DONE.into()).await else {
+        return false;
+    };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(raw.json().get()) else {
+        return false;
+    };
     is_archived(&v["content"], last_ts)
 }
 
 fn is_archived(done: &serde_json::Value, last_ts: Option<u64>) -> bool {
     done["at_order"].as_u64().unwrap_or(0) > 0
-        && done["at_ts"].as_u64().is_some_and(|at| last_ts.is_none_or(|t| t <= at))
+        && done["at_ts"]
+            .as_u64()
+            .is_some_and(|at| last_ts.is_none_or(|t| t <= at))
 }
 
 #[cfg(test)]
@@ -2369,9 +2947,14 @@ mod tests {
     #[test]
     fn read_marker_accepts_bridge_event_ids() {
         use matrix_sdk::ruma::events::fully_read::FullyReadEvent;
-        for id in ["$abc_123:local_bridge", "$abc:discord:1234567890", "$abc:beeper.local"] {
+        for id in [
+            "$abc_123:local_bridge",
+            "$abc:discord:1234567890",
+            "$abc:beeper.local",
+        ] {
             let raw = serde_json::json!({"type": "m.fully_read", "content": {"event_id": id}});
-            let parsed: FullyReadEvent = serde_json::from_value(raw).unwrap_or_else(|e| panic!("{id}: {e}"));
+            let parsed: FullyReadEvent =
+                serde_json::from_value(raw).unwrap_or_else(|e| panic!("{id}: {e}"));
             assert_eq!(parsed.content.event_id.as_str(), id);
         }
         assert!(matrix_sdk::ruma::EventId::parse("abc:beeper.local").is_err());
@@ -2387,7 +2970,10 @@ mod tests {
         let client = server.client_builder().build().await;
         let loom = super::LoomClient::new(client.clone(), std::env::temp_dir());
         Mock::given(path_regex("/messages$"))
-            .respond_with(ResponseTemplate::new(404)).expect(0).mount(server.server()).await;
+            .respond_with(ResponseTemplate::new(404))
+            .expect(0)
+            .mount(server.server())
+            .await;
         for ts in [10, 20] {
             let body = format!("message {ts}");
             let _sync = server.mock_sync().respond_with_code_and_json(200, json!({
@@ -2402,12 +2988,19 @@ mod tests {
             })).mount_as_scoped().await;
             client.sync_once(Default::default()).await.unwrap();
             let room = loom.room("!cached:loom.test").unwrap();
-            let (cache, _keep) = client.event_cache().unwrap().room(room.room_id()).await.unwrap();
+            let (cache, _keep) = client
+                .event_cache()
+                .unwrap()
+                .room(room.room_id())
+                .await
+                .unwrap();
             tokio::time::timeout(std::time::Duration::from_secs(5), async {
                 while cache.events().await.unwrap().len() < if ts == 10 { 2 } else { 4 } {
                     tokio::task::yield_now().await;
                 }
-            }).await.unwrap();
+            })
+            .await
+            .unwrap();
             loom.fill_preview(room.room_id().as_str()).await.unwrap();
             let row = super::summarize(&room, &serde_json::Value::Null).await;
             assert_eq!((row.last_message, row.last_ts), (Some(body), Some(ts)));
@@ -2432,18 +3025,41 @@ mod tests {
             let mut m = json!({"type": "m.room.member", "state_key": user, "sender": user, "origin_server_ts": 1,
                 "event_id": format!("${}-{membership}", &user[1..user.find(':').unwrap()]),
                 "content": {"membership": membership}});
-            if let Some(prev) = prev { m["unsigned"] = json!({"prev_content": prev}); }
+            if let Some(prev) = prev {
+                m["unsigned"] = json!({"prev_content": prev});
+            }
             m
         };
         let own = member(&me, "join", None);
-        let gone = |user: &str, name: &str| member(user, "leave", Some(json!({"membership": "join", "displayname": name})));
-        let bot = member("@sh-whatsappbot:beeper.local", "leave",
-            Some(json!({"membership": "join", "displayname": "WhatsApp bridge bot", "com.beeper.bridge.is_bridge_bot": true})));
-        let message = |ts: u64| json!({"type": "m.room.message", "sender": "@alice:loom.test", "event_id": format!("$m{ts}"),
-            "origin_server_ts": ts, "content": {"msgtype": "m.text", "body": "bye"}});
+        let gone = |user: &str, name: &str| {
+            member(
+                user,
+                "leave",
+                Some(json!({"membership": "join", "displayname": name})),
+            )
+        };
+        let bot = member(
+            "@sh-whatsappbot:beeper.local",
+            "leave",
+            Some(
+                json!({"membership": "join", "displayname": "WhatsApp bridge bot", "com.beeper.bridge.is_bridge_bot": true}),
+            ),
+        );
+        let message = |ts: u64| {
+            json!({"type": "m.room.message", "sender": "@alice:loom.test", "event_id": format!("$m{ts}"),
+            "origin_server_ts": ts, "content": {"msgtype": "m.text", "body": "bye"}})
+        };
         let rooms = [
-            ("recent", vec![own.clone(), gone("@alice:loom.test", "Alice Example"), bot], Some(now - 1000)),
-            ("stale", vec![own.clone(), gone("@bob:loom.test", "Bob")], Some(1)),
+            (
+                "recent",
+                vec![own.clone(), gone("@alice:loom.test", "Alice Example"), bot],
+                Some(now - 1000),
+            ),
+            (
+                "stale",
+                vec![own.clone(), gone("@bob:loom.test", "Bob")],
+                Some(1),
+            ),
             ("never", vec![own.clone()], None),
         ];
         let mut joined = serde_json::Map::new();
@@ -2457,20 +3073,46 @@ mod tests {
                     let mut m = m.clone(); m["room_id"] = json!(format!("!{id}:loom.test")); m }).collect::<Vec<_>>()})))
                 .expect(1).mount(server.server()).await;
         }
-        joined.insert("!peer:loom.test".into(), json!({"state": {"events": [own,
-            member("@carol:loom.test", "join", None)]}}));
-        Mock::given(path_regex(r"/rooms/(?:!|%21)peer(?::|%3A)loom\.test/members$"))
-            .respond_with(ResponseTemplate::new(500)).expect(0).mount(server.server()).await;
+        joined.insert(
+            "!peer:loom.test".into(),
+            json!({"state": {"events": [own,
+            member("@carol:loom.test", "join", None)]}}),
+        );
+        Mock::given(path_regex(
+            r"/rooms/(?:!|%21)peer(?::|%3A)loom\.test/members$",
+        ))
+        .respond_with(ResponseTemplate::new(500))
+        .expect(0)
+        .mount(server.server())
+        .await;
         Mock::given(path_regex("/messages$"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"start": "t0", "chunk": [], "state": []})))
-            .mount(server.server()).await;
-        server.mock_sync().respond_with_code_and_json(200, json!({"next_batch": "s1", "rooms": {"join": joined}})).mount().await;
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({"start": "t0", "chunk": [], "state": []})),
+            )
+            .mount(server.server())
+            .await;
+        server
+            .mock_sync()
+            .respond_with_code_and_json(200, json!({"next_batch": "s1", "rooms": {"join": joined}}))
+            .mount()
+            .await;
         client.sync_once(Default::default()).await.unwrap();
         loom.fill_previews().await;
-        let row = |id: &str| { let room = loom.room(&format!("!{id}:loom.test")).unwrap();
-            async move { super::summarize(&room, &serde_json::Value::Null).await } };
-        let (recent, stale, never, peer) = (row("recent").await, row("stale").await, row("never").await, row("peer").await);
-        assert_eq!((recent.name.as_str(), recent.archived), ("Alice Example", false));
+        let row = |id: &str| {
+            let room = loom.room(&format!("!{id}:loom.test")).unwrap();
+            async move { super::summarize(&room, &serde_json::Value::Null).await }
+        };
+        let (recent, stale, never, peer) = (
+            row("recent").await,
+            row("stale").await,
+            row("never").await,
+            row("peer").await,
+        );
+        assert_eq!(
+            (recent.name.as_str(), recent.archived),
+            ("Alice Example", false)
+        );
         assert_eq!((stale.name.as_str(), stale.archived), ("Bob", true));
         assert_eq!((never.name.as_str(), never.archived), ("Empty Room", true));
         assert_eq!((peer.name.as_str(), peer.archived), ("carol", false));
@@ -2489,30 +3131,63 @@ mod tests {
         let client = server.client_builder().build().await;
         let loom = super::LoomClient::new(client.clone(), std::env::temp_dir());
         let me = client.user_id().unwrap().to_string();
-        let member = |user: &str, name: &str| json!({"type": "m.room.member", "state_key": user, "sender": user,
+        let member = |user: &str, name: &str| {
+            json!({"type": "m.room.member", "state_key": user, "sender": user,
             "origin_server_ts": 1, "event_id": format!("${}", &user[1..user.find(':').unwrap()]),
-            "content": {"membership": "join", "displayname": name}});
+            "content": {"membership": "join", "displayname": name}})
+        };
         let own = member(&me, "Me");
         // (room, sync summary, people /members returns besides us)
         let rooms = [
-            ("bare", json!({}), vec![member("@alice:loom.test", "Alice"), {
-                let mut bot = member("@sh-whatsappbot:beeper.local", "WhatsApp bridge bot");
-                bot["content"]["com.beeper.bridge.is_bridge_bot"] = json!(true); bot }]),
-            ("heroes", json!({"m.heroes": ["@bob:loom.test"]}), vec![member("@bob:loom.test", "Bob")]),
-            ("group", json!({}), vec![member("@carol:loom.test", "Carol"), member("@dave:loom.test", "Dave")]),
+            (
+                "bare",
+                json!({}),
+                vec![member("@alice:loom.test", "Alice"), {
+                    let mut bot = member("@sh-whatsappbot:beeper.local", "WhatsApp bridge bot");
+                    bot["content"]["com.beeper.bridge.is_bridge_bot"] = json!(true);
+                    bot
+                }],
+            ),
+            (
+                "heroes",
+                json!({"m.heroes": ["@bob:loom.test"]}),
+                vec![member("@bob:loom.test", "Bob")],
+            ),
+            (
+                "group",
+                json!({}),
+                vec![
+                    member("@carol:loom.test", "Carol"),
+                    member("@dave:loom.test", "Dave"),
+                ],
+            ),
         ];
         let mut joined = serde_json::Map::new();
         for (id, summary, people) in &rooms {
             joined.insert(format!("!{id}:loom.test"), json!({"summary": summary, "state": {"events": [own]},
                 "timeline": {"events": [{"type": "m.room.message", "sender": me, "event_id": format!("$m-{id}"),
                     "origin_server_ts": 2, "content": {"msgtype": "m.text", "body": "hi"}}]}}));
-            let chunk: Vec<_> = std::iter::once(&own).chain(people).map(|m| {
-                let mut m = m.clone(); m["room_id"] = json!(format!("!{id}:loom.test")); m }).collect();
-            Mock::given(path_regex(format!(r"/rooms/(?:!|%21){id}(?::|%3A)loom\.test/members$")))
-                .respond_with(ResponseTemplate::new(200).set_body_json(json!({"chunk": chunk})))
-                .expect(1).mount(server.server()).await;
+            let chunk: Vec<_> = std::iter::once(&own)
+                .chain(people)
+                .map(|m| {
+                    let mut m = m.clone();
+                    m["room_id"] = json!(format!("!{id}:loom.test"));
+                    m
+                })
+                .collect();
+            Mock::given(path_regex(format!(
+                r"/rooms/(?:!|%21){id}(?::|%3A)loom\.test/members$"
+            )))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"chunk": chunk})))
+            .expect(1)
+            .mount(server.server())
+            .await;
         }
-        server.mock_sync().respond_with_code_and_json(200, json!({"next_batch": "s1", "rooms": {"join": joined}})).mount().await;
+        server
+            .mock_sync()
+            .respond_with_code_and_json(200, json!({"next_batch": "s1", "rooms": {"join": joined}}))
+            .mount()
+            .await;
         client.sync_once(Default::default()).await.unwrap();
         loom.fill_previews().await;
         let mut names = Vec::new();
@@ -2521,7 +3196,14 @@ mod tests {
             let row = super::summarize(&room, &serde_json::Value::Null).await;
             names.push((row.name, row.archived));
         }
-        assert_eq!(names, [("Alice".to_owned(), false), ("Bob".to_owned(), false), ("Carol, Dave".to_owned(), false)]);
+        assert_eq!(
+            names,
+            [
+                ("Alice".to_owned(), false),
+                ("Bob".to_owned(), false),
+                ("Carol, Dave".to_owned(), false)
+            ]
+        );
     }
 
     /// Discord guild and Slack workspace channels go to Channels with their
@@ -2539,32 +3221,97 @@ mod tests {
             "origin_server_ts": 1, "content": {"membership": "join"}});
         // (room, protocol, server, room_type, room_type.v2, is a channel)
         let cases = [
-            ("discord-channel", "discordgo", Some("Multirotor"), None, None, true),
-            ("discord-dm", "discordgo", None, Some("dm"), Some("dm"), false),
-            ("discord-group", "discordgo", None, Some("dm"), Some("group_dm"), false),
-            ("slack-channel", "slackgo", Some("Petal Lab"), None, Some(""), true),
-            ("slack-dm", "slackgo", Some("Petal Lab"), Some("dm"), Some("dm"), false),
-            ("slack-group", "slackgo", Some("Petal Lab"), Some("dm"), Some("group_dm"), false),
+            (
+                "discord-channel",
+                "discordgo",
+                Some("Multirotor"),
+                None,
+                None,
+                true,
+            ),
+            (
+                "discord-dm",
+                "discordgo",
+                None,
+                Some("dm"),
+                Some("dm"),
+                false,
+            ),
+            (
+                "discord-group",
+                "discordgo",
+                None,
+                Some("dm"),
+                Some("group_dm"),
+                false,
+            ),
+            (
+                "slack-channel",
+                "slackgo",
+                Some("Petal Lab"),
+                None,
+                Some(""),
+                true,
+            ),
+            (
+                "slack-dm",
+                "slackgo",
+                Some("Petal Lab"),
+                Some("dm"),
+                Some("dm"),
+                false,
+            ),
+            (
+                "slack-group",
+                "slackgo",
+                Some("Petal Lab"),
+                Some("dm"),
+                Some("group_dm"),
+                false,
+            ),
             // WhatsApp community groups also have a parent; they stay chats.
-            ("whatsapp-community", "whatsapp", Some("Neighbours"), None, Some(""), false),
+            (
+                "whatsapp-community",
+                "whatsapp",
+                Some("Neighbours"),
+                None,
+                Some(""),
+                false,
+            ),
         ];
         let mut rooms = serde_json::Map::new();
         for (id, protocol, guild, kind, kind2, _) in cases {
             let mut c = json!({"protocol": {"id": protocol}, "bridgebot": "@bot:loom.test",
                 "channel": {"id": id}});
-            if let Some(guild) = guild { c["network"] = json!({"id": format!("{guild}-id"), "displayname": guild}); }
-            if let Some(kind) = kind { c["com.beeper.room_type"] = json!(kind); }
-            if let Some(kind2) = kind2 { c["com.beeper.room_type.v2"] = json!(kind2); }
+            if let Some(guild) = guild {
+                c["network"] = json!({"id": format!("{guild}-id"), "displayname": guild});
+            }
+            if let Some(kind) = kind {
+                c["com.beeper.room_type"] = json!(kind);
+            }
+            if let Some(kind2) = kind2 {
+                c["com.beeper.room_type.v2"] = json!(kind2);
+            }
             rooms.insert(format!("!{id}:loom.test"), json!({"state": {"events": [own, {"type": "m.bridge",
                 "state_key": id, "sender": "@bot:loom.test", "event_id": format!("${id}"), "origin_server_ts": 1,
                 "content": c}]}}));
         }
-        server.mock_sync().respond_with_code_and_json(200, json!({"next_batch": "s1", "rooms": {"join": rooms}})).mount().await;
+        server
+            .mock_sync()
+            .respond_with_code_and_json(200, json!({"next_batch": "s1", "rooms": {"join": rooms}}))
+            .mount()
+            .await;
         client.sync_once(Default::default()).await.unwrap();
         for (id, _, guild, _, _, channel) in cases {
-            let room = client.get_room(&RoomId::parse(format!("!{id}:loom.test")).unwrap()).unwrap();
+            let room = client
+                .get_room(&RoomId::parse(format!("!{id}:loom.test")).unwrap())
+                .unwrap();
             let row = super::summarize(&room, &serde_json::Value::Null).await;
-            assert_eq!((row.is_channel, row.server.as_deref()), (channel, guild.filter(|_| channel)), "{id}");
+            assert_eq!(
+                (row.is_channel, row.server.as_deref()),
+                (channel, guild.filter(|_| channel)),
+                "{id}"
+            );
         }
     }
 
@@ -2576,18 +3323,24 @@ mod tests {
         let server = MatrixMockServer::new().await;
         let client = server.client_builder().build().await;
         let me = client.user_id().unwrap();
-        let member = |user: &str, bot: bool| json!({
-            "type": "m.room.member", "state_key": user, "sender": user, "origin_server_ts": 1,
-            "event_id": format!("$member{user}"), "content": {"membership": "join", "com.beeper.bridge.is_bridge_bot": bot}
-        });
+        let member = |user: &str, bot: bool| {
+            json!({
+                "type": "m.room.member", "state_key": user, "sender": user, "origin_server_ts": 1,
+                "event_id": format!("$member{user}"), "content": {"membership": "join", "com.beeper.bridge.is_bridge_bot": bot}
+            })
+        };
         let bot = member("@bot:loom.test", true);
         let own = member(me.as_str(), false);
-        let portal = |kind: &str| json!({"type": "m.bridge", "state_key": "discord", "sender": "@bot:loom.test",
+        let portal = |kind: &str| {
+            json!({"type": "m.bridge", "state_key": "discord", "sender": "@bot:loom.test",
             "event_id": "$portal", "origin_server_ts": 2, "content": {"protocol": {"id": "discord"},
-                "network": {"id": "guild"}, "com.beeper.room_type": kind}});
-        let joined = |count: u64, events: Vec<serde_json::Value>| json!({
-            "summary": {"m.joined_member_count": count}, "state": {"events": events}
-        });
+                "network": {"id": "guild"}, "com.beeper.room_type": kind}})
+        };
+        let joined = |count: u64, events: Vec<serde_json::Value>| {
+            json!({
+                "summary": {"m.joined_member_count": count}, "state": {"events": events}
+            })
+        };
         server.mock_sync().respond_with_code_and_json(200, json!({"next_batch": "s1", "rooms": {
             "invite": {"!invite:loom.test": {"invite_state": {"events": [bot, {"type": "m.room.member",
                 "sender": "@bot:loom.test", "state_key": me, "content": {"membership": "invite"}}]}}},
@@ -2600,11 +3353,22 @@ mod tests {
             }
         }})).mount().await;
         client.sync_once(Default::default()).await.unwrap();
-        for (name, channel, management) in [("management", false, true), ("channel", true, false),
-            ("dm", false, false), ("invite", false, false), ("partial", false, false), ("noself", false, false)] {
+        for (name, channel, management) in [
+            ("management", false, true),
+            ("channel", true, false),
+            ("dm", false, false),
+            ("invite", false, false),
+            ("partial", false, false),
+            ("noself", false, false),
+        ] {
             let id = RoomId::parse(format!("!{name}:loom.test")).unwrap();
-            let row = super::summarize(&client.get_room(&id).unwrap(), &serde_json::Value::Null).await;
-            assert_eq!((row.is_channel, row.is_bridge_bot), (channel, management), "{name}");
+            let row =
+                super::summarize(&client.get_room(&id).unwrap(), &serde_json::Value::Null).await;
+            assert_eq!(
+                (row.is_channel, row.is_bridge_bot),
+                (channel, management),
+                "{name}"
+            );
         }
     }
 
@@ -2617,23 +3381,50 @@ mod tests {
         let client = server.client_builder().build().await;
         let mut rooms = json!({});
         let mut accounts = json!({"bridges": {}});
-        let protocols = ["googlechat", "gmessages-sms", "gmessages-rcs", "gvoice", "discordgo", "instagramgo",
-            "facebookgo", "signal", "slackgo", "telegram", "whatsapp", "linkedin", "twitter", "bluesky", "imessagego",
-            "heisenbridge", "msteams", "groupme", "tumblr", "line", "wechat", "viber"];
+        let protocols = [
+            "googlechat",
+            "gmessages-sms",
+            "gmessages-rcs",
+            "gvoice",
+            "discordgo",
+            "instagramgo",
+            "facebookgo",
+            "signal",
+            "slackgo",
+            "telegram",
+            "whatsapp",
+            "linkedin",
+            "twitter",
+            "bluesky",
+            "imessagego",
+            "heisenbridge",
+            "msteams",
+            "groupme",
+            "tumblr",
+            "line",
+            "wechat",
+            "viber",
+        ];
         for p in protocols {
             let room = format!("!{p}:loom.test");
             let ns = format!("sh-{p}");
             let bot = format!("@{ns}bot:beeper.local");
             let own = format!("@{ns}_11:beeper.local");
             let remote = format!("@{ns}_22:beeper.local");
-            let member = |id: &str, label: &str| json!({"type": "m.room.member", "sender": id, "state_key": id,
+            let member = |id: &str, label: &str| {
+                json!({"type": "m.room.member", "sender": id, "state_key": id,
                 "origin_server_ts": 1, "event_id": format!("${p}-{id}"), "content": {"membership": "join", "displayname": label,
-                "avatar_url": format!("mxc://loom.test/{label}"), "com.beeper.bridge.identifiers": [format!("mailto:{label}@example.org")]}});
+                "avatar_url": format!("mxc://loom.test/{label}"), "com.beeper.bridge.identifiers": [format!("mailto:{label}@example.org")]}})
+            };
             let mut c = json!({"protocol": {"id": p}, "com.beeper.bridge_name": ns, "bridgebot": bot,
                 "creator": bot, "com.beeper.room_type": "dm", "com.beeper.room_type.v2": "dm"});
             let group = p == "gmessages-rcs";
-            if group { c["com.beeper.room_type.v2"] = json!("group_dm"); }
-            if p == "discordgo" { c["protocol"]["id"] = json!("12345678-1234-1234-1234-123456789abc"); }
+            if group {
+                c["com.beeper.room_type.v2"] = json!("group_dm");
+            }
+            if p == "discordgo" {
+                c["protocol"]["id"] = json!("12345678-1234-1234-1234-123456789abc");
+            }
             if p == "googlechat" {
                 c.as_object_mut().unwrap().remove("com.beeper.room_type");
                 c.as_object_mut().unwrap().remove("com.beeper.room_type.v2");
@@ -2645,10 +3436,17 @@ mod tests {
                 c["channel"]["fi.mau.receiver"] = json!("account-77");
                 own_member["content"]["com.beeper.bridge.remote_id"] = json!("account-77");
             }
-            let mut events = vec![member(client.user_id().unwrap().as_str(), "Me"), member(&bot, "Bot"),
-                own_member, member(&remote, "Remote"), json!({"type": if p == "signal" {"com.beeper.bridge"} else {"m.bridge"},
-                "state_key": ns, "event_id": format!("${p}-portal"), "sender": bot, "origin_server_ts": 1, "content": c})];
-            if group { events.push(member("@weatherbot:beeper.local", "Second")); }
+            let mut events = vec![
+                member(client.user_id().unwrap().as_str(), "Me"),
+                member(&bot, "Bot"),
+                own_member,
+                member(&remote, "Remote"),
+                json!({"type": if p == "signal" {"com.beeper.bridge"} else {"m.bridge"},
+                "state_key": ns, "event_id": format!("${p}-portal"), "sender": bot, "origin_server_ts": 1, "content": c}),
+            ];
+            if group {
+                events.push(member("@weatherbot:beeper.local", "Second"));
+            }
             if p == "slackgo" {
                 events.push(json!({"type": "io.element.functional_members", "state_key": "", "event_id": "$functional",
                     "sender": bot, "origin_server_ts": 1, "content": {"service_members": [bot, own]}}));
@@ -2657,7 +3455,11 @@ mod tests {
             }
             rooms[room] = json!({"summary": {"m.joined_member_count": if group {5} else {4}}, "state": {"events": events}});
         }
-        server.mock_sync().respond_with_code_and_json(200, json!({"next_batch": "s1", "rooms": {"join": rooms}})).mount().await;
+        server
+            .mock_sync()
+            .respond_with_code_and_json(200, json!({"next_batch": "s1", "rooms": {"join": rooms}}))
+            .mount()
+            .await;
         client.sync_once(Default::default()).await.unwrap();
         for p in protocols {
             let room_id = RoomId::parse(format!("!{p}:loom.test")).unwrap();
@@ -2670,7 +3472,10 @@ mod tests {
                 assert!(row.is_direct, "{p}");
                 assert_eq!(row.name, "Remote", "{p}");
                 assert_eq!(row.dm_identifiers, ["mailto:Remote@example.org"], "{p}");
-                assert!(row.avatar.unwrap().contains("mxc://loom.test/Remote"), "{p}");
+                assert!(
+                    row.avatar.unwrap().contains("mxc://loom.test/Remote"),
+                    "{p}"
+                );
             }
         }
     }
@@ -2684,24 +3489,46 @@ mod tests {
         let me = client.user_id().unwrap().to_string();
         let mut rooms = json!({});
         // (room, bot): Beeper's self-hosted-style and cloud bot names.
-        let cases = [("!rcs:loom.test", "@sh-gmessagesbot:beeper.local", "gmessages"),
-            ("!wa:loom.test", "@whatsappbot:beeper.local", "whatsapp")];
+        let cases = [
+            (
+                "!rcs:loom.test",
+                "@sh-gmessagesbot:beeper.local",
+                "gmessages",
+            ),
+            ("!wa:loom.test", "@whatsappbot:beeper.local", "whatsapp"),
+        ];
         for (room, bot, _) in cases {
-            let member = |id: &str| json!({"type": "m.room.member", "sender": id, "state_key": id,
-                "origin_server_ts": 1, "event_id": format!("${room}{id}"), "content": {"membership": "join"}});
-            let mut events = vec![member(&me), member(bot),
+            let member = |id: &str| {
+                json!({"type": "m.room.member", "sender": id, "state_key": id,
+                "origin_server_ts": 1, "event_id": format!("${room}{id}"), "content": {"membership": "join"}})
+            };
+            let mut events = vec![
+                member(&me),
+                member(bot),
                 json!({"type": "m.room.name", "state_key": "", "sender": bot, "origin_server_ts": 1,
                     "event_id": format!("${room}name"), "content": {"name": "Family"}}),
                 json!({"type": "m.bridge", "state_key": "x", "sender": bot, "origin_server_ts": 1,
                     "event_id": format!("${room}bridge"), "content": {"protocol": {"id": "12345678-1234-1234-1234-123456789abc"},
-                    "bridgebot": bot, "com.beeper.room_type.v2": "group_dm"}})];
-            for i in 0..5 { events.push(member(&format!("@sh-x_{i}:beeper.local"))); }
-            rooms[room] = json!({"summary": {"m.joined_member_count": 7}, "state": {"events": events}});
+                    "bridgebot": bot, "com.beeper.room_type.v2": "group_dm"}}),
+            ];
+            for i in 0..5 {
+                events.push(member(&format!("@sh-x_{i}:beeper.local")));
+            }
+            rooms[room] =
+                json!({"summary": {"m.joined_member_count": 7}, "state": {"events": events}});
         }
-        server.mock_sync().respond_with_code_and_json(200, json!({"next_batch": "s1", "rooms": {"join": rooms}})).mount().await;
+        server
+            .mock_sync()
+            .respond_with_code_and_json(200, json!({"next_batch": "s1", "rooms": {"join": rooms}}))
+            .mount()
+            .await;
         client.sync_once(Default::default()).await.unwrap();
         for (room, _, network) in cases {
-            let row = super::summarize(&client.get_room(&RoomId::parse(room).unwrap()).unwrap(), &json!({})).await;
+            let row = super::summarize(
+                &client.get_room(&RoomId::parse(room).unwrap()).unwrap(),
+                &json!({}),
+            )
+            .await;
             assert_eq!(row.network, network, "{room}");
         }
     }
@@ -2710,30 +3537,61 @@ mod tests {
     #[tokio::test]
     async fn subscribed_rooms_list_newest_message_first_whatever_their_sequence() {
         use matrix_sdk::{ruma::room_id, test_utils::mocks::MatrixMockServer};
-        use wiremock::{Mock, ResponseTemplate, matchers::{method, path_regex}};
+        use wiremock::{
+            Mock, ResponseTemplate,
+            matchers::{method, path_regex},
+        };
         let server = MatrixMockServer::new().await;
         let client = server.client_builder().build().await;
         let older = room_id!("!older:x");
         let middle = room_id!("!middle:x");
         let newer = room_id!("!newer:x");
-        for (room, ts, order) in [(older, 10, Some(800)), (middle, 20, None), (newer, 30, Some(100))] {
+        for (room, ts, order) in [
+            (older, 10, Some(800)),
+            (middle, 20, None),
+            (newer, 30, Some(100)),
+        ] {
             server.sync_joined_room(&client, room).await;
             let mut event = serde_json::json!({"type":"m.room.message", "event_id":"$msg", "room_id":room,
                 "sender":"@a:x", "origin_server_ts":ts, "content":{"msgtype":"m.text", "body":"hi"}});
             if let Some(order) = order {
                 event["unsigned"] = serde_json::json!({"com.beeper.hs.order":order});
             }
-            Mock::given(method("GET")).and(path_regex(format!("/rooms/[^/]*{}[^/]*/messages$", &room.as_str()[1..room.as_str().find(':').unwrap()])))
-                .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"start":"t0", "chunk":[event], "state":[]})))
-                .mount(server.server()).await;
+            Mock::given(method("GET"))
+                .and(path_regex(format!(
+                    "/rooms/[^/]*{}[^/]*/messages$",
+                    &room.as_str()[1..room.as_str().find(':').unwrap()]
+                )))
+                .respond_with(
+                    ResponseTemplate::new(200).set_body_json(
+                        serde_json::json!({"start":"t0", "chunk":[event], "state":[]}),
+                    ),
+                )
+                .mount(server.server())
+                .await;
         }
         let loom = super::LoomClient::new(client, std::env::temp_dir());
         loom.fill_previews().await;
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        loom.subscribe_rooms(move |rooms| { let _ = tx.send(rooms); }).await.unwrap();
-        let rows = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv()).await.unwrap().unwrap();
-        assert_eq!(rows.iter().map(|r| (r.id.as_str(), r.order)).collect::<Vec<_>>(),
-            [(newer.as_str(), Some(100)), (middle.as_str(), None), (older.as_str(), Some(800))]);
+        loom.subscribe_rooms(move |rooms| {
+            let _ = tx.send(rooms);
+        })
+        .await
+        .unwrap();
+        let rows = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            rows.iter()
+                .map(|r| (r.id.as_str(), r.order))
+                .collect::<Vec<_>>(),
+            [
+                (newer.as_str(), Some(100)),
+                (middle.as_str(), None),
+                (older.as_str(), Some(800))
+            ]
+        );
     }
 
     /// One room whose /messages never answers must not hold up the others:
@@ -2742,19 +3600,34 @@ mod tests {
     #[tokio::test]
     async fn one_stuck_room_does_not_hold_up_the_preview_fill() {
         use matrix_sdk::{ruma::room_id, test_utils::mocks::MatrixMockServer};
-        use wiremock::{Mock, ResponseTemplate, matchers::{method, path_regex}};
+        use wiremock::{
+            Mock, ResponseTemplate,
+            matchers::{method, path_regex},
+        };
         let server = MatrixMockServer::new().await;
         let client = server.client_builder().build().await;
-        server.sync_joined_room(&client, room_id!("!slow:loom.test")).await;
-        server.sync_joined_room(&client, room_id!("!fast:loom.test")).await;
+        server
+            .sync_joined_room(&client, room_id!("!slow:loom.test"))
+            .await;
+        server
+            .sync_joined_room(&client, room_id!("!fast:loom.test"))
+            .await;
         let empty = serde_json::json!({"start": "t0", "chunk": [], "state": []});
         Mock::given(method("GET"))
-            .and(path_regex("^/_matrix/client/v3/rooms/[^/]*slow[^/]*/messages$"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(&empty).set_delay(std::time::Duration::from_secs(120)))
+            .and(path_regex(
+                "^/_matrix/client/v3/rooms/[^/]*slow[^/]*/messages$",
+            ))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(&empty)
+                    .set_delay(std::time::Duration::from_secs(120)),
+            )
             .mount(server.server())
             .await;
         Mock::given(method("GET"))
-            .and(path_regex("^/_matrix/client/v3/rooms/[^/]*fast[^/]*/messages$"))
+            .and(path_regex(
+                "^/_matrix/client/v3/rooms/[^/]*fast[^/]*/messages$",
+            ))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
                 "start": "t0",
                 "chunk": [{"type": "m.room.message", "event_id": "$m", "sender": "@a:loom.test",
@@ -2766,12 +3639,21 @@ mod tests {
             .await;
         let loom = super::LoomClient::new(client, std::env::temp_dir());
         let started = std::time::Instant::now();
-        tokio::time::timeout(std::time::Duration::from_secs(25), loom.fill_previews()).await.expect("fill stuck");
-        assert!(started.elapsed() < std::time::Duration::from_secs(20), "rooms ran one after another");
+        tokio::time::timeout(std::time::Duration::from_secs(25), loom.fill_previews())
+            .await
+            .expect("fill stuck");
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(20),
+            "rooms ran one after another"
+        );
         let p = loom.fill_progress();
         assert_eq!((p.done, p.total), (2, 2));
         assert_eq!(p.timed_out, vec!["!slow:loom.test".to_owned()]);
-        let fast = super::summarize(&loom.room("!fast:loom.test").unwrap(), &serde_json::Value::Null).await;
+        let fast = super::summarize(
+            &loom.room("!fast:loom.test").unwrap(),
+            &serde_json::Value::Null,
+        )
+        .await;
         assert_eq!(fast.last_message.as_deref(), Some("hi"));
     }
 
@@ -2798,19 +3680,41 @@ mod tests {
         }}})).mount().await;
         client.sync_once(Default::default()).await.unwrap();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        loom.subscribe_rooms(move |rooms| { let _ = tx.send(rooms); }).await.unwrap();
-        let rows = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv()).await.unwrap().unwrap();
+        loom.subscribe_rooms(move |rooms| {
+            let _ = tx.send(rooms);
+        })
+        .await
+        .unwrap();
+        let rows = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
         let row = |id: &str| {
-            let r = rows.iter().find(|r| r.id == id).unwrap_or_else(|| panic!("{id} missing: {rows:?}"));
+            let r = rows
+                .iter()
+                .find(|r| r.id == id)
+                .unwrap_or_else(|| panic!("{id} missing: {rows:?}"));
             (r.local_bridge.as_deref(), r.favourite, r.archived)
         };
         assert_eq!(rows.len(), 4);
-        assert_eq!(row("!x:ba_test.local-gvoice.localhost"), (Some("gvoice"), false, false));
-        assert_eq!(row("!pinned:ba_test.local-gvoice.localhost"), (Some("gvoice"), true, false));
+        assert_eq!(
+            row("!x:ba_test.local-gvoice.localhost"),
+            (Some("gvoice"), false, false)
+        );
+        assert_eq!(
+            row("!pinned:ba_test.local-gvoice.localhost"),
+            (Some("gvoice"), true, false)
+        );
         assert_eq!(row("!pinned:loom.test"), (None, true, false));
         // Beeper's pin order rides on the tag; unpinned rooms have none.
         let order = |id: &str| rows.iter().find(|r| r.id == id).unwrap().pin_order;
-        assert_eq!((order("!pinned:loom.test"), order("!x:ba_test.local-gvoice.localhost")), (Some(0.25), None));
+        assert_eq!(
+            (
+                order("!pinned:loom.test"),
+                order("!x:ba_test.local-gvoice.localhost")
+            ),
+            (Some(0.25), None)
+        );
         // An unpinned room everyone left with nothing in it is still junk.
         assert_eq!(row("!junk:loom.test"), (None, false, true));
     }
@@ -2828,10 +3732,15 @@ mod tests {
         let loom = super::LoomClient::new(client.clone(), std::env::temp_dir());
         let me = client.user_id().unwrap().to_string();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        loom.subscribe_notifications(move |room, r| { let _ = tx.send((room, r)); }).await;
+        loom.subscribe_notifications(move |room, r| {
+            let _ = tx.send((room, r));
+        })
+        .await;
         let now = u64::from(matrix_sdk::ruma::MilliSecondsSinceUnixEpoch::now().0);
-        let msg = |id: &str, sender: &str, ts: u64| json!({"type": "m.room.message", "event_id": id, "sender": sender,
-            "origin_server_ts": ts, "content": {"msgtype": "m.text", "body": id}});
+        let msg = |id: &str, sender: &str, ts: u64| {
+            json!({"type": "m.room.message", "event_id": id, "sender": sender,
+            "origin_server_ts": ts, "content": {"msgtype": "m.text", "body": id}})
+        };
         let own = json!({"type": "m.room.member", "state_key": me, "sender": me, "event_id": "$own",
             "origin_server_ts": 1, "content": {"membership": "join"}});
         let rules = json!({"type": "m.push_rules", "content": {"global": {
@@ -2840,25 +3749,39 @@ mod tests {
             "underride": [{"rule_id": ".m.rule.message", "default": true, "enabled": true, "actions": ["notify"],
                 "conditions": [{"kind": "event_match", "key": "type", "pattern": "m.room.message"}]}],
         }}});
-        server.mock_sync().respond_with_code_and_json(200, json!({"next_batch": "s1",
-            "account_data": {"events": [rules]},
-            "rooms": {"join": {
-                "!open:loom.test": {"state": {"events": [own]}, "timeline": {"events": [
-                    msg("$old", "@eli:loom.test", now - 60_000),
-                    msg("$mine", &me, now + 1000),
-                    msg("$new", "@eli:loom.test", now + 2000),
-                ]}},
-                "!muted:loom.test": {"state": {"events": [own]}, "timeline": {"events": [
-                    msg("$quiet", "@eli:loom.test", now + 3000),
-                ]}},
-            }}})).mount().await;
+        server
+            .mock_sync()
+            .respond_with_code_and_json(
+                200,
+                json!({"next_batch": "s1",
+                "account_data": {"events": [rules]},
+                "rooms": {"join": {
+                    "!open:loom.test": {"state": {"events": [own]}, "timeline": {"events": [
+                        msg("$old", "@eli:loom.test", now - 60_000),
+                        msg("$mine", &me, now + 1000),
+                        msg("$new", "@eli:loom.test", now + 2000),
+                    ]}},
+                    "!muted:loom.test": {"state": {"events": [own]}, "timeline": {"events": [
+                        msg("$quiet", "@eli:loom.test", now + 3000),
+                    ]}},
+                }}}),
+            )
+            .mount()
+            .await;
         client.sync_once(Default::default()).await.unwrap();
         let mut got = Vec::new();
-        while let Ok(Some((room, r))) = tokio::time::timeout(std::time::Duration::from_millis(500), rx.recv()).await {
-            let super::actions::PushResult::Message { body, .. } = r else { unreachable!() };
+        while let Ok(Some((room, r))) =
+            tokio::time::timeout(std::time::Duration::from_millis(500), rx.recv()).await
+        {
+            let super::actions::PushResult::Message { body, .. } = r else {
+                unreachable!()
+            };
             got.push((room, body));
         }
-        assert_eq!(got, vec![("!open:loom.test".to_owned(), Some("$new".to_owned()))]);
+        assert_eq!(
+            got,
+            vec![("!open:loom.test".to_owned(), Some("$new".to_owned()))]
+        );
     }
 
     #[cfg(not(target_family = "wasm"))]
@@ -2875,40 +3798,69 @@ mod tests {
         let me = client.user_id().unwrap().to_string();
         let member = |id: &str, extra: serde_json::Value| {
             let mut content = json!({"membership": "join"});
-            content.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            content
+                .as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
             json!({"type": "m.room.member", "state_key": id, "sender": id, "event_id": format!("${id}"),
                 "origin_server_ts": 1, "content": content})
         };
-        let group = vec![member(&me, json!({})), member("@janet:mx.test", json!({})),
-            member("@eli:mx.test", json!({})), member("@parker:mx.test", json!({}))];
-        let bridged = vec![member(&me, json!({})),
+        let group = vec![
+            member(&me, json!({})),
+            member("@janet:mx.test", json!({})),
+            member("@eli:mx.test", json!({})),
+            member("@parker:mx.test", json!({})),
+        ];
+        let bridged = vec![
+            member(&me, json!({})),
             member("@whatsappbot:beeper.local", json!({})),
             member("@whatsapp_123:beeper.local", json!({})),
-            member("@relay:beeper.local", json!({"com.beeper.bridge.is_bridge_bot": false})),
+            member(
+                "@relay:beeper.local",
+                json!({"com.beeper.bridge.is_bridge_bot": false}),
+            ),
             json!({"type": "m.bridge", "state_key": "wa", "sender": "@whatsappbot:beeper.local", "event_id": "$b",
                 "origin_server_ts": 1, "content": {"protocol": {"id": "whatsapp"}, "bridgebot": "@whatsappbot:beeper.local"}}),
             json!({"type": "io.element.functional_members", "state_key": "", "sender": "@whatsappbot:beeper.local",
-                "event_id": "$f", "origin_server_ts": 1, "content": {"service_members": ["@relay:beeper.local"]}})];
+                "event_id": "$f", "origin_server_ts": 1, "content": {"service_members": ["@relay:beeper.local"]}}),
+        ];
         let pair = vec![member(&me, json!({})), member("@ines:mx.test", json!({}))];
-        let room = |events: Vec<serde_json::Value>| json!({"state": {"events": events},
-            "summary": {"m.joined_member_count": events.iter().filter(|e| e["type"] == "m.room.member").count()}});
-        server.mock_sync().respond_with_code_and_json(200, json!({"next_batch": "s1",
-            "account_data": {"events": [{"type": "m.direct", "content": {
-                "@janet:mx.test": ["!janet:mx.test"],
-                "@whatsapp_123:beeper.local": ["!wa:beeper.local"],
-                "@ines:mx.test": ["!ines:mx.test"]}}]},
-            "rooms": {"join": {
-                "!janet:mx.test": room(group),
-                "!wa:beeper.local": room(bridged),
-                "!ines:mx.test": room(pair),
-            }}})).mount().await;
+        let room = |events: Vec<serde_json::Value>| {
+            json!({"state": {"events": events},
+            "summary": {"m.joined_member_count": events.iter().filter(|e| e["type"] == "m.room.member").count()}})
+        };
+        server
+            .mock_sync()
+            .respond_with_code_and_json(
+                200,
+                json!({"next_batch": "s1",
+                "account_data": {"events": [{"type": "m.direct", "content": {
+                    "@janet:mx.test": ["!janet:mx.test"],
+                    "@whatsapp_123:beeper.local": ["!wa:beeper.local"],
+                    "@ines:mx.test": ["!ines:mx.test"]}}]},
+                "rooms": {"join": {
+                    "!janet:mx.test": room(group),
+                    "!wa:beeper.local": room(bridged),
+                    "!ines:mx.test": room(pair),
+                }}}),
+            )
+            .mount()
+            .await;
         client.sync_once(Default::default()).await.unwrap();
         let mut direct = std::collections::HashMap::new();
         for id in ["!janet:mx.test", "!wa:beeper.local", "!ines:mx.test"] {
-            direct.insert(id, super::summarize(&loom.room(id).unwrap(), &serde_json::Value::Null).await.is_direct);
+            direct.insert(
+                id,
+                super::summarize(&loom.room(id).unwrap(), &serde_json::Value::Null)
+                    .await
+                    .is_direct,
+            );
         }
         assert!(!direct["!janet:mx.test"], "three other people: a group");
-        assert!(direct["!wa:beeper.local"], "only a bot and a relay besides the peer: still a DM");
+        assert!(
+            direct["!wa:beeper.local"],
+            "only a bot and a relay besides the peer: still a DM"
+        );
         assert!(direct["!ines:mx.test"], "a plain DM stays a DM");
     }
 
@@ -2924,8 +3876,10 @@ mod tests {
         let loom = super::LoomClient::new(client.clone(), std::env::temp_dir());
         let me = client.user_id().unwrap().to_string();
         let room = |features: Option<serde_json::Value>| {
-            let mut events = vec![json!({"type": "m.room.member", "state_key": me, "sender": me,
-                "event_id": "$me", "origin_server_ts": 1, "content": {"membership": "join"}})];
+            let mut events = vec![
+                json!({"type": "m.room.member", "state_key": me, "sender": me,
+                "event_id": "$me", "origin_server_ts": 1, "content": {"membership": "join"}}),
+            ];
             events.extend(features.map(|c| json!({"type": "com.beeper.room_features", "state_key": "",
                 "sender": "@bot:beeper.local", "event_id": "$f", "origin_server_ts": 1, "content": c})));
             json!({"state": {"events": events}})
@@ -2938,8 +3892,17 @@ mod tests {
         }}})).mount().await;
         client.sync_once(Default::default()).await.unwrap();
         let mut got = Vec::new();
-        for id in ["!matrix:loom.test", "!gvoice:loom.test", "!ig:loom.test", "!dropped:loom.test"] {
-            got.push(super::summarize(&loom.room(id).unwrap(), &serde_json::Value::Null).await.reactions);
+        for id in [
+            "!matrix:loom.test",
+            "!gvoice:loom.test",
+            "!ig:loom.test",
+            "!dropped:loom.test",
+        ] {
+            got.push(
+                super::summarize(&loom.room(id).unwrap(), &serde_json::Value::Null)
+                    .await
+                    .reactions,
+            );
         }
         assert_eq!(got, [true, false, true, false]);
     }
@@ -2956,9 +3919,11 @@ mod tests {
         let client = server.client_builder().build().await;
         let loom = super::LoomClient::new(client.clone(), std::env::temp_dir());
         let me = client.user_id().unwrap().to_string();
-        let member = |id: &str, membership: &str, name: &str| json!({"type": "m.room.member", "state_key": id,
+        let member = |id: &str, membership: &str, name: &str| {
+            json!({"type": "m.room.member", "state_key": id,
             "sender": id, "event_id": format!("${id}{membership}"), "origin_server_ts": 1,
-            "content": {"membership": membership, "displayname": name}});
+            "content": {"membership": membership, "displayname": name}})
+        };
         let named = json!({"type": "m.room.name", "state_key": "", "sender": me, "event_id": "$n",
             "origin_server_ts": 1, "content": {"name": "Notes"}});
         let solo = |extra: Vec<serde_json::Value>| {
@@ -2977,8 +3942,14 @@ mod tests {
             let r = super::summarize(&loom.room(id).unwrap(), &serde_json::Value::Null).await;
             rows.insert(id, (r.name, r.archived));
         }
-        assert_eq!(rows["!notes:loom.test"], ("Notes to self".to_owned(), false));
-        assert_eq!(rows["!blank:loom.test"], ("Notes to self".to_owned(), false));
+        assert_eq!(
+            rows["!notes:loom.test"],
+            ("Notes to self".to_owned(), false)
+        );
+        assert_eq!(
+            rows["!blank:loom.test"],
+            ("Notes to self".to_owned(), false)
+        );
         assert_eq!(rows["!left:loom.test"], ("Alice Example".to_owned(), true));
     }
 
@@ -2996,28 +3967,49 @@ mod tests {
         let me = client.user_id().unwrap().to_string();
         let member = |id: &str, extra: serde_json::Value| {
             let mut content = json!({"membership": "join"});
-            content.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            content
+                .as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
             json!({"type": "m.room.member", "state_key": id, "sender": id, "event_id": format!("${id}"),
                 "origin_server_ts": 1, "content": content})
         };
-        let msg = |id: &str, from: &str, ts: u64| json!({"type": "m.room.message", "sender": from, "event_id": id,
-            "origin_server_ts": ts, "content": {"msgtype": "m.text", "body": "hi"}});
+        let msg = |id: &str, from: &str, ts: u64| {
+            json!({"type": "m.room.message", "sender": from, "event_id": id,
+            "origin_server_ts": ts, "content": {"msgtype": "m.text", "body": "hi"}})
+        };
         let people = |extra: Vec<serde_json::Value>| {
-            let mut v = vec![member(&me, json!({})),
+            let mut v = vec![
+                member(&me, json!({})),
                 member("@aaron:mx.test", json!({"displayname": "Aaron"})),
-                member("@parker:mx.test", json!({"displayname": "Parker", "avatar_url": "mxc://mx.test/parker"})),
+                member(
+                    "@parker:mx.test",
+                    json!({"displayname": "Parker", "avatar_url": "mxc://mx.test/parker"}),
+                ),
                 member("@ines:mx.test", json!({})),
-                member("@bot:mx.test", json!({"com.beeper.bridge.is_bridge_bot": true}))];
+                member(
+                    "@bot:mx.test",
+                    json!({"com.beeper.bridge.is_bridge_bot": true}),
+                ),
+            ];
             v.extend(extra);
             v
         };
         // Oldest to newest: Parker, the bot, Ines, then me; Aaron never speaks.
-        let timeline = vec![msg("$1", "@parker:mx.test", 10), msg("$2", "@bot:mx.test", 20),
-            msg("$3", "@ines:mx.test", 30), msg("$4", &me, 40)];
-        let room = |state: Vec<serde_json::Value>| json!({"state": {"events": state},
-            "timeline": {"events": timeline.clone()}});
-        let named = people(vec![json!({"type": "m.room.avatar", "state_key": "", "sender": &me, "event_id": "$av",
-            "origin_server_ts": 1, "content": {"url": "mxc://mx.test/room"}})]);
+        let timeline = vec![
+            msg("$1", "@parker:mx.test", 10),
+            msg("$2", "@bot:mx.test", 20),
+            msg("$3", "@ines:mx.test", 30),
+            msg("$4", &me, 40),
+        ];
+        let room = |state: Vec<serde_json::Value>| {
+            json!({"state": {"events": state},
+            "timeline": {"events": timeline.clone()}})
+        };
+        let named = people(vec![
+            json!({"type": "m.room.avatar", "state_key": "", "sender": &me, "event_id": "$av",
+            "origin_server_ts": 1, "content": {"url": "mxc://mx.test/room"}}),
+        ]);
         server.mock_sync().respond_with_code_and_json(200, json!({"next_batch": "s1",
             "account_data": {"events": [{"type": "m.direct", "content": {"@ines:mx.test": ["!dm:mx.test"]}}]},
             "rooms": {"join": {
@@ -3027,22 +4019,59 @@ mod tests {
             }}})).mount().await;
         client.sync_once(Default::default()).await.unwrap();
         let group = loom.room("!group:mx.test").unwrap();
-        let (cache, _keep) = client.event_cache().unwrap().room(group.room_id()).await.unwrap();
+        let (cache, _keep) = client
+            .event_cache()
+            .unwrap()
+            .room(group.room_id())
+            .await
+            .unwrap();
         tokio::time::timeout(std::time::Duration::from_secs(5), async {
-            while cache.events().await.unwrap().iter().filter(|e| e.raw().get_field::<String>("event_id").ok().flatten().is_some_and(|id| id.len() == 2)).count() < 4 {
+            while cache
+                .events()
+                .await
+                .unwrap()
+                .iter()
+                .filter(|e| {
+                    e.raw()
+                        .get_field::<String>("event_id")
+                        .ok()
+                        .flatten()
+                        .is_some_and(|id| id.len() == 2)
+                })
+                .count()
+                < 4
+            {
                 tokio::task::yield_now().await;
             }
-        }).await.unwrap();
+        })
+        .await
+        .unwrap();
         let faces = |id: &'static str| {
             let room = loom.room(id).unwrap();
-            async move { super::summarize(&room, &serde_json::Value::Null).await.faces }
+            async move {
+                super::summarize(&room, &serde_json::Value::Null)
+                    .await
+                    .faces
+            }
         };
         let got = faces("!group:mx.test").await;
-        assert_eq!(got.iter().map(|f| f.user_id.as_str()).collect::<Vec<_>>(), ["@ines:mx.test", "@parker:mx.test"]);
-        assert_eq!((got[0].name.as_str(), got[1].name.as_str()), ("ines", "Parker"));
+        assert_eq!(
+            got.iter().map(|f| f.user_id.as_str()).collect::<Vec<_>>(),
+            ["@ines:mx.test", "@parker:mx.test"]
+        );
+        assert_eq!(
+            (got[0].name.as_str(), got[1].name.as_str()),
+            ("ines", "Parker")
+        );
         assert!(got[0].avatar.is_none() && got[1].avatar.is_some());
-        assert!(faces("!avatar:mx.test").await.is_empty(), "the room's own avatar wins");
-        assert!(faces("!dm:mx.test").await.is_empty(), "a DM shows its partner");
+        assert!(
+            faces("!avatar:mx.test").await.is_empty(),
+            "the room's own avatar wins"
+        );
+        assert!(
+            faces("!dm:mx.test").await.is_empty(),
+            "a DM shows its partner"
+        );
     }
 
     #[cfg(not(target_family = "wasm"))]
@@ -3059,41 +4088,77 @@ mod tests {
         let me = client.user_id().unwrap().to_string();
         let member = |id: &str, extra: serde_json::Value| {
             let mut content = json!({"membership": "join"});
-            content.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            content
+                .as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
             json!({"type": "m.room.member", "state_key": id, "sender": id, "event_id": format!("${id}"),
                 "origin_server_ts": 1, "content": content})
         };
-        let cat = member("@petalcat:mx.test", json!({"avatar_url": "mxc://mx.test/cat"}));
-        let bot = member("@bot:mx.test", json!({"com.beeper.bridge.is_bridge_bot": true, "avatar_url": "mxc://mx.test/bot"}));
+        let cat = member(
+            "@petalcat:mx.test",
+            json!({"avatar_url": "mxc://mx.test/cat"}),
+        );
+        let bot = member(
+            "@bot:mx.test",
+            json!({"com.beeper.bridge.is_bridge_bot": true, "avatar_url": "mxc://mx.test/bot"}),
+        );
         let ines = member("@ines:mx.test", json!({"avatar_url": "mxc://mx.test/ines"}));
         let room = |events: Vec<serde_json::Value>| json!({"state": {"events": events}});
-        server.mock_sync().respond_with_code_and_json(200, json!({"next_batch": "s1", "rooms": {"join": {
-            "!pair:mx.test": room(vec![member(&me, json!({})), cat.clone()]),
-            "!bridged:mx.test": room(vec![member(&me, json!({})), cat.clone(), bot]),
-            "!three:mx.test": room(vec![member(&me, json!({})), cat, ines]),
-        }}})).mount().await;
+        server
+            .mock_sync()
+            .respond_with_code_and_json(
+                200,
+                json!({"next_batch": "s1", "rooms": {"join": {
+                    "!pair:mx.test": room(vec![member(&me, json!({})), cat.clone()]),
+                    "!bridged:mx.test": room(vec![member(&me, json!({})), cat.clone(), bot]),
+                    "!three:mx.test": room(vec![member(&me, json!({})), cat, ines]),
+                }}}),
+            )
+            .mount()
+            .await;
         client.sync_once(Default::default()).await.unwrap();
         let mut avatar = std::collections::HashMap::new();
         for id in ["!pair:mx.test", "!bridged:mx.test", "!three:mx.test"] {
             let r = super::summarize(&loom.room(id).unwrap(), &serde_json::Value::Null).await;
             assert!(!r.is_direct, "{id} is not in m.direct");
-            avatar.insert(id, r.avatar.is_some_and(|a| a.contains("mxc://mx.test/cat")));
+            avatar.insert(
+                id,
+                r.avatar.is_some_and(|a| a.contains("mxc://mx.test/cat")),
+            );
         }
         assert!(avatar["!pair:mx.test"]);
-        assert!(avatar["!bridged:mx.test"], "the bridge bot is not the other person");
+        assert!(
+            avatar["!bridged:mx.test"],
+            "the bridge bot is not the other person"
+        );
         assert!(!avatar["!three:mx.test"]);
     }
 
     #[test]
     fn local_bridge_rooms_are_named_by_their_server() {
         use matrix_sdk::ruma::RoomId;
-        let local = |id: &str| super::local_bridge(&RoomId::parse(id).unwrap()).map(ToOwned::to_owned);
-        assert_eq!(local("!aB3x:ba_8f2e19c.local-gvoice.localhost").as_deref(), Some("gvoice"));
-        assert_eq!(local("!aB3x:ba_8f2e19c.local-whatsapp.localhost").as_deref(), Some("whatsapp"));
+        let local =
+            |id: &str| super::local_bridge(&RoomId::parse(id).unwrap()).map(ToOwned::to_owned);
+        assert_eq!(
+            local("!aB3x:ba_8f2e19c.local-gvoice.localhost").as_deref(),
+            Some("gvoice")
+        );
+        assert_eq!(
+            local("!aB3x:ba_8f2e19c.local-whatsapp.localhost").as_deref(),
+            Some("whatsapp")
+        );
         // Cloud bridges, normal servers and near misses are not local.
-        for id in ["!aB3x:beeper.local", "!aB3x:beeper.com", "!aB3x:mx.petalcat.dev", "!aB3x:local-gvoice.localhost",
-            "!aB3x:ba_8f2e19c.local-gvoice.localhost.evil.org", "!aB3x:ba_.local-gvoice.localhost",
-            "!aB3x:ba_8f2e19c.local-.localhost", "!aB3x:ba_8f2e19c.cloud-gvoice.localhost"] {
+        for id in [
+            "!aB3x:beeper.local",
+            "!aB3x:beeper.com",
+            "!aB3x:mx.petalcat.dev",
+            "!aB3x:local-gvoice.localhost",
+            "!aB3x:ba_8f2e19c.local-gvoice.localhost.evil.org",
+            "!aB3x:ba_.local-gvoice.localhost",
+            "!aB3x:ba_8f2e19c.local-.localhost",
+            "!aB3x:ba_8f2e19c.cloud-gvoice.localhost",
+        ] {
             assert_eq!(local(id), None, "{id}");
         }
     }
@@ -3102,13 +4167,24 @@ mod tests {
     fn reply_fallbacks_are_stripped() {
         use super::strip_reply_fallback as strip;
         // mautrix-go's fallback (Beeper's bridges), with a multi-line original.
-        assert_eq!(strip("> <@whatsapp_1555:beeper.local> Are we still on for\n> dinner at 7?\n\nYes! See you there"), "Yes! See you there");
+        assert_eq!(
+            strip(
+                "> <@whatsapp_1555:beeper.local> Are we still on for\n> dinner at 7?\n\nYes! See you there"
+            ),
+            "Yes! See you there"
+        );
         // Bare `>` on a blank quoted line, and no sender mention: the SDK
         // leaves both of these in the body.
-        assert_eq!(strip("> <@imessage_x:beeper.local> first\n>\n> second\n\nok"), "ok");
+        assert_eq!(
+            strip("> <@imessage_x:beeper.local> first\n>\n> second\n\nok"),
+            "ok"
+        );
         assert_eq!(strip("> In reply to Sam\n\nsure"), "sure");
         // Not a fallback: no blank line after the quote, or nothing after it.
-        assert_eq!(strip("> quoting a poem\nand my take"), "> quoting a poem\nand my take");
+        assert_eq!(
+            strip("> quoting a poem\nand my take"),
+            "> quoting a poem\nand my take"
+        );
         assert_eq!(strip("> only a quote"), "> only a quote");
         assert_eq!(strip("plain"), "plain");
     }
@@ -3120,35 +4196,50 @@ mod tests {
     fn favourites_order_orders_pins_without_choosing_them() {
         use serde_json::json;
         let row = |id: &str, favourite: bool, tag: Option<f64>| super::RoomSummary {
-            id: id.to_owned(), favourite, pin_order: tag, ..Default::default()
+            id: id.to_owned(),
+            favourite,
+            pin_order: tag,
+            ..Default::default()
         };
         let gv = "!Pin7:ba_K47WAKEPuijlgFx2I5_Eggcv41Y.local-gvoice.localhost";
-        let rooms = || vec![
-            row("!lRMD:beeper.local", true, Some(0.9)),
-            row("!eoZ4:beeper.local", true, None),
-            row("!2zKE:beeper.local", false, None), // listed, no longer pinned
-            row(gv, true, None),
-            row("!SuTttEVQceZrHCCAnl:mx.petalcat.dev", true, Some(0.1)),
-            row("!wzghhFnoUrExHPpHuz:beeper.com", true, None),
-            row("!new:beeper.local", true, Some(0.05)), // pinned, not listed yet
-            row("!plain:beeper.local", false, Some(0.3)),
-        ];
+        let rooms = || {
+            vec![
+                row("!lRMD:beeper.local", true, Some(0.9)),
+                row("!eoZ4:beeper.local", true, None),
+                row("!2zKE:beeper.local", false, None), // listed, no longer pinned
+                row(gv, true, None),
+                row("!SuTttEVQceZrHCCAnl:mx.petalcat.dev", true, Some(0.1)),
+                row("!wzghhFnoUrExHPpHuz:beeper.com", true, None),
+                row("!new:beeper.local", true, Some(0.05)), // pinned, not listed yet
+                row("!plain:beeper.local", false, Some(0.3)),
+            ]
+        };
         let order = json!({"Inbox": ["!wzghhFnoUrExHPpHuz:beeper.com", "!left:beeper.local", gv,
             "!2zKE:beeper.local", "!SuTttEVQceZrHCCAnl:mx.petalcat.dev", "!gone:mx.petalcat.dev",
             "!eoZ4:beeper.local", "!unknown:beeper.com", "!lRMD:beeper.local", "!old:beeper.local"]});
         let mut rows = rooms();
         super::apply_favourites_order(&mut rows, Some(&order));
-        let mut pins: Vec<_> = rows.iter().filter(|r| r.favourite).map(|r| (r.pin_order, r.id.as_str())).collect();
-        pins.sort_by(|a, b| a.0.unwrap_or(f64::INFINITY).total_cmp(&b.0.unwrap_or(f64::INFINITY)));
-        assert_eq!(pins, [
-            (Some(0.0), "!wzghhFnoUrExHPpHuz:beeper.com"),
-            (Some(2.0), gv),
-            (Some(4.0), "!SuTttEVQceZrHCCAnl:mx.petalcat.dev"),
-            (Some(6.0), "!eoZ4:beeper.local"),
-            (Some(8.0), "!lRMD:beeper.local"),
-            // Its tag order (0.05) no longer counts: Beeper's list wins.
-            (None, "!new:beeper.local"),
-        ]);
+        let mut pins: Vec<_> = rows
+            .iter()
+            .filter(|r| r.favourite)
+            .map(|r| (r.pin_order, r.id.as_str()))
+            .collect();
+        pins.sort_by(|a, b| {
+            a.0.unwrap_or(f64::INFINITY)
+                .total_cmp(&b.0.unwrap_or(f64::INFINITY))
+        });
+        assert_eq!(
+            pins,
+            [
+                (Some(0.0), "!wzghhFnoUrExHPpHuz:beeper.com"),
+                (Some(2.0), gv),
+                (Some(4.0), "!SuTttEVQceZrHCCAnl:mx.petalcat.dev"),
+                (Some(6.0), "!eoZ4:beeper.local"),
+                (Some(8.0), "!lRMD:beeper.local"),
+                // Its tag order (0.05) no longer counts: Beeper's list wins.
+                (None, "!new:beeper.local"),
+            ]
+        );
         // Without the event, the m.favourite tag order stays (#174).
         let mut rows = rooms();
         super::apply_favourites_order(&mut rows, None);
@@ -3165,7 +4256,10 @@ mod tests {
         // A message after archiving brings the chat back, as in Beeper.
         assert!(!super::is_archived(&done, Some(2001)));
         // Beeper unarchives by writing at_order 0 with a fresh at_ts.
-        assert!(!super::is_archived(&json!({"at_order": 0, "at_ts": 9000}), Some(1000)));
+        assert!(!super::is_archived(
+            &json!({"at_order": 0, "at_ts": 9000}),
+            Some(1000)
+        ));
         assert!(!super::is_archived(&json!({}), Some(1000)));
     }
 
@@ -3173,39 +4267,70 @@ mod tests {
     fn mention_links_notify_and_read_as_names() {
         use matrix_sdk::ruma::events::room::message::MessageType;
         let sent = super::markdown_message(
-            "hi [Alice](https://matrix.to/#/@alice:x.org), [Bob B](https://matrix.to/#/@bob:y.net) and [a site](https://x.org)");
-        let users: Vec<String> = sent.mentions.as_ref().unwrap().user_ids.iter().map(ToString::to_string).collect();
+            "hi [Alice](https://matrix.to/#/@alice:x.org), [Bob B](https://matrix.to/#/@bob:y.net) and [a site](https://x.org)",
+        );
+        let users: Vec<String> = sent
+            .mentions
+            .as_ref()
+            .unwrap()
+            .user_ids
+            .iter()
+            .map(ToString::to_string)
+            .collect();
         assert_eq!(users, ["@alice:x.org", "@bob:y.net"]);
-        let MessageType::Text(t) = &sent.msgtype else { panic!("not text") };
+        let MessageType::Text(t) = &sent.msgtype else {
+            panic!("not text")
+        };
         assert_eq!(t.body, "hi Alice, Bob B and [a site](https://x.org)");
         let html = &t.formatted.as_ref().unwrap().body;
-        assert!(html.contains(r#"<a href="https://matrix.to/#/@alice:x.org">Alice</a>"#), "{html}");
+        assert!(
+            html.contains(r#"<a href="https://matrix.to/#/@alice:x.org">Alice</a>"#),
+            "{html}"
+        );
         // No mention: Markdown as before, with no m.mentions.
         let plain = super::markdown_message("**hi** [a site](https://x.org)");
         assert!(plain.mentions.is_none());
-        let MessageType::Text(t) = &plain.msgtype else { panic!("not text") };
+        let MessageType::Text(t) = &plain.msgtype else {
+            panic!("not text")
+        };
         assert_eq!(t.body, "**hi** [a site](https://x.org)");
     }
 
     #[test]
     fn fallback_names_the_newest_meaningful_event() {
-        let features = ev(serde_json::json!({"type": "com.beeper.room_features", "state_key": "", "sender": "@b:x",
-            "event_id": "$f", "origin_server_ts": 30, "unsigned": {"com.beeper.hs.order": 999}, "content": {}}));
-        let utd = ev(serde_json::json!({"type": "m.room.encrypted", "sender": "@g:x", "event_id": "$e",
-            "origin_server_ts": 20, "unsigned": {"com.beeper.hs.order": 101}, "content": {"algorithm": "m.megolm.v1.aes-sha2", "session_id": "s"}}));
-        let join = ev(serde_json::json!({"type": "m.room.member", "state_key": "@g:x", "sender": "@g:x",
-            "event_id": "$m", "origin_server_ts": 10, "content": {"membership": "join", "displayname": "Gus"}}));
+        let features = ev(
+            serde_json::json!({"type": "com.beeper.room_features", "state_key": "", "sender": "@b:x",
+            "event_id": "$f", "origin_server_ts": 30, "unsigned": {"com.beeper.hs.order": 999}, "content": {}}),
+        );
+        let utd = ev(
+            serde_json::json!({"type": "m.room.encrypted", "sender": "@g:x", "event_id": "$e",
+            "origin_server_ts": 20, "unsigned": {"com.beeper.hs.order": 101}, "content": {"algorithm": "m.megolm.v1.aes-sha2", "session_id": "s"}}),
+        );
+        let join = ev(
+            serde_json::json!({"type": "m.room.member", "state_key": "@g:x", "sender": "@g:x",
+            "event_id": "$m", "origin_server_ts": 10, "content": {"membership": "join", "displayname": "Gus"}}),
+        );
         // Newest first, as back-pagination returns them; room state is skipped.
-        let (_, text, ts, order) = [features.clone(), utd, join.clone()].iter().find_map(super::fallback).unwrap();
-        assert_eq!((ts, order, text.as_str()), (Some(20), Some(101), "Encrypted message"));
+        let (_, text, ts, order) = [features.clone(), utd, join.clone()]
+            .iter()
+            .find_map(super::fallback)
+            .unwrap();
+        assert_eq!(
+            (ts, order, text.as_str()),
+            (Some(20), Some(101), "Encrypted message")
+        );
         // Only state and joins: nothing names the row or bumps it.
         assert!([features, join].iter().find_map(super::fallback).is_none());
     }
 
     #[test]
     fn previews_show_formatted_text_without_markup() {
-        let message = |content: serde_json::Value| ev(serde_json::json!({"type": "m.room.message", "sender": "@b:x",
-            "event_id": "$t", "origin_server_ts": 5, "content": content}));
+        let message = |content: serde_json::Value| {
+            ev(
+                serde_json::json!({"type": "m.room.message", "sender": "@b:x",
+            "event_id": "$t", "origin_server_ts": 5, "content": content}),
+            )
+        };
         let formatted = message(serde_json::json!({"msgtype": "m.text",
             "body": "> <@a:x> old\n\nHi **there** ||secret||\n\n- one\n- two",
             "format": "org.matrix.custom.html",

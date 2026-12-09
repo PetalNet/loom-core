@@ -23,26 +23,43 @@ fn main() -> Result<()> {
 
 async fn run() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let flag = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
+    let flag = |name: &str| {
+        args.iter()
+            .position(|a| a == name)
+            .and_then(|i| args.get(i + 1))
+            .cloned()
+    };
     match args.first().map(String::as_str) {
         Some("login-start") => println!("{}", beeper::request_email_code(&args[1]).await?),
         Some("login-finish") => {
             let jwt = beeper::submit_code(&args[2], &args[3]).await?;
-            let c = LoomClient::login_jwt(&args[1], beeper::HOMESERVER, &jwt, "Loom spike CLI").await?;
+            let c =
+                LoomClient::login_jwt(&args[1], beeper::HOMESERVER, &jwt, "Loom spike CLI").await?;
             println!("logged in {} as {:?}", c.user_id(), c.client().device_id());
         }
         Some("login-password") => {
             let pw = std::env::var("LOOM_PASSWORD")?;
-            let c = LoomClient::login_password(&args[1], &args[2], &args[3], &pw, "Loom plumbing CLI (temp)").await?;
+            let c = LoomClient::login_password(
+                &args[1],
+                &args[2],
+                &args[3],
+                &pw,
+                "Loom plumbing CLI (temp)",
+            )
+            .await?;
             println!("logged in {} as {:?}", c.user_id(), c.client().device_id());
         }
         Some("logout") => {
-            let c = LoomClient::restore(&args[1]).await?.ok_or_else(|| anyhow::anyhow!("no session"))?;
+            let c = LoomClient::restore(&args[1])
+                .await?
+                .ok_or_else(|| anyhow::anyhow!("no session"))?;
             c.client().matrix_auth().logout().await?;
             println!("logged out");
         }
         Some("run") => {
-            let c = LoomClient::restore(&args[1]).await?.ok_or_else(|| anyhow::anyhow!("no session"))?;
+            let c = LoomClient::restore(&args[1])
+                .await?
+                .ok_or_else(|| anyhow::anyhow!("no session"))?;
             let secs: u64 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(20);
             c.start_sync(|s| println!("[sync] {s}")).await?;
             c.subscribe_rooms(|rooms| {
@@ -58,7 +75,11 @@ async fn run() -> Result<()> {
                         r.unread,
                         r.encrypted,
                         r.last_sender.unwrap_or_default(),
-                        r.last_message.unwrap_or_default().chars().take(40).collect::<String>()
+                        r.last_message
+                            .unwrap_or_default()
+                            .chars()
+                            .take(40)
+                            .collect::<String>()
                     );
                 }
             })
@@ -107,25 +128,59 @@ async fn run() -> Result<()> {
                 }
                 if let Some(path) = flag("--send-file") {
                     let bytes = std::fs::read(&path)?;
-                    c.send_media(&room, bytes, "loom-test.png", "image/png", None, Some(64), Some(64), None).await?;
+                    c.send_media(
+                        &room,
+                        bytes,
+                        "loom-test.png",
+                        "image/png",
+                        None,
+                        Some(64),
+                        Some(64),
+                        None,
+                    )
+                    .await?;
                     println!("[media] queued {path}");
                 }
                 if let Some(ev) = flag("--push") {
-                    println!("[push] {:?}", c.notification(&room, &ev).await.map(|p| match p {
-                        loom_core::actions::PushResult::Message { room, sender, body, image, is_direct, .. } => format!("{room} / {sender}: {body:?} image={} dm={is_direct}", image.is_some()),
-                        loom_core::actions::PushResult::Filtered => "filtered".into(),
-                        loom_core::actions::PushResult::Redacted => "redacted".into(),
-                        loom_core::actions::PushResult::NotFound => "not found".into(),
-                    }));
+                    println!(
+                        "[push] {:?}",
+                        c.notification(&room, &ev).await.map(|p| match p {
+                            loom_core::actions::PushResult::Message {
+                                room,
+                                sender,
+                                body,
+                                image,
+                                is_direct,
+                                ..
+                            } => format!(
+                                "{room} / {sender}: {body:?} image={} dm={is_direct}",
+                                image.is_some()
+                            ),
+                            loom_core::actions::PushResult::Filtered => "filtered".into(),
+                            loom_core::actions::PushResult::Redacted => "redacted".into(),
+                            loom_core::actions::PushResult::NotFound => "not found".into(),
+                        })
+                    );
                 }
                 // Acts on this account's newest message containing --target.
                 if let Some(target) = flag("--target") {
                     use loom_core::actions::ItemAction as A;
                     tokio::time::sleep(Duration::from_secs(3)).await;
                     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-                    c.subscribe_timeline(&room, move |items| { let _ = tx.send(items); }).await?;
+                    c.subscribe_timeline(&room, move |items| {
+                        let _ = tx.send(items);
+                    })
+                    .await?;
                     let items = rx.recv().await.unwrap_or_default();
-                    let item = items.iter().rev().find(|i| (i.is_own || args.iter().any(|a| a == "--any")) && (i.body.contains(&target) || i.event_id.as_deref() == Some(target.as_str()))).ok_or_else(|| anyhow::anyhow!("no own message with {target}"))?;
+                    let item = items
+                        .iter()
+                        .rev()
+                        .find(|i| {
+                            (i.is_own || args.iter().any(|a| a == "--any"))
+                                && (i.body.contains(&target)
+                                    || i.event_id.as_deref() == Some(target.as_str()))
+                        })
+                        .ok_or_else(|| anyhow::anyhow!("no own message with {target}"))?;
                     println!("[target] {} {:?}", item.id, item.event_id);
                     let id = item.id.clone();
                     for (name, action) in [
@@ -138,47 +193,95 @@ async fn run() -> Result<()> {
                         }
                     }
                     if let Some(key) = flag("--retry-reaction") {
-                        println!("[retry-reaction] {:?}", c.item_action(&room, &id, A::RetryReaction(key.clone())).await);
+                        println!(
+                            "[retry-reaction] {:?}",
+                            c.item_action(&room, &id, A::RetryReaction(key.clone()))
+                                .await
+                        );
                         tokio::time::sleep(Duration::from_secs(6)).await;
                     }
                     if args.iter().any(|a| a == "--retry-redaction") {
-                        println!("[retry-redaction] {:?}", c.item_action(&room, &id, A::RetryRedaction).await.map_err(|e| e.to_string()));
+                        println!(
+                            "[retry-redaction] {:?}",
+                            c.item_action(&room, &id, A::RetryRedaction)
+                                .await
+                                .map_err(|e| e.to_string())
+                        );
                         tokio::time::sleep(Duration::from_secs(6)).await;
                     }
                     if let Some(key) = flag("--unreact") {
-                        println!("[unreact] {:?}", c.item_action(&room, &id, A::React(key)).await);
+                        println!(
+                            "[unreact] {:?}",
+                            c.item_action(&room, &id, A::React(key)).await
+                        );
                         tokio::time::sleep(Duration::from_secs(4)).await;
                     }
                     if args.iter().any(|a| a == "--redact") {
-                        println!("[redact] {:?}", c.item_action(&room, &id, A::Redact { reason: None }).await);
+                        println!(
+                            "[redact] {:?}",
+                            c.item_action(&room, &id, A::Redact { reason: None }).await
+                        );
                     }
                 }
                 if args.iter().any(|a| a == "--actions") {
                     use loom_core::actions::ItemAction as A;
                     tokio::time::sleep(Duration::from_secs(4)).await;
                     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-                    c.subscribe_timeline(&room, move |items| { let _ = tx.send(items); }).await?;
+                    c.subscribe_timeline(&room, move |items| {
+                        let _ = tx.send(items);
+                    })
+                    .await?;
                     let items = rx.recv().await.unwrap_or_default();
-                    let mine: Vec<_> = items.iter().filter(|i| i.is_own && i.kind == "text" && i.event_id.is_some()).collect();
-                    let (a, b) = (mine[mine.len() - 2].id.clone(), mine[mine.len() - 1].id.clone());
-                    println!("[act] react {:?}", c.item_action(&room, &a, A::React("👍".into())).await);
-                    println!("[act] reply {:?}", c.item_action(&room, &a, A::Reply("reply via loom core".into())).await);
-                    println!("[act] edit {:?}", c.item_action(&room, &b, A::Edit("edited via loom core".into())).await);
+                    let mine: Vec<_> = items
+                        .iter()
+                        .filter(|i| i.is_own && i.kind == "text" && i.event_id.is_some())
+                        .collect();
+                    let (a, b) = (
+                        mine[mine.len() - 2].id.clone(),
+                        mine[mine.len() - 1].id.clone(),
+                    );
+                    println!(
+                        "[act] react {:?}",
+                        c.item_action(&room, &a, A::React("👍".into())).await
+                    );
+                    println!(
+                        "[act] reply {:?}",
+                        c.item_action(&room, &a, A::Reply("reply via loom core".into()))
+                            .await
+                    );
+                    println!(
+                        "[act] edit {:?}",
+                        c.item_action(&room, &b, A::Edit("edited via loom core".into()))
+                            .await
+                    );
                     tokio::time::sleep(Duration::from_secs(3)).await;
                     c.send_text(&room, "this one gets deleted").await?;
                     tokio::time::sleep(Duration::from_secs(4)).await;
                     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-                    c.subscribe_timeline(&room, move |items| { let _ = tx.send(items); }).await?;
+                    c.subscribe_timeline(&room, move |items| {
+                        let _ = tx.send(items);
+                    })
+                    .await?;
                     let items = rx.recv().await.unwrap_or_default();
-                    let del = items.iter().rev().find(|i| i.body == "this one gets deleted").map(|i| i.id.clone());
+                    let del = items
+                        .iter()
+                        .rev()
+                        .find(|i| i.body == "this one gets deleted")
+                        .map(|i| i.id.clone());
                     if let Some(del) = del {
-                        println!("[act] redact {:?}", c.item_action(&room, &del, A::Redact { reason: None }).await);
+                        println!(
+                            "[act] redact {:?}",
+                            c.item_action(&room, &del, A::Redact { reason: None }).await
+                        );
                     }
                 }
                 if let Some(body) = flag("--hide") {
                     tokio::time::sleep(Duration::from_secs(3)).await;
                     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-                    c.subscribe_timeline(&room, move |items| { let _ = tx.send(items); }).await?;
+                    c.subscribe_timeline(&room, move |items| {
+                        let _ = tx.send(items);
+                    })
+                    .await?;
                     let items = rx.recv().await.unwrap_or_default();
                     if let Some(i) = items.iter().rev().find(|i| i.body == body) {
                         println!("[hide] {:?}", c.hide_for_me(&room, &i.id).await);
@@ -191,7 +294,10 @@ async fn run() -> Result<()> {
                 if let Some(dir) = flag("--media") {
                     tokio::time::sleep(Duration::from_secs(5)).await;
                     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-                    c.subscribe_timeline(&room, move |items| { let _ = tx.send(items); }).await?;
+                    c.subscribe_timeline(&room, move |items| {
+                        let _ = tx.send(items);
+                    })
+                    .await?;
                     let items = rx.recv().await.unwrap_or_default();
                     for (n, m) in items.iter().filter_map(|i| i.media.clone()).enumerate() {
                         let full = c.media_bytes(&m.source, None).await;
@@ -200,7 +306,12 @@ async fn run() -> Result<()> {
                         if let Ok(b) = &full {
                             std::fs::write(format!("{dir}/{n}-{}", m.filename), b)?;
                         }
-                        println!("[media] {} full={:?} thumb={:?}", m.filename, full_len, thumb.map(|b| b.len()));
+                        println!(
+                            "[media] {} full={:?} thumb={:?}",
+                            m.filename,
+                            full_len,
+                            thumb.map(|b| b.len())
+                        );
                     }
                 }
             } else if flag("--send").is_some() {

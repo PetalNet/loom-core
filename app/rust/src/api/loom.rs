@@ -85,7 +85,11 @@ pub struct BridgeStatus {
 }
 
 fn bridge(b: loom_core::BridgeStatus) -> BridgeStatus {
-    BridgeStatus { status: b.status, reason: b.reason, message: b.message }
+    BridgeStatus {
+        status: b.status,
+        reason: b.reason,
+        message: b.message,
+    }
 }
 
 fn media(m: loom_core::MediaInfo) -> MediaInfo {
@@ -187,7 +191,9 @@ pub struct E2eeStatus {
 
 /// Runs `fut` on the core runtime (matrix-sdk needs tokio).
 #[cfg(not(target_family = "wasm"))]
-async fn on_rt<T: Send + 'static>(fut: impl Future<Output = Result<T>> + Send + 'static) -> Result<T> {
+async fn on_rt<T: Send + 'static>(
+    fut: impl Future<Output = Result<T>> + Send + 'static,
+) -> Result<T> {
     loom_core::runtime().spawn(fut).await?
 }
 
@@ -245,7 +251,9 @@ fn session(data_dir: &str, c: LoomClient) -> LoomSession {
 
 fn current(data_dir: &str) -> Option<LoomSession> {
     match &*CURRENT.lock().unwrap() {
-        Some((dir, inner)) if dir == data_dir => Some(LoomSession { inner: inner.clone() }),
+        Some((dir, inner)) if dir == data_dir => Some(LoomSession {
+            inner: inner.clone(),
+        }),
         _ => None,
     }
 }
@@ -254,7 +262,12 @@ pub async fn beeper_request_code(email: String) -> Result<String> {
     on_rt(async move { beeper::request_email_code(&email).await }).await
 }
 
-pub async fn beeper_login(data_dir: String, request: String, code: String, device_name: String) -> Result<LoomSession> {
+pub async fn beeper_login(
+    data_dir: String,
+    request: String,
+    code: String,
+    device_name: String,
+) -> Result<LoomSession> {
     on_rt(async move {
         let jwt = beeper::submit_code(&request, &code).await?;
         let c = LoomClient::login_jwt(&data_dir, beeper::HOMESERVER, &jwt, &device_name).await?;
@@ -273,7 +286,11 @@ pub struct LoginServer {
 pub async fn discover_login(user: String, homeserver: String) -> Result<LoginServer> {
     on_rt(async move {
         let s = loom_core::discover_login(&user, &homeserver).await?;
-        Ok(LoginServer { homeserver: s.homeserver, password: s.password, beeper: s.beeper })
+        Ok(LoginServer {
+            homeserver: s.homeserver,
+            password: s.password,
+            beeper: s.beeper,
+        })
     })
     .await
 }
@@ -287,7 +304,8 @@ pub async fn password_login(
     device_name: String,
 ) -> Result<LoomSession> {
     on_rt(async move {
-        let c = LoomClient::login_password(&data_dir, &homeserver, &user, &password, &device_name).await?;
+        let c = LoomClient::login_password(&data_dir, &homeserver, &user, &password, &device_name)
+            .await?;
         Ok(session(&data_dir, c))
     })
     .await
@@ -305,7 +323,9 @@ pub async fn restore_session(data_dir: String) -> Result<Option<LoomSession>> {
         if let Some(s) = current(&data_dir) {
             return Ok(Some(s));
         }
-        Ok(LoomClient::restore(&data_dir).await?.map(|c| session(&data_dir, c)))
+        Ok(LoomClient::restore(&data_dir)
+            .await?
+            .map(|c| session(&data_dir, c)))
     })
     .await
 }
@@ -359,7 +379,15 @@ impl LoomSession {
                             archived: r.archived,
                             local_bridge: r.local_bridge,
                             avatar: r.avatar,
-                            faces: r.faces.into_iter().map(|t| Typer { user_id: t.user_id, name: t.name, avatar: t.avatar }).collect(),
+                            faces: r
+                                .faces
+                                .into_iter()
+                                .map(|t| Typer {
+                                    user_id: t.user_id,
+                                    name: t.name,
+                                    avatar: t.avatar,
+                                })
+                                .collect(),
                             reactions: r.reactions,
                         })
                         .collect(),
@@ -370,7 +398,11 @@ impl LoomSession {
         .await
     }
 
-    pub async fn timeline(&self, room_id: String, sink: StreamSink<Vec<TimelineEntry>>) -> Result<()> {
+    pub async fn timeline(
+        &self,
+        room_id: String,
+        sink: StreamSink<Vec<TimelineEntry>>,
+    ) -> Result<()> {
         let c = self.inner.clone();
         on_rt(async move {
             c.subscribe_timeline(&room_id, move |items| {
@@ -393,11 +425,24 @@ impl LoomSession {
                             reactions: i.reactions,
                             my_reactions: i.my_reactions,
                             reaction_states: i.reaction_states,
-                            reaction_bridge: i.reaction_bridge.into_iter().map(|(k, b)| (k, bridge(b))).collect(),
+                            reaction_bridge: i
+                                .reaction_bridge
+                                .into_iter()
+                                .map(|(k, b)| (k, bridge(b)))
+                                .collect(),
                             tapbacks: i
                                 .tapbacks
                                 .into_iter()
-                                .map(|(k, t)| (k, Tapback { step: t.step, reason: t.reason, retry: t.retry }))
+                                .map(|(k, t)| {
+                                    (
+                                        k,
+                                        Tapback {
+                                            step: t.step,
+                                            reason: t.reason,
+                                            retry: t.retry,
+                                        },
+                                    )
+                                })
                                 .collect(),
                             delivery: i.delivery,
                             bridge_status: i.bridge_status.map(bridge),
@@ -407,7 +452,10 @@ impl LoomSession {
                             read_receipts: i
                                 .read_receipts
                                 .into_iter()
-                                .map(|r| ReadReceipt { user_id: r.user_id, ts: r.ts })
+                                .map(|r| ReadReceipt {
+                                    user_id: r.user_id,
+                                    ts: r.ts,
+                                })
                                 .collect(),
                             media: i.media.map(media),
                             reply: i.reply.map(|r| ReplyQuote {
@@ -449,23 +497,38 @@ impl LoomSession {
     pub async fn mention_candidates(&self, room_id: String) -> Result<Vec<Typer>> {
         let c = self.inner.clone();
         on_rt(async move {
-            Ok(c.mention_candidates(&room_id).await?
+            Ok(c.mention_candidates(&room_id)
+                .await?
                 .into_iter()
-                .map(|t| Typer { user_id: t.user_id, name: t.name, avatar: t.avatar })
+                .map(|t| Typer {
+                    user_id: t.user_id,
+                    name: t.name,
+                    avatar: t.avatar,
+                })
                 .collect())
         })
         .await
     }
 
     /// Sends an m.location message with a `geo:` URI (RFC 5870).
-    pub async fn send_location(&self, room_id: String, body: String, geo_uri: String) -> Result<()> {
+    pub async fn send_location(
+        &self,
+        room_id: String,
+        body: String,
+        geo_uri: String,
+    ) -> Result<()> {
         let c = self.inner.clone();
         on_rt(async move { c.send_location(&room_id, &body, &geo_uri).await }).await
     }
 
     /// Use `TimelineEntry.id` from this room's snapshot. For a reaction the result
     /// means added vs removed; receipt and retry return whether any work was needed.
-    pub async fn timeline_action(&self, room_id: String, item_id: String, action: TimelineAction) -> Result<bool> {
+    pub async fn timeline_action(
+        &self,
+        room_id: String,
+        item_id: String,
+        action: TimelineAction,
+    ) -> Result<bool> {
         use loom_core::actions::ItemAction as A;
         let action = match action {
             TimelineAction::Edit { body } => A::Edit(body),
@@ -483,9 +546,15 @@ impl LoomSession {
         on_rt(async move { c.item_action(&room_id, &item_id, action).await }).await
     }
 
-    pub async fn resolve_notification(&self, room_id: String, event_id: String) -> Result<PushPreview> {
+    pub async fn resolve_notification(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> Result<PushPreview> {
         let c = self.inner.clone();
-        Ok(preview(on_rt(async move { c.notification(&room_id, &event_id).await }).await?))
+        Ok(preview(
+            on_rt(async move { c.notification(&room_id, &event_id).await }).await?,
+        ))
     }
 
     /// New messages the account's push rules say should notify, while the
@@ -494,7 +563,10 @@ impl LoomSession {
         let c = self.inner.clone();
         on_rt(async move {
             c.subscribe_notifications(move |room_id, r| {
-                let _ = sink.add(InAppNotice { room_id, preview: preview(r) });
+                let _ = sink.add(InAppNotice {
+                    room_id,
+                    preview: preview(r),
+                });
             })
             .await;
             Ok(())
@@ -524,7 +596,11 @@ impl LoomSession {
                 sink.add(
                     typers
                         .into_iter()
-                        .map(|t| Typer { user_id: t.user_id, name: t.name, avatar: t.avatar })
+                        .map(|t| Typer {
+                            user_id: t.user_id,
+                            name: t.name,
+                            avatar: t.avatar,
+                        })
                         .collect(),
                 )
                 .is_ok()
@@ -569,14 +645,29 @@ impl LoomSession {
     ) -> Result<()> {
         let c = self.inner.clone();
         on_rt(async move {
-            c.send_media(&room_id, bytes, &filename, &mimetype, caption, width, height, duration_ms).await
+            c.send_media(
+                &room_id,
+                bytes,
+                &filename,
+                &mimetype,
+                caption,
+                width,
+                height,
+                duration_ms,
+            )
+            .await
         })
         .await
     }
 
     /// Downloads and decrypts `MediaInfo.source` (or `.thumbnail`). A size asks
     /// the server for a thumbnail when the source is unencrypted.
-    pub async fn media_bytes(&self, source: String, width: Option<u32>, height: Option<u32>) -> Result<Vec<u8>> {
+    pub async fn media_bytes(
+        &self,
+        source: String,
+        width: Option<u32>,
+        height: Option<u32>,
+    ) -> Result<Vec<u8>> {
         let c = self.inner.clone();
         let thumb = width.zip(height);
         on_rt(async move { c.media_bytes(&source, thumb).await }).await
@@ -609,7 +700,11 @@ impl LoomSession {
         device_name: String,
     ) -> Result<()> {
         let c = self.inner.clone();
-        on_rt(async move { c.set_pusher(&app_id, &pushkey, gateway.as_deref(), &device_name).await }).await
+        on_rt(async move {
+            c.set_pusher(&app_id, &pushkey, gateway.as_deref(), &device_name)
+                .await
+        })
+        .await
     }
 
     pub async fn request_device_verification(&self, device_id: String) -> Result<String> {
@@ -638,13 +733,22 @@ impl LoomSession {
     #[frb(sync)]
     pub fn fill_progress(&self) -> FillProgress {
         let p = self.inner.fill_progress();
-        FillProgress { done: p.done, total: p.total, ms: p.ms, stale: p.stale, timed_out: p.timed_out }
+        FillProgress {
+            done: p.done,
+            total: p.total,
+            ms: p.ms,
+            stale: p.stale,
+            timed_out: p.timed_out,
+        }
     }
 
     /// Chats done and total while recovery decrypts history; empty when idle.
     #[frb(sync)]
     pub fn history_progress(&self) -> Vec<u32> {
-        self.inner.history_progress().map(|(d, t)| vec![d, t]).unwrap_or_default()
+        self.inner
+            .history_progress()
+            .map(|(d, t)| vec![d, t])
+            .unwrap_or_default()
     }
 
     /// Asks every other device of this account; the first to accept wins.
@@ -671,7 +775,11 @@ impl LoomSession {
     }
 
     /// ConfirmMatch must come from a person comparing all three numbers, never a timer.
-    pub async fn verification_action(&self, flow_id: String, action: VerificationAction) -> Result<()> {
+    pub async fn verification_action(
+        &self,
+        flow_id: String,
+        action: VerificationAction,
+    ) -> Result<()> {
         use loom_core::actions::SasAction as A;
         let action = match action {
             VerificationAction::AcceptRequest => A::AcceptRequest,
@@ -706,27 +814,57 @@ impl LoomSession {
 }
 
 pub enum TimelineAction {
-    Edit { body: String },
-    Reply { body: String },
-    Reaction { key: String },
-    Read { private: bool },
+    Edit {
+        body: String,
+    },
+    Reply {
+        body: String,
+    },
+    Reaction {
+        key: String,
+    },
+    Read {
+        private: bool,
+    },
     /// Re-sends a failed message with its original transaction ID.
     Retry,
     /// Drops a message that has not been sent.
     Cancel,
     /// Re-sends this account's failed reaction (same transaction ID).
-    RetryReaction { key: String },
+    RetryReaction {
+        key: String,
+    },
     /// Re-sends this account's failed edit or redaction of the item.
     RetryEdit,
     RetryRedaction,
-    Redact { reason: Option<String> },
+    Redact {
+        reason: Option<String>,
+    },
 }
 fn preview(r: loom_core::actions::PushResult) -> PushPreview {
     use loom_core::actions::PushResult as P;
     match r {
-        P::Message { room, sender, sender_id, sender_avatar, room_avatar, body, image, is_direct, ts } => {
-            PushPreview::Message { room, sender, sender_id, sender_avatar, room_avatar, body, image, is_direct, ts }
-        }
+        P::Message {
+            room,
+            sender,
+            sender_id,
+            sender_avatar,
+            room_avatar,
+            body,
+            image,
+            is_direct,
+            ts,
+        } => PushPreview::Message {
+            room,
+            sender,
+            sender_id,
+            sender_avatar,
+            room_avatar,
+            body,
+            image,
+            is_direct,
+            ts,
+        },
         P::Filtered => PushPreview::Filtered,
         P::Redacted => PushPreview::Redacted,
         P::NotFound => PushPreview::NotFound,
