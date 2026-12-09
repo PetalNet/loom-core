@@ -29,5 +29,16 @@ Stream<bool> deployedChanged(String running) async* {
   }
 }
 
-/// Loads the deployed build.
-void reload() => web.window.location.reload();
+@JS("loomReload")
+external JSFunction? get _loomReload;
+
+/// Loads the deployed build: through index.html's `loomReload`, which hands
+/// over to the new release's service worker first, else a plain reload.
+void reload() {
+  final handOver = _loomReload;
+  if (handOver != null) {
+    handOver.callAsFunction();
+  } else {
+    web.window.location.reload();
+  }
+}

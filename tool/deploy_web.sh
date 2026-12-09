@@ -44,9 +44,29 @@ pkg=$(cd pkg && ls)
 [[ -n $app && $pkg =~ ^[0-9a-f]{64}$ ]] || refuse 'cannot find the app and core digests'
 printf '{"commit": "%s", "app": "%s", "core": "%s", "built": "%s"}\n' \
   "$revision" "${app#app/}" "$pkg" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > version.json
+# Loom's service worker (tool/loom_sw.js): this release's commit and the
+# files an offline reload needs first. Its own fetches add whatever else the
+# page loads (assets, splash, other renderers) once seen.
+python3 - "$revision" "${app}" "pkg/$pkg" "$stage/source/tool/loom_sw.js" <<'PY'
+import json, pathlib, sys
+revision, app, pkg, template = sys.argv[1:]
+files = [p for d in (app, pkg) for p in sorted(pathlib.Path(d).iterdir()) if p.suffix != ".map"]
+files += sorted(p for p in pathlib.Path("canvaskit").glob("skwasm*") if p.suffix in (".js", ".wasm"))
+files += sorted(p for p in pathlib.Path("splash").iterdir() if p.is_file())
+files += [pathlib.Path("assets", n) for n in ("FontManifest.json", "AssetManifest.bin", "AssetManifest.bin.json")]
+fonts = json.loads(pathlib.Path("assets/FontManifest.json").read_text())
+files += [pathlib.Path("assets", a["asset"]) for f in fonts for a in f["fonts"]]
+missing = [str(p) for p in files if not p.is_file()]
+if missing:
+    sys.exit(f"precache files missing: {missing}")
+urls = ["/", "/flutter_bootstrap.js"] + ["/" + p.as_posix() for p in files]
+text = pathlib.Path(template).read_text()
+assert "__LOOM_RELEASE__" in text and "__LOOM_PRECACHE__" in text
+pathlib.Path("sw.js").write_text(text.replace("__LOOM_RELEASE__", revision).replace("__LOOM_PRECACHE__", json.dumps(urls, indent=1)))
+PY
 site=dot14:/home/docker/loom-web/site/
 # Keep the assets prior bootstrap versions still reference. Publish the
 # bootstrap only after both renderer entrypoints and the Rust pair arrive.
-rsync -a --exclude=/flutter_bootstrap.js --exclude=/index.html --exclude=/version.json ./ "$site"
-rsync -a flutter_bootstrap.js index.html version.json "$site"
+rsync -a --exclude=/flutter_bootstrap.js --exclude=/index.html --exclude=/version.json --exclude=/sw.js ./ "$site"
+rsync -a flutter_bootstrap.js index.html version.json sw.js "$site"
 printf 'Deployed loom-web from main at %s\n' "$revision"
