@@ -12,9 +12,13 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="Loom">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-  <!-- One .ico so the browser picks the frame per scale: a simplified
-       16 px mark (favicon-16.svg) and the full knot from 32 px up. -->
+  <!-- favicon.svg (the app icon, loom-logo.svg) for current browsers, a 32 px
+       PNG where SVG icons aren't supported, and the .ico for old browsers:
+       a simplified 16 px mark (favicon-16.svg) and the full knot from 32 px
+       up. Authentik lists all three as unauthenticated paths. -->
   <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
+  <link rel="icon" href="favicon.png" type="image/png" sizes="32x32">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" sizes="any">
   <title>Loom</title>
   <!-- No crossorigin="use-credentials": Authentik lists manifest.json and its
        icons as unauthenticated paths, so the browser fetches them without
