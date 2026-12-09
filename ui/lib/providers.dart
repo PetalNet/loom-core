@@ -12,57 +12,20 @@ import "package:shared_preferences/shared_preferences.dart";
 import "loom.dart";
 import "src/features/session/application/account.dart";
 import "src/features/session/application/sync.dart";
+import "src/features/settings/application/preferences.dart";
 import "src/shared/http.dart";
 import "src/shared/provider_utils.dart";
 import "src/shared/storage.dart";
 
 export "src/features/session/application/account.dart";
 export "src/features/session/application/sync.dart";
+export "src/features/settings/application/preferences.dart";
 export "src/shared/clock.dart";
 export "src/shared/http.dart";
 export "src/shared/provider_utils.dart";
 export "src/shared/storage.dart";
 
 part "providers.g.dart";
-
-enum NetworkOption { inAll, icon, colour, notifications, servers }
-
-@Riverpod(keepAlive: true)
-class NetworkOptions extends _$NetworkOptions {
-  late String _prefix;
-  @override
-  ISet<NetworkOption> build(Network network) {
-    final user = ref.watch(accountProvider).value?.userId();
-    _prefix = "network.$user.${network.name}";
-    final store = ref.watch(deviceSettingsProvider);
-    return {
-      for (final option in NetworkOption.values)
-        if (store?.getBool("$_prefix.${option.name}") ??
-            (option != NetworkOption.servers))
-          option,
-    }.lock;
-  }
-
-  Future<void> change(NetworkOption option, {required bool enabled}) async {
-    state = enabled ? state.add(option) : state.remove(option);
-    await ref
-        .read(deviceSettingsProvider)
-        ?.setBool("$_prefix.${option.name}", enabled);
-  }
-}
-
-@Riverpod(keepAlive: true)
-class Preferences extends _$Preferences {
-  @override
-  ({bool night, bool haptics}) build() => (night: true, haptics: true);
-  void themeMode({required bool night}) =>
-      state = (night: night, haptics: state.haptics);
-  void tactile({required bool haptics}) =>
-      state = (night: state.night, haptics: haptics);
-  void tick() {
-    if (state.haptics) unawaited(HapticFeedback.selectionClick());
-  }
-}
 
 /// Browser notifications for new messages while the tab is in the
 /// background (#95). Off until the user turns them on in Settings, which
