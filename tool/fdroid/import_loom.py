@@ -15,6 +15,9 @@ REPOSITORY = "PetalNet/loom-core"
 PACKAGE = "dev.petalnet.loom_ui_shell"
 CERT = "0b8713556240e67f618d1b3fb260ea21e7061c82c95a1f874891e4c591def87c"
 ARTIFACT = "loom-ui-arm64-v8a"
+# Workflows that publish the signed APK, oldest first. ci.yml replaced
+# android.yml on 2026-12-09; its runs sort after all of android.yml's.
+WORKFLOWS = ("android.yml", "ci.yml")
 STORE = Path("/home/docker/fdroid")
 TOOLS = Path("/home/docker/android-sdk/build-tools/35.0.0")
 
@@ -60,13 +63,38 @@ def entries(index):
     return result
 
 
+def run_key(workflow, number):
+    """The ledger key: android.yml runs keep their bare run numbers."""
+    return str(number) if workflow == WORKFLOWS[0] else f"{workflow}:{number}"
+
+
+def order(key):
+    """Pushes in order: by workflow, then by that workflow's run_number."""
+    workflow, _, number = key.rpartition(":")
+    return WORKFLOWS.index(workflow or WORKFLOWS[0]), int(number)
+
+
 def import_pending(store, tools, check, first_run):
     # Unfiltered: GitHub caps filtered searches at 1000 runs. The workflow's
     # run_number orders pushes independently of completion time and attempts.
-    query = f"repos/{REPOSITORY}/actions/workflows/android.yml/runs?per_page=100"
-    pages = json.loads(output("gh", "api", "--hostname", "github.com", "--paginate", "--slurp", query))
-    runs = {r["run_number"]: r for page in pages for r in page["workflow_runs"]
-            if r["run_number"] >= first_run and r["head_branch"] == "main" and r["event"] == "push"}
+    # --first-run is android.yml's; every ci.yml run comes after it.
+    runs = {}
+    listed = 0
+    for workflow in WORKFLOWS:
+        query = f"repos/{REPOSITORY}/actions/workflows/{workflow}/runs?per_page=100"
+        try:
+            pages = json.loads(output("gh", "api", "--hostname", "github.com", "--paginate", "--slurp", query))
+        except subprocess.CalledProcessError:
+            # A workflow not on main (ci.yml before it lands, android.yml
+            # once its file is gone) has no runs to import. When every
+            # listing fails, something else is wrong.
+            continue
+        listed += 1
+        runs.update({run_key(workflow, r["run_number"]): (workflow, r) for page in pages for r in page["workflow_runs"]
+                     if (workflow != WORKFLOWS[0] or r["run_number"] >= first_run)
+                     and r["head_branch"] == "main" and r["event"] == "push"})
+    if not listed:
+        raise RuntimeError("cannot list any Loom workflow's runs")
     state = store / ".loom-ui-import.json"
     ledger = json.loads(state.read_text()) if state.exists() else {"first_run": first_run, "published": {}}
     if first_run < 1 or ledger["first_run"] != first_run:
@@ -81,10 +109,11 @@ def import_pending(store, tools, check, first_run):
         if highest < last or (highest == last and active[last] != sha):
             raise ValueError("public index regressed since last import")
 
-    for number, run in sorted(runs.items()):
-        if str(number) in published:  # A rerun is not a new push.
+    for key, (workflow, run) in sorted(runs.items(), key=lambda item: order(item[0])):
+        number = run["run_number"]
+        if key in published:  # A rerun is not a new push.
             continue
-        if (run["head_repository"]["full_name"], run["path"]) != (REPOSITORY, ".github/workflows/android.yml"):
+        if (run["head_repository"]["full_name"], run["path"]) != (REPOSITORY, f".github/workflows/{workflow}"):
             raise ValueError("unexpected workflow provenance")
         attempt = run["run_attempt"]
         result = run
@@ -97,33 +126,32 @@ def import_pending(store, tools, check, first_run):
             result = json.loads(output("gh", "api", "--hostname", "github.com", endpoint))
         if not attempt:
             if run["status"] != "completed":
-                print(f"Waiting for Android main push run #{number}")
+                print(f"Waiting for {workflow} main push run #{number}")
                 break
             continue  # Reconsider if a later attempt succeeds.
-        code, sha = import_run(store, tools, check, run, attempt, active, published)
+        code, sha = import_run(store, tools, check, run, key, attempt, active, published)
         active[code] = sha
-        published[str(number)] = [code, sha]
+        published[key] = [code, sha]
         if not check:
             pending = state.with_suffix(".tmp")
             pending.write_text(json.dumps(ledger))
             pending.replace(state)
 
 
-def import_run(store, tools, check, run, attempt, active, published):
-    run_key = [int(run["id"]), attempt]
-    number = run["run_number"]
+def import_run(store, tools, check, run, key, attempt, active, published):
+    run_id = [int(run["id"]), attempt]
     highest = max(active)
 
     with tempfile.TemporaryDirectory(dir=store, prefix=".loom-ui-") as tmp:
         stage = Path(tmp)
-        output("gh", "run", "download", str(run_key[0]), "-R", f"github.com/{REPOSITORY}",
+        output("gh", "run", "download", str(run_id[0]), "-R", f"github.com/{REPOSITORY}",
                "-n", f"{ARTIFACT}-attempt-{attempt}", "-D", stage)
         apk = stage / f"{ARTIFACT}.apk"
         if list(stage.iterdir()) != [apk] or not apk.is_file() or apk.is_symlink():
             raise ValueError("unexpected artifact contents")
         code, sha = verify(apk, tools), digest(apk)
-        later = [c for n, (c, _) in published.items() if int(n) > number]
-        earlier = [c for n, (c, _) in published.items() if int(n) < number]
+        later = [c for k, (c, _) in published.items() if order(k) > order(key)]
+        earlier = [c for k, (c, _) in published.items() if order(k) < order(key)]
         if code <= max([2032, *earlier]) or (later and code >= min(later)) or (code < highest and not later):
             raise ValueError(f"refusing out-of-sequence version: index {highest}, candidate {code}")
         archive = store / "archive/index-v2.json"
@@ -135,7 +163,7 @@ def import_run(store, tools, check, run, attempt, active, published):
         for path in (target, retired):
             if path.exists() and digest(path) != sha:
                 raise ValueError(f"conflicting APK at {path}")
-        print(f"Run {run_key} ({run['head_sha']}): verified {PACKAGE} {code}, SHA-256 {sha}", flush=True)
+        print(f"Run {run_id} ({run['head_sha']}): verified {PACKAGE} {code}, SHA-256 {sha}", flush=True)
         if check:
             return code, sha
         if code not in active and code not in archived and not target.exists() and not retired.exists():

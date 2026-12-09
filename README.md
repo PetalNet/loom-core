@@ -47,7 +47,7 @@ The [Phase 1 CI job](https://github.com/PetalNet/loom-core/actions/runs/46983524
 
 ## Build
 
-loom-web deploys itself. Each green `web.yml` run on main uploads the built site and attests its provenance; a timer on .14 pulls the newest one, verifies the attestation came from this repository's main, and swaps it in with one symlink rename (#292, PetalNet/petalnet-infra `scripts/loom-web-deploy`, which also has the rollback command). Nobody builds or copies a site by hand.
+loom-web deploys itself. On main, `ci.yml`'s `web` job uploads the built site and its `attest` job attests it once the analyzer and tests pass; a timer on .14 pulls the newest one, verifies the attestation came from this repository's main, and swaps it in with one symlink rename (#292, PetalNet/petalnet-infra `scripts/loom-web-deploy`, which also has the rollback command). Nobody builds or copies a site by hand.
 
 The browser's Rust console defaults to warnings and errors. Reload with `?debug=1` for Loom diagnostics. For Matrix SDK INFO logs (including every sync), opt in with `?debugRust=1`. Remove the parameters and reload to return to WARN. The same Rust filter applies to both Flutter renderers.
 
