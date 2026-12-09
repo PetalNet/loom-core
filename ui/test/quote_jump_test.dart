@@ -76,7 +76,9 @@ void main() {
     );
   }
 
-  testWidgets("a reply right under its original shows no quote", (t) async {
+  // The thread line is the only reply marker (Eli 12-09): a quote shows
+  // only when no line can reach the original.
+  testWidgets("a reply the line reaches shows no quote", (t) async {
     final inGroup = group.routes.first.roomId;
     final groupReply = event(
       "reply",
@@ -91,6 +93,9 @@ void main() {
       event("between", inRoom: inGroup),
       groupReply,
     ], who: group);
+    await t.pumpAndSettle();
+    check(find.text("quoted text")).findsNothing();
+    await show(t, [event("between", inRoom: inGroup), groupReply], who: group);
     await t.pumpAndSettle();
     check(find.text("quoted text")).findsOne();
   });

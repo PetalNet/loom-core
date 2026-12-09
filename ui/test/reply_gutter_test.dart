@@ -33,11 +33,11 @@ void main() {
       ], gutter: (e) => e.delivery == Delivery.received,
           ringed: (e) => e.delivery == Delivery.sent);
 
-  const start = (into: false, onward: true, hook: true);
-  const branch = (into: true, onward: true, hook: true);
-  const pass = (into: true, onward: true, hook: false);
-  const end = (into: true, onward: false, hook: true);
-  const none = (into: false, onward: false, hook: false);
+  const start = (into: false, onward: true, hook: true, joined: false);
+  const branch = (into: true, onward: true, hook: true, joined: true);
+  const pass = (into: true, onward: true, hook: false, joined: false);
+  const end = (into: true, onward: false, hook: true, joined: true);
+  const none = (into: false, onward: false, hook: false, joined: false);
   test("shared originals and chains keep each participating bubble hooked", () {
     check(
       lines([null, 0, null, 0, 3]),
@@ -48,14 +48,17 @@ void main() {
     check(lines([null, null, 1, 0])).deepEquals([none, start, end, none]);
   });
 
-  test("a line never hooks into your own bubbles on the far side", () {
+  test("your replies join the line; a crossing reply keeps its quote", () {
     // Parker's chat: you reply to yourself past one of your own messages,
-    // then they reply to that reply and to your middle message. Your
-    // replies keep their quotes; their first reply starts at a ring on
-    // yours, and the later one would cross it, so it keeps its quote.
+    // then they reply to that reply and to your middle message. Your reply
+    // joins the line (Eli 12-09: the line is the only reply marker) and
+    // theirs carries on from it; the later one would cross your middle
+    // message's run, so it keeps its quote.
     check(lines([null, null, 0, 2, null, 1], own: {0, 1, 2})).deepEquals([
-      none, none, start, end, none, none,
+      start, pass, branch, end, none, none,
     ]);
+    // Back and forth: your newest reply ends the line.
+    check(lines([null, 0], own: {1})).deepEquals([start, end]);
     // Their replies to each other still join across your message.
     check(lines([null, null, 0], own: {1})).deepEquals([start, pass, end]);
   });

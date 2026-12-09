@@ -542,17 +542,18 @@ class _ReplyDrag extends HorizontalDragGestureRecognizer {
   }
 }
 
-typedef ReplyLine = ({bool into, bool onward, bool hook});
+/// [joined]: the line reaches this bubble from the message it replies to,
+/// so the line alone marks the reply and the bubble needs no quote pill.
+typedef ReplyLine = ({bool into, bool onward, bool hook, bool joined});
 
 /// One gutter lane, in timeline order. Extend a drawn thread at any of
 /// its hooked bubbles, never at a row it only passes behind. When two
 /// unrelated spans compete for the lane, keep the first completed span;
-/// the other reply can still navigate via its quote. A span joins only
-/// bubbles that sit beside the gutter ([gutter]), except that a reply
-/// beside it may start at one of your bubbles on the far side ([ringed]),
-/// where the line loops once as it passes (threadcont, Parker 12-03). A line
-/// behind a bubble with no face column would hook into nothing, so those
-/// replies keep their quote instead.
+/// the other reply keeps its quote pill. A span joins bubbles that sit
+/// beside the gutter ([gutter]) and your bubbles on the far side
+/// ([ringed]), where the line loops as it passes or hooks into your newest
+/// reply (threadcont, threadsend1). The line is the only reply marker
+/// (Eli 12-09), so a reply keeps its pill only when no line reaches it.
 List<ReplyLine> nearbyReplyLines(
   List<Event> events, {
   required bool Function(Event) gutter,
@@ -562,6 +563,7 @@ List<ReplyLine> nearbyReplyLines(
     into: false,
     onward: false,
     hook: false,
+    joined: false,
   ));
   var start = 0;
   var end = -1;
@@ -570,7 +572,7 @@ List<ReplyLine> nearbyReplyLines(
     final original = event.reply?.eventId;
     if (original == null ||
         event.delivery == Delivery.system ||
-        !gutter(event)) {
+        !gutter(event) && !(ringed?.call(event) ?? false)) {
       continue;
     }
     for (var a = b - 1; a >= 0 && b - a <= 6; a--) {
@@ -588,6 +590,7 @@ List<ReplyLine> nearbyReplyLines(
           into: old.into || k > a,
           onward: old.onward || k < b,
           hook: old.hook || k == a || k == b,
+          joined: old.joined || k == b,
         );
       }
       break;
@@ -597,11 +600,12 @@ List<ReplyLine> nearbyReplyLines(
 }
 
 /// The Chats thread line (locked 00:39): a 2.75 dp gutter stroke in the
-/// outline-variant colour joining a quoted reply to its original. [into]
+/// mocks' muted tone (outline at 60%) joining a quoted reply to its original. [into]
 /// means the line enters from the item above, [onward] that it leaves
 /// below. Where it starts it curves in from the bubble; where it ends it
 /// hooks toward it; at a [ring], one of your bubbles on the far side, the
-/// line loops once instead. [x] is the stroke's position from the start edge,
+/// line loops once instead, or, when that bubble is your newest reply and
+/// nothing continues, ends in threadsend1's hook into it. [x] is the stroke's position from the start edge,
 /// [reach] how far the curve reaches toward the bubble, and [gap] the
 /// spacing above this item that the line has to bridge.
 class ThreadLine extends HookWidget {
@@ -662,7 +666,7 @@ class ThreadLine extends HookWidget {
       return face.localToGlobal(face.size.bottomCenter(Offset.zero), ancestor: row).dy;
     }, [from]);
     return CustomPaint(
-    painter: !into && !onward
+    painter: !into && !onward && !(ring && from != null)
         ? null
         : _ThreadPainter(
             into: into,
@@ -670,11 +674,17 @@ class ThreadLine extends HookWidget {
             hook: hook,
             ring: ring,
             start: from == null ? null : start,
-            bubbleCenter: hook ? center : null,
+            bubbleCenter: hook || ring ? center : null,
             x: x,
             reach: reach,
             gap: gap,
-            color: Theme.of(c).colorScheme.outlineVariant,
+            // The mocks' line: the outline tone at 60% (threadcont fades the
+            // whole layer to .6), flattened onto the background so the
+            // strokes of neighbouring rows don't darken where they meet.
+            color: Color.alphaBlend(
+              Theme.of(c).colorScheme.outline.withValues(alpha: .6),
+              Theme.of(c).colorScheme.surface,
+            ),
             rtl: Directionality.of(c) == TextDirection.rtl,
           ),
     child: buildRow(key),
@@ -721,22 +731,45 @@ class _ThreadPainter extends CustomPainter {
       ..strokeJoin = StrokeJoin.round
       ..style = PaintingStyle.stroke;
     final path = Path();
+    if (ring && (hook || !into && !onward)) {
+      // One of your bubbles across the way, ported from the locked thread
+      // mocks (Parker 12-03 00:39), where y is the bubble's centre: the
+      // run stops 8 above it, then the line loops once and carries on
+      // (threadcont), or hooks into it when it's the newest (threadsend1).
+      final top = start?.call();
+      if (into) {
+        path
+          ..moveTo(px, -gap)
+          ..lineTo(px, mid - 8);
+      } else if (top != null) {
+        // From the face beside your reply's pill.
+        path.moveTo(px, top + 4 < mid - 8 ? top + 4 : mid - 8);
+        if (top + 4 < mid - 8) path.lineTo(px, mid - 8);
+      } else if (onward) {
+        // Your message starts the thread: the line reaches up to it with
+        // the same hook, turned over (selfreply).
+        path
+          ..moveTo(px + dir * 13, mid)
+          ..cubicTo(px + dir * 3, mid, px, mid + 2, px, mid + 8)
+          ..lineTo(px, size.height);
+        canvas.drawPath(path, paint);
+        return;
+      } else {
+        return;
+      }
+      if (onward) {
+        path
+          ..cubicTo(px, mid + 4, px + dir * 10, mid + 6, px + dir * 10, mid - 1)
+          ..cubicTo(px + dir * 10, mid - 8, px - dir, mid - 6, px, mid + 3)
+          ..lineTo(px, size.height);
+      } else {
+        path.cubicTo(px, mid - 2, px + dir * 3, mid, px + dir * 13, mid);
+      }
+      canvas.drawPath(path, paint);
+      return;
+    }
     if (into) {
       path.moveTo(px, -gap);
-    } else if (ring) {
-      // Passes your bubble across the way: the line itself loops once,
-      // ported from the locked threadcont mock's path (Parker 12-03 00:39),
-      // where y is the bubble's centre and the run stops 8 above it.
-      if (start?.call() case final top? when top + 4 < mid - 8) {
-        path
-          ..moveTo(px, top + 4)
-          ..lineTo(px, mid - 8);
-      } else {
-        path.moveTo(px, mid - 8);
-      }
-      path
-        ..cubicTo(px, mid + 4, px + dir * 10, mid + 6, px + dir * 10, mid - 1)
-        ..cubicTo(px + dir * 10, mid - 8, px - dir, mid - 6, px, mid + 3);
     } else {
       // Starts at the original: curve in from beside its bubble.
       path
