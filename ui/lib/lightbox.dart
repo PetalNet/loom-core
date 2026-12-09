@@ -68,8 +68,8 @@ class Lightbox extends HookWidget {
     required ValueChanged<Event> onReact,
   }) => Navigator.of(c, rootNavigator: true).push(
     PageRouteBuilder<void>(
-      transitionDuration: motion(c),
-      reverseTransitionDuration: motion(c),
+      transitionDuration: c.motion,
+      reverseTransitionDuration: c.motion,
       pageBuilder: (_, _, _) => Lightbox(
         session: session,
         items: items,
@@ -129,9 +129,9 @@ class Lightbox extends HookWidget {
       bindings: {
         const SingleActivator(LogicalKeyboardKey.escape): close,
         const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
-            pager.previousPage(duration: motion(c), curve: Curves.ease),
+            pager.previousPage(duration: c.motion, curve: Curves.ease),
         const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
-            pager.nextPage(duration: motion(c), curve: Curves.ease),
+            pager.nextPage(duration: c.motion, curve: Curves.ease),
       },
       child: Focus(
         autofocus: true,
@@ -186,7 +186,7 @@ class Lightbox extends HookWidget {
                   right: 0,
                   child: AnimatedOpacity(
                     opacity: zoomed ? 0 : 1,
-                    duration: motion(c),
+                    duration: c.motion,
                     child: IgnorePointer(
                       ignoring: zoomed,
                       child: ColoredBox(
@@ -284,7 +284,7 @@ class Lightbox extends HookWidget {
                   bottom: 16,
                   child: AnimatedOpacity(
                     opacity: zoomed ? 0 : 1,
-                    duration: motion(c),
+                    duration: c.motion,
                     child: IgnorePointer(
                       ignoring: zoomed,
                       child: Column(
@@ -297,7 +297,7 @@ class Lightbox extends HookWidget {
                               current: page.value,
                               onPick: (i) => pager.animateToPage(
                                 i,
-                                duration: motion(c),
+                                duration: c.motion,
                                 curve: Curves.ease,
                               ),
                             ),
@@ -315,7 +315,7 @@ class Lightbox extends HookWidget {
                                   i++
                                 )
                                   AnimatedContainer(
-                                    duration: motion(c),
+                                    duration: c.motion,
                                     width: i == math.min(page.value, 8)
                                         ? 16
                                         : 6,
@@ -655,7 +655,7 @@ class _Photo extends HookConsumerWidget {
     final ctrl = useTransformationController();
     final tick = useSingleTickerProvider();
     final anim = useMemoized(
-      () => AnimationController(vsync: tick, duration: motion(c)),
+      () => AnimationController(vsync: tick, duration: c.motion),
     );
     useEffect(() => anim.dispose, const []);
     final tap = useRef<Offset>(Offset.zero);
@@ -1099,7 +1099,7 @@ class _Player extends HookWidget {
                     if (v.isInitialized)
                       AnimatedOpacity(
                         opacity: v.isPlaying ? 0 : 1,
-                        duration: motion(c),
+                        duration: c.motion,
                         child: Container(
                           width: 56,
                           height: 56,

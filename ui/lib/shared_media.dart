@@ -49,8 +49,7 @@ class SharedMediaPage extends ConsumerWidget {
                     button: true,
                     label: label,
                     child: InkWell(
-                      onTap: () => go<void>(
-                        c,
+                      onTap: () => c.openPage<void>(
                         Scaffold(
                           appBar: AppBar(title: Text(label)),
                           body: Center(

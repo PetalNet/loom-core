@@ -145,7 +145,7 @@ class _VerifyStep extends HookWidget {
                       onPressed: busy.value
                           ? null
                           : () async {
-                              if (await showVerification(c, verification) && c.mounted) {
+                              if (await c.showVerification(verification) && c.mounted) {
                                 await onDone();
                               }
                             },

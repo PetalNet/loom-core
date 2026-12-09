@@ -102,7 +102,7 @@ Future<MessageChoice?> showMessageMenu(
   barrierDismissible: true,
   barrierLabel: "Close message menu",
   barrierColor: Colors.transparent,
-  transitionDuration: motion(context),
+  transitionDuration: context.motion,
   pageBuilder: (c, _, _) =>
       _MessageMenu(event: event, own: own, from: from, reactions: reactions),
   transitionBuilder: (c, a, _, child) =>

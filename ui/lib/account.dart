@@ -41,14 +41,14 @@ class SettingsPage extends ConsumerWidget {
               SettingsRow(
                 "Device verification",
                 detail: "Device, key backup and recovery",
-                onTap: () => go<void>(c, VerificationPage(session: session)),
+                onTap: () => c.openPage<void>(VerificationPage(session: session)),
               ),
               if (preview)
                 SettingsRow(
                   "Preview sign-in",
                   detail: "Beeper email code",
                   onTap: () async {
-                    final s = await go<LoomSession>(c, const LoginPage());
+                    final s = await c.openPage<LoomSession>(const LoginPage());
                     if (s != null && c.mounted) {
                       ref.read(accountProvider.notifier).replace(s);
                     }
@@ -107,7 +107,7 @@ class SettingsPage extends ConsumerWidget {
                   SettingsRow(
                     n.label,
                     leading: Mark(n, size: 28),
-                    onTap: () => go<void>(c, NetworkPage(n)),
+                    onTap: () => c.openPage<void>(NetworkPage(n)),
                   ),
               ],
             ),
@@ -127,7 +127,7 @@ class SettingsPage extends ConsumerWidget {
                 !preview
                     ? (kIsWeb ? "Loom for web" : "Loom for Android")
                     : "Loom  /  UI preview",
-                style: type(12, FontWeight.w500, muted(c)),
+                style: type(12, FontWeight.w500, c.muted),
               ),
             ),
           ],
@@ -357,8 +357,7 @@ class _VerificationState extends State<VerificationPage> {
                       onPressed: busy
                           ? null
                           : () async {
-                              if (await showVerification(
-                                    c,
+                              if (await c.showVerification(
                                     verification,
                                   ) &&
                                   mounted) {
@@ -662,7 +661,7 @@ class LoginPage extends HookWidget {
                         : beeper.value
                         ? "Continue with your Beeper email address."
                         : "Use your Matrix account.",
-                    style: type(16, FontWeight.w400, muted(c)),
+                    style: type(16, FontWeight.w400, c.muted),
                   ),
                   const SizedBox(height: 32),
                   if (!beeper.value) ...[
@@ -737,7 +736,7 @@ class LoginPage extends HookWidget {
                       padding: const EdgeInsets.only(bottom: 16),
                       child: Text(
                         note.value!,
-                        style: type(13, FontWeight.w400, muted(c)),
+                        style: type(13, FontWeight.w400, c.muted),
                       ),
                     ),
                   FilledButton(
@@ -796,7 +795,7 @@ class LoginPage extends HookWidget {
                         Icon(
                           Symbols.science_rounded,
                           size: 16,
-                          color: muted(c),
+                          color: c.muted,
                         ),
                         const SizedBox(width: 8),
                         Expanded(
@@ -804,7 +803,7 @@ class LoginPage extends HookWidget {
                             verify
                                 ? "Use 123456 in this preview."
                                 : "UI preview. No email will be sent.",
-                            style: type(13, FontWeight.w400, muted(c)),
+                            style: type(13, FontWeight.w400, c.muted),
                           ),
                         ),
                       ],

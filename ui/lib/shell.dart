@@ -7,11 +7,9 @@ import "inbox.dart";
 import "providers.dart";
 import "style.dart";
 
-/// M3's expanded width class: from here on the inbox and the conversation sit
-/// side by side. Narrower windows (phones, or a desktop browser resized narrow
-/// for testing) get the phone UI.
-const wide = 840.0;
-bool isWide(BuildContext c) => MediaQuery.sizeOf(c).width >= wide;
+// Until #291 lands, conversation.dart imports this form from here; #296
+// step 10.7 removes it.
+bool isWide(BuildContext c) => c.isWide;
 
 /// Desktop and web layout D (locked 12-02 20:40): a tonal sidebar, square and
 /// flush to the window edges, holding the phone inbox; the conversation flat
@@ -26,7 +24,7 @@ class Shell extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final width = useState<double>(384);
     final sidebarNav = useMemoized(GlobalKey<NavigatorState>.new);
-    final expanded = isWide(context);
+    final expanded = context.isWide;
     final self = ModalRoute.of(context);
     // Widening the window folds pages the phone UI pushed above the shell back
     // into it: the open chat is already the selection, so it shows in the pane.

@@ -16,7 +16,6 @@ import "chat_menu.dart";
 import "conversation.dart";
 import "photo.dart";
 import "providers.dart";
-import "shell.dart";
 import "style.dart";
 import "web_notify.dart";
 
@@ -61,10 +60,9 @@ class Inbox extends HookConsumerWidget {
         personId: p.id,
         roomId: room,
       ));
-      if (isWide(c)) return;
+      if (c.isWide) return;
       unawaited(
-        go<void>(
-          c,
+        c.openPage<void>(
           Conversation(
             session: session,
             person: p,
@@ -77,8 +75,7 @@ class Inbox extends HookConsumerWidget {
 
     void directory(String title) {
       unawaited(
-        go<void>(
-          c,
+        c.openPage<void>(
           DirectoryPage(
             title: title,
             session: session,
@@ -186,8 +183,7 @@ class Inbox extends HookConsumerWidget {
     }) async {
       final box = at.findRenderObject()! as RenderBox;
       final origin = box.localToGlobal(Offset.zero);
-      final picked = await showChatMenu(
-        c,
+      final picked = await c.showChatMenu(
         row: r,
         lifted: lifted,
         // A grid tile lifts as a full-width row at the tile's top.
@@ -210,8 +206,7 @@ class Inbox extends HookConsumerWidget {
         if (picked == ChatAction.split) return await people.split(r.contact);
         if (picked == ChatAction.combine) {
           if (!c.mounted) return;
-          final other = await go<Contact>(
-            c,
+          final other = await c.openPage<Contact>(
             DirectoryPage(
               title: "Combine ${r.contact.name} with",
               session: session,
@@ -299,7 +294,7 @@ class Inbox extends HookConsumerWidget {
                     IconButton(
                       tooltip: "Account and Settings",
                       onPressed: () =>
-                          _openSettings(c, SettingsPage(session: session)),
+                          c._openSettings(SettingsPage(session: session)),
                       icon: AccountPhoto(session: session, size: 24),
                     ),
                   ],
@@ -444,7 +439,7 @@ class Inbox extends HookConsumerWidget {
                                         style: type(
                                           12,
                                           FontWeight.w400,
-                                          muted(c),
+                                          c.muted,
                                         ),
                                       ),
                                   ],
@@ -461,7 +456,7 @@ class Inbox extends HookConsumerWidget {
                       padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
                       child: Text(
                         "Recent",
-                        style: type(14, FontWeight.w500, muted(c)),
+                        style: type(14, FontWeight.w500, c.muted),
                       ),
                     ),
                   ),
@@ -553,7 +548,7 @@ class Inbox extends HookConsumerWidget {
                 child: _Toolbar(
                   selected: filter.value,
                   onSearch: () =>
-                      go<void>(c, Inbox(session: session, search: true)),
+                      c.openPage<void>(Inbox(session: session, search: true)),
                   onSelect: (name) {
                     ref.read(preferencesProvider.notifier).tick();
                     if (scroll.hasClients) scroll.jumpTo(0);
@@ -699,7 +694,7 @@ class _InboxRow extends HookWidget {
       onPointerCancel: (_) => pressed.value = false,
       child: AnimatedScale(
         scale: pressed.value && !MediaQuery.disableAnimationsOf(c) ? 0.985 : 1,
-        duration: motion(c),
+        duration: c.motion,
         curve: Curves.easeOutBack,
         // M3 two-line list item, per the mocks: 72 dp, 40 dp avatar, 16/24
         // insets; unread is a bold name, a primary time and a primary count
@@ -982,7 +977,7 @@ class _Toolbar extends StatelessWidget {
                             borderRadius: BorderRadius.circular(19),
                             onTap: () => onSelect(name),
                             child: AnimatedContainer(
-                              duration: motion(c),
+                              duration: c.motion,
                               curve: Curves.easeOutCubic,
                               width: name == selected ? 112 : 42,
                               height: 38,
@@ -1107,7 +1102,7 @@ class DirectoryPage extends HookConsumerWidget {
             IconButton(
               tooltip: "Settings",
               icon: const Icon(Symbols.tune_rounded),
-              onPressed: () => _openSettings(c, settings!),
+              onPressed: () => c._openSettings(settings!),
             ),
         ],
       ),
@@ -1140,7 +1135,7 @@ class DirectoryPage extends HookConsumerWidget {
                 title: Text(p.name, style: type(17, FontWeight.w500)),
                 subtitle: Text(
                   p.routes.map((r) => r.network.label).join("  ·  "),
-                  style: type(13, FontWeight.w400, muted(c)),
+                  style: type(13, FontWeight.w400, c.muted),
                 ),
                 trailing: const Icon(Symbols.chevron_right_rounded, size: 20),
                 onTap: () {
@@ -1170,11 +1165,13 @@ class DirectoryPage extends HookConsumerWidget {
   }
 }
 
-void _openSettings(BuildContext c, Widget page) {
-  if (GoRouter.maybeOf(c) case final router?) {
-    router.go("/settings");
-  } else {
-    unawaited(go<void>(c, page));
+extension on BuildContext {
+  void _openSettings(Widget page) {
+    if (GoRouter.maybeOf(this) case final router?) {
+      router.go("/settings");
+    } else {
+      unawaited(openPage<void>(page));
+    }
   }
 }
 

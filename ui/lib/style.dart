@@ -42,9 +42,61 @@ const figures = TextStyle(
   fontFamily: textFamily,
   fontFeatures: [FontFeature.tabularFigures()],
 );
-bool dark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
-Color muted(BuildContext c) => Theme.of(c).colorScheme.onSurfaceVariant;
-Color plate(BuildContext c) => Theme.of(c).colorScheme.surfaceContainer;
+/// M3's expanded width class: from here on the inbox and the conversation sit
+/// side by side. Narrower windows (phones, or a desktop browser resized narrow
+/// for testing) get the phone UI.
+const wide = 840.0;
+
+/// Theme and layout facts read from a context, such as `c.muted`.
+extension LoomContext on BuildContext {
+  bool get dark => Theme.of(this).brightness == Brightness.dark;
+  Color get muted => Theme.of(this).colorScheme.onSurfaceVariant;
+  Color get plate => Theme.of(this).colorScheme.surfaceContainer;
+
+  /// A desktop-like screen with a pointer that hovers: not a phone or tablet
+  /// (on the web, defaultTargetPlatform is the browser's OS), and not a
+  /// phone-width window.
+  bool get canHover =>
+      defaultTargetPlatform != TargetPlatform.android &&
+      defaultTargetPlatform != TargetPlatform.iOS &&
+      MediaQuery.sizeOf(this).width >= 600;
+
+  Duration get motion => MediaQuery.disableAnimationsOf(this)
+      ? Duration.zero
+      : const Duration(milliseconds: 180);
+
+  /// At least [wide]: the inbox and the conversation side by side.
+  bool get isWide => MediaQuery.sizeOf(this).width >= wide;
+
+  /// Pushes [page] with Loom's fade-and-scale route.
+  Future<T?> openPage<T>(Widget page) => Navigator.of(this).push<T>(
+    PageRouteBuilder<T>(
+      transitionDuration: MediaQuery.disableAnimationsOf(this)
+          ? Duration.zero
+          : const Duration(milliseconds: 220),
+      reverseTransitionDuration: motion,
+      pageBuilder: (_, _, _) => page,
+      transitionsBuilder: (_, a, _, child) => FadeTransition(
+        opacity: CurvedAnimation(parent: a, curve: Curves.fastOutSlowIn),
+        child: ScaleTransition(
+          scale: Tween<double>(
+            begin: .97,
+            end: 1,
+          ).animate(CurvedAnimation(parent: a, curve: Curves.easeOutBack)),
+          child: child,
+        ),
+      ),
+    ),
+  );
+}
+
+// Until #291 lands, conversation.dart and message_parts.dart still call these
+// forms; #296 step 10.1 to 10.5 removes them, one box each.
+Color muted(BuildContext c) => c.muted;
+Color plate(BuildContext c) => c.plate;
+bool canHover(BuildContext c) => c.canHover;
+Duration motion(BuildContext c) => c.motion;
+Future<T?> go<T>(BuildContext c, Widget page) => c.openPage<T>(page);
 
 /// A person's colour for their name, quotes and reactions.
 const _nameHues = [
@@ -500,14 +552,6 @@ TextStyle type(
   FontWeight weight = FontWeight.w400,
   Color? color,
 ]) => TextStyle(fontSize: size, fontWeight: weight, color: color, height: 1.24);
-/// A desktop-like screen with a pointer that hovers: not a phone or tablet
-/// (on the web, defaultTargetPlatform is the browser's OS), and not a
-/// phone-width window.
-bool canHover(BuildContext c) =>
-    defaultTargetPlatform != TargetPlatform.android &&
-    defaultTargetPlatform != TargetPlatform.iOS &&
-    MediaQuery.sizeOf(c).width >= 600;
-
 /// A message bubble's text: 16 px on 21 px lines, and its padding, which
 /// with one line make Beeper's 41 dp bubble (Parker 12-08).
 TextStyle bubbleText(Color color) =>
@@ -516,28 +560,6 @@ const bubblePadding = EdgeInsets.symmetric(horizontal: 14, vertical: 10);
 
 String clock(DateTime t) =>
     '${t.hour % 12 == 0 ? 12 : t.hour % 12}:${t.minute.toString().padLeft(2, '0')}';
-Duration motion(BuildContext c) => MediaQuery.disableAnimationsOf(c)
-    ? Duration.zero
-    : const Duration(milliseconds: 180);
-Future<T?> go<T>(BuildContext c, Widget page) => Navigator.of(c).push<T>(
-  PageRouteBuilder<T>(
-    transitionDuration: MediaQuery.disableAnimationsOf(c)
-        ? Duration.zero
-        : const Duration(milliseconds: 220),
-    reverseTransitionDuration: motion(c),
-    pageBuilder: (_, _, _) => page,
-    transitionsBuilder: (_, a, _, child) => FadeTransition(
-      opacity: CurvedAnimation(parent: a, curve: Curves.fastOutSlowIn),
-      child: ScaleTransition(
-        scale: Tween<double>(
-          begin: .97,
-          end: 1,
-        ).animate(CurvedAnimation(parent: a, curve: Curves.easeOutBack)),
-        child: child,
-      ),
-    ),
-  ),
-);
 
 class Section extends StatelessWidget {
   const new(this.label, {this.detail, super.key});
@@ -548,14 +570,14 @@ class Section extends StatelessWidget {
     padding: const EdgeInsets.fromLTRB(20, 20, 20, 10),
     child: Row(
       children: [
-        Text(label, style: type(13, FontWeight.w600, muted(c))),
+        Text(label, style: type(13, FontWeight.w600, c.muted)),
         const SizedBox(width: 12),
         const Spacer(),
         if (detail != null) ...[
           const SizedBox(width: 12),
           Text(
             detail!,
-            style: type(12, FontWeight.w400, muted(c)).merge(figures),
+            style: type(12, FontWeight.w400, c.muted).merge(figures),
           ),
         ],
       ],
@@ -592,7 +614,7 @@ class Mark extends StatelessWidget {
   final bool element;
   @override
   Widget build(BuildContext c) {
-    final badge = dark(c) ? net.darkBadge ?? net.badge : net.badge;
+    final badge = c.dark ? net.darkBadge ?? net.badge : net.badge;
     return Semantics(
       label: element ? "Element" : net.label,
       image: true,
@@ -723,7 +745,7 @@ class Avatar extends ConsumerWidget {
                         session: session,
                         source: source,
                         size: size,
-                        fallback: _initial(c, p, size),
+                        fallback: _initial(p, size),
                       )
                     : photo != null
                     ? Image.asset(
@@ -732,7 +754,7 @@ class Avatar extends ConsumerWidget {
                         height: size,
                         fit: BoxFit.cover,
                       )
-                    : _initial(c, p, size),
+                    : _initial(p, size),
               ),
             ),
           if (badges && nets.isNotEmpty)
@@ -900,7 +922,7 @@ class _FaceStack extends StatelessWidget {
 /// Number-only contacts get a person, not "+" (review
 /// 12-03); small avatars take one letter so it stays
 /// clear of the badge.
-Widget _initial(BuildContext c, Contact p, double size) =>
+Widget _initial(Contact p, double size) =>
     p.kind == Kind.chats && !RegExp(r"^[+\d\s().-]*$").hasMatch(p.name)
     ? Text(
         p.name

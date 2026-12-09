@@ -51,7 +51,7 @@ class MatrixPhoto extends HookConsumerWidget {
           );
     if (cached) return photo!;
     return AnimatedSwitcher(
-      duration: motion(c) == Duration.zero
+      duration: c.motion == Duration.zero
           ? Duration.zero
           : const Duration(milliseconds: 200),
       child: photo ?? KeyedSubtree(key: const ValueKey(0), child: fallback),
