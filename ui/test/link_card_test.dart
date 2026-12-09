@@ -3,6 +3,7 @@ import "dart:convert";
 import "package:checks/checks.dart";
 import "package:flutter_checks/flutter_checks.dart";
 import "package:flutter_test/flutter_test.dart";
+import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:http/http.dart" as http;
 import "package:http/testing.dart";
 import "package:loom_ui_shell/body_text.dart";
@@ -60,14 +61,16 @@ void main() {
   Future<void> show(WidgetTester t, String url, {required bool whole}) =>
       t.runAsync(() async {
         await t.pumpWidget(
-          MaterialApp(
-            home: Scaffold(
-              body: LinkCard(
-                session: MockLoom(),
-                uri: Uri.parse(url),
-                whole: whole,
-                own: false,
-                bubble: const Text("bubble"),
+          ProviderScope(
+            child: MaterialApp(
+              home: Scaffold(
+                body: LinkCard(
+                  session: MockLoom(),
+                  uri: Uri.parse(url),
+                  whole: whole,
+                  own: false,
+                  bubble: const Text("bubble"),
+                ),
               ),
             ),
           ),
@@ -114,14 +117,16 @@ void main() {
   ) async {
     await t.runAsync(() async {
       await t.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: LinkCard(
-              session: _Redirecting(),
-              uri: Uri.parse("https://share.google/x7Kq2"),
-              whole: true,
-              own: false,
-              bubble: const Text("bubble"),
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: LinkCard(
+                session: _Redirecting(),
+                uri: Uri.parse("https://share.google/x7Kq2"),
+                whole: true,
+                own: false,
+                bubble: const Text("bubble"),
+              ),
             ),
           ),
         ),
@@ -143,14 +148,16 @@ void main() {
   ) async {
     await t.runAsync(() async {
       await t.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: LinkCard(
-              session: _Lookalike(),
-              uri: Uri.parse("https://bit.ly/3xAa"),
-              whole: true,
-              own: false,
-              bubble: const Text("bubble"),
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: LinkCard(
+                session: _Lookalike(),
+                uri: Uri.parse("https://bit.ly/3xAa"),
+                whole: true,
+                own: false,
+                bubble: const Text("bubble"),
+              ),
             ),
           ),
         ),

@@ -3,6 +3,7 @@ import "dart:ui" as ui;
 
 import "package:checks/checks.dart";
 import "package:flutter_test/flutter_test.dart";
+import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:loom_ui_shell/lightbox.dart";
 import "package:loom_ui_shell/mock.dart";
 import "package:loom_ui_shell/style.dart";
@@ -100,17 +101,19 @@ Future<Size> _shown(
   );
   await t.runAsync(() async {
     await t.pumpWidget(
-      MaterialApp(
-        home: Lightbox(
-          session: _Bytes(png),
-          items: [e],
-          initial: 0,
-          sender: (_) => "A",
-          avatar: (_) => const SizedBox(),
-          network: (_) => Network.matrix,
-          reacts: (_) => true,
-          onReply: (_) {},
-          onReact: (_) {},
+      ProviderScope(
+        child: MaterialApp(
+          home: Lightbox(
+            session: _Bytes(png),
+            items: [e],
+            initial: 0,
+            sender: (_) => "A",
+            avatar: (_) => const SizedBox(),
+            network: (_) => Network.matrix,
+            reacts: (_) => true,
+            onReply: (_) {},
+            onReact: (_) {},
+          ),
         ),
       ),
     );

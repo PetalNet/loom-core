@@ -9,14 +9,16 @@
 import "dart:async";
 
 import "package:flutter_hooks/flutter_hooks.dart";
+import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:url_launcher/url_launcher.dart";
 
+import "providers.dart";
 import "style.dart";
 
 /// [bubble] with the card for [uri] under it once the preview loads. A
 /// message that is only the link becomes just the card; without a preview
 /// the bubble's own tappable link stays.
-class LinkCard extends HookWidget {
+class LinkCard extends HookConsumerWidget {
   const new({
     required this.session,
     required this.uri,
@@ -49,14 +51,14 @@ class LinkCard extends HookWidget {
   }
 
   @override
-  Widget build(BuildContext c) {
+  Widget build(BuildContext c, WidgetRef ref) {
     final dark = Theme.of(c).brightness == Brightness.dark;
     final open = useState(false);
+    final preview = ref
+        .watch(linkPreviewProvider(session, uri.toString(), shown: shown))
+        .value;
+    // The tint follows the theme; the preview itself is fetched once.
     final loaded = useMemoized(() async {
-      final preview = await session.linkPreview(
-        url: uri.toString(),
-        shown: shown,
-      );
       if (preview == null) return null;
       var image = preview.image;
       ColorScheme? tint;
@@ -75,7 +77,7 @@ class LinkCard extends HookWidget {
         return null;
       }
       return (preview: preview, image: image, tint: tint);
-    }, [session, uri, shown, dark]);
+    }, [preview, dark]);
     // The bubble alone until it loads: its link is already tappable.
     final data = useFuture(loaded).data;
     if (data == null) return bubble;

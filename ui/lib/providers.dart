@@ -1,4 +1,5 @@
 import "dart:async";
+import "dart:collection";
 import "dart:convert";
 
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
@@ -202,6 +203,74 @@ void _retainSession(Ref ref, LoomSession session) {
   final close = ref.keepAlive().close;
   leases.add(close);
   ref.onDispose(() => leases.remove(close));
+}
+
+/// Keeps a loaded auto-dispose provider for 30 s after its last listener
+/// leaves (#287): scrolling back within that time is instant, and the bytes
+/// of rows long gone are freed. A load still running or failed is dropped
+/// with its last listener, so the next one asks again.
+void _cacheFor(Ref ref) {
+  final link = ref.keepAlive();
+  Timer? timer;
+  ref
+    ..onCancel(() => timer = Timer(const Duration(seconds: 30), link.close))
+    ..onResume(() => timer?.cancel())
+    ..onDispose(() => timer?.cancel());
+}
+
+/// At most 8 media downloads at once; the rest wait their turn, and a row
+/// scrolled away before its turn never asks at all.
+final class _Pool {
+  int running = 0;
+  final waiting = Queue<Completer<void>>();
+}
+
+@Riverpod(keepAlive: true)
+_Pool _mediaPool(Ref ref) => _Pool();
+
+/// A photo, thumbnail or file, shared by every widget showing it. The SDK's
+/// media store (IndexedDB on web, SQLite elsewhere) keeps it across reloads;
+/// this keeps the bytes only while something on screen needs them.
+@Riverpod(retry: noRetry)
+Future<Uint8List> mediaBytes(
+  Ref ref,
+  LoomSession session,
+  String source, {
+  int? width,
+  int? height,
+}) async {
+  final pool = ref.read(_mediaPoolProvider);
+  if (pool.running >= 8) {
+    final turn = Completer<void>();
+    pool.waiting.add(turn);
+    await turn.future;
+  }
+  pool.running++;
+  try {
+    // Scrolled away while waiting: free the turn without downloading.
+    if (!ref.mounted) throw StateError("media no longer shown");
+    final bytes = Uint8List.fromList(
+      await session.mediaBytes(source: source, width: width, height: height),
+    );
+    if (ref.mounted) _cacheFor(ref);
+    return bytes;
+  } finally {
+    pool.running--;
+    if (pool.waiting.isNotEmpty) pool.waiting.removeFirst().complete();
+  }
+}
+
+/// The preview service's card for a link, kept like [mediaBytes].
+@Riverpod(retry: noRetry)
+Future<LinkPreview?> linkPreview(
+  Ref ref,
+  LoomSession session,
+  String url, {
+  String? shown,
+}) async {
+  final preview = await session.linkPreview(url: url, shown: shown);
+  if (ref.mounted) _cacheFor(ref);
+  return preview;
 }
 
 @Riverpod(retry: noRetry)

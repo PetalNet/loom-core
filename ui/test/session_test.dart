@@ -281,14 +281,14 @@ void main() {
   testWidgets("a reply to a photo quotes it with a thumbnail, not an emoji", (
     tester,
   ) async {
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: ReplyQuoteView(
+    await tester.pumpWidget(ProviderScope(child: MaterialApp(home: Scaffold(body: ReplyQuoteView(
       quote: const ReplyQuote(
         eventId: r"$photo", sender: "@ava:example.org", senderName: "Ava",
         body: "📷 Photo",
         media: MediaInfo(source: "launch", filename: "launch.jpg", mimetype: "image/jpeg"),
       ),
       name: "Ava", hue: Colors.blue, session: MockLoom(),
-    ))));
+    )))));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
     await tester.pump();
     check(find.text("Photo")).findsOne();
@@ -329,7 +329,7 @@ void main() {
     );
     var opened = false;
     await tester.pumpWidget(
-      MaterialApp(
+      ProviderScope(child: MaterialApp(
         home: Center(
           child: SizedBox(
             width: 160,
@@ -340,7 +340,7 @@ void main() {
             ),
           ),
         ),
-      ),
+      )),
     );
     check(tester.getSize(find.byType(MediaView))).equals(const Size(160, 120));
     await tester.tap(find.byIcon(Symbols.play_arrow_rounded));
@@ -351,12 +351,12 @@ void main() {
   ) async {
     final s = _LateMedia();
     await tester.pumpWidget(
-      MaterialApp(
+      ProviderScope(child: MaterialApp(
         home: MediaView(
           session: s,
           media: const MediaInfo(source: "photo", filename: "photo.png", mimetype: "image/png"),
         ),
-      ),
+      )),
     );
     await tester.pump();
     check(find.byIcon(Symbols.broken_image_rounded)).findsOne();
