@@ -4,6 +4,7 @@ import "package:flutter/services.dart";
 import "package:flutter_hooks/flutter_hooks.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
 
+import "build_info.dart";
 import "debug.dart";
 import "live.dart";
 import "mock.dart" show beeperLogin, beeperRequestCode;
@@ -106,13 +107,12 @@ class SettingsPage extends ConsumerWidget {
               ],
             ),
             SettingsGroup("About", [
+              SettingsRow("Version", detail: buildLabel),
               SettingsRow(
                 "Open-source licenses",
                 detail: "Flutter packages, Rust crates and fonts in Loom",
-                onTap: () => showLicensePage(
-                  context: c,
-                  applicationName: "Loom",
-                ),
+                onTap: () =>
+                    showLicensePage(context: c, applicationName: "Loom"),
               ),
             ]),
             const SizedBox(height: 12),
@@ -405,9 +405,7 @@ class _VerificationState extends State<VerificationPage> {
     super.debugFillProperties(properties);
     properties
       ..add(DiagnosticsProperty<Future<E2eeStatus>>("status", status))
-      ..add(
-        DiagnosticsProperty<TextEditingController>("keyField", keyField),
-      )
+      ..add(DiagnosticsProperty<TextEditingController>("keyField", keyField))
       ..add(StringProperty("error", error))
       ..add(DiagnosticsProperty<bool>("busy", busy));
   }
@@ -558,9 +556,8 @@ class LoginPage extends HookWidget {
             ),
           );
         } else if (request.value == null) {
-          if (!RegExp(
-            r"^[^@\s]+@[^@\s]+\.[^@\s]+$",
-          ).hasMatch(email.text.trim())) {
+          if (!RegExp(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+              .hasMatch(email.text.trim())) {
             throw const FormatException("Enter an email address.");
           }
           final id = live
@@ -824,8 +821,6 @@ class LoginPage extends HookWidget {
           onSession,
         ),
       )
-      ..add(
-        ObjectFlagProperty<VoidCallback?>.has("onPreview", onPreview),
-      );
+      ..add(ObjectFlagProperty<VoidCallback?>.has("onPreview", onPreview));
   }
 }

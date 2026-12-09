@@ -28,7 +28,12 @@ else
   for file in "${files[@]}"; do cp "$stage/pkg/$file" "$pkg/"; done
 fi
 revision=$(cd "$pkg" && sha256sum "${files[@]}" | sha256sum | cut -d' ' -f1)
-flutter build web --release --wasm --dart-define="LOOM_CORE_REV=$revision"
+# Bake in which build this is (#10): Settings › About shows it and the app
+# compares the commit with the deployed /version.json. The version counts
+# first parents, as the Android release does.
+n=$(git rev-list --first-parent --count HEAD)
+flutter build web --release --wasm --dart-define="LOOM_CORE_REV=$revision" \
+  --build-name "0.1.$n" --build-number "$n" --dart-define="GIT_SHA=$(git rev-parse HEAD)"
 # Flutter also copies any old local web/pkg. Never ship that accidental pair.
 rm -rf build/web/pkg
 mkdir -p "build/web/pkg/$revision"
