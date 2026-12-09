@@ -47,29 +47,22 @@ class Splash extends HookWidget {
   static var _watching = false;
 
   /// On web, fades `web/index.html`'s splash once no [Splash] is left on
-  /// screen and Flutter has drawn eight frames in a row about one vsync
-  /// apart. Right after a new screen builds, Flutter is still catching up
-  /// and shows frames late, so fading at once would flash a half-drawn
-  /// frame. Call once after `runApp`; each splash that goes calls it again.
+  /// screen and Flutter has drawn the real screen twice: the first frame
+  /// lays it out, the second shows it presented. The page's 200 ms fade
+  /// covers a frame that lands late. There is no minimum hold and no wait
+  /// for the formation (#13): waiting for eight steady frames held the
+  /// splash for up to two seconds whenever one frame came late. Call once
+  /// after `runApp`; each splash that goes calls it again.
   static void watchPageSplash() {
     if (_watching || !pageSplashUp()) return;
     _watching = true;
-    Duration? last;
-    var steady = 0;
     var frames = 0;
-    void frame(Duration at) {
+    void frame(Duration _) {
       if (_shown > 0) {
         _watching = false;
         return;
       }
-      final gap = last == null ? null : at - last!;
-      last = at;
-      steady = gap != null && gap < const Duration(milliseconds: 34)
-          ? steady + 1
-          : 0;
-      // A device too slow for eight steady frames still gets the app after
-      // about two seconds of frames.
-      if (steady >= 8 || ++frames >= 120) return pageSplashDone();
+      if (++frames >= 2) return pageSplashDone();
       WidgetsBinding.instance
         ..addPostFrameCallback(frame)
         ..scheduleFrame();
