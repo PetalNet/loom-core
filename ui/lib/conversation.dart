@@ -1379,7 +1379,8 @@ class _ConversationState extends ConsumerState<Conversation> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    p.name,
+                    ref.watch(roomNameProvider(widget.session, route.roomId)) ??
+                        p.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: type(20),

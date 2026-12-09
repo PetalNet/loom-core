@@ -209,7 +209,11 @@ class _Started extends HookConsumerWidget {
                   .contains(NetworkOption.notifications)) {
             return;
           }
-          final (title, body) = noticeText(m);
+          final (title, body) = noticeText(
+            m,
+            room: ref.read(roomNameProvider(s, n.roomId)),
+            direct: room?.isDirect,
+          );
           showNotice(
             title: title,
             body: body,
