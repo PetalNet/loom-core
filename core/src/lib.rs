@@ -1131,12 +1131,12 @@ impl LoomClient {
             backup: format!("{:?}", enc.backups().state()),
             cross_signing_complete: cs.map(|c| c.is_complete()).unwrap_or(false),
             // The SDK always trusts its own device locally, so
-            // `Device::is_verified` is true for every fresh session. Only
-            // the client's verification state says whether this device is
-            // cross-signed by a trusted identity (after recovery or
-            // interactive verification).
-            device_verified: dev.is_some()
-                && enc.verification_state().get() == matrix_sdk::encryption::VerificationState::Verified,
+            // `Device::is_verified` is true for every fresh session. Ask
+            // whether our identity cross-signed it (after recovery or
+            // interactive verification), from the store, as the SDK does:
+            // its `verification_state()` is still Unknown until a startup
+            // task runs, and the unlock step asks before the first sync.
+            device_verified: dev.is_some_and(|d| d.is_cross_signed_by_owner()),
         })
     }
 
