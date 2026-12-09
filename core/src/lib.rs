@@ -271,11 +271,25 @@ pub struct E2eeStatus {
     pub device_verified: bool,
 }
 
+/// Rows the room list must summarize again: rooms a sync or fill touched,
+/// or every room.
+#[derive(Default)]
+struct Stale {
+    all: bool,
+    rooms: std::collections::HashSet<OwnedRoomId>,
+}
+
+/// How often the room list summarizes every room even when nothing marked
+/// them, for rules that depend on the clock.
+const FULL_REFRESH: std::time::Duration = std::time::Duration::from_secs(300);
+
 pub struct LoomClient {
     client: Client,
     data_dir: PathBuf,
     /// Bumped after every sync response; room list subscribers recompute.
     changes: tokio::sync::watch::Sender<u64>,
+    /// The rooms whose row needs summarizing again; see [`Stale`].
+    stale: Arc<Mutex<Stale>>,
     syncing: std::sync::atomic::AtomicBool,
     /// Held around every /sync so the loop and push catch-ups never overlap
     /// (overlapping responses decrypt to-device events twice).
@@ -435,6 +449,7 @@ impl LoomClient {
             client,
             data_dir,
             changes: tokio::sync::watch::channel(0).0,
+            stale: Default::default(),
             syncing: Default::default(),
             sync_lock: Default::default(),
             timelines: Mutex::new(HashMap::new()),
@@ -566,6 +581,7 @@ impl LoomClient {
         }
         let client = self.client.clone();
         let changes = self.changes.clone();
+        let stale = self.stale.clone();
         let lock = self.sync_lock.clone();
         on_state("running".to_owned());
         self.spawn(async move {
@@ -579,7 +595,15 @@ impl LoomClient {
                     client.sync_once(settings.clone()).await
                 };
                 match res {
-                    Ok(_) => {
+                    Ok(res) => {
+                        {
+                            let mut s = stale.lock().unwrap();
+                            let r = &res.rooms;
+                            s.rooms.extend(r.joined.keys().chain(r.left.keys()).chain(r.invited.keys()).chain(r.knocked.keys()).cloned());
+                            // Global account data (m.direct, pin order,
+                            // bridge state) can change any row.
+                            s.all |= !res.account_data.is_empty();
+                        }
                         // A network error disables only that room's queue;
                         // the server is reachable again, so resume it (same
                         // transaction IDs, so nothing is sent twice).
@@ -654,13 +678,32 @@ impl LoomClient {
         let client = self.client.clone();
         let mut changes = self.changes.subscribe();
         let mut notable = client.room_info_notable_update_receiver();
+        let stale = self.stale.clone();
         self.spawn(async move {
             use matrix_sdk_base::RoomInfoNotableUpdateReasons as R;
             let started = Instant::now();
             let mut first = true;
             let mut listening = std::collections::HashSet::new();
+            // Summarizing a room reads its state, tags, m.direct and members
+            // from the store: dozens of IndexedDB round trips on the web,
+            // each through the page's only thread. Redoing every room on
+            // every sync pinned the page for seconds when a backlog of syncs
+            // arrived, such as on returning to a background tab (#100). Only
+            // rooms a change touched are summarized again; a full pass runs
+            // first, on global account data, and every few minutes so
+            // time-based rules (archiving quiet rooms) catch up.
+            let mut rows: HashMap<OwnedRoomId, RoomSummary> = HashMap::new();
+            let mut full_at = started;
             loop {
                 changes.mark_unchanged();
+                let (all, touched) = {
+                    let mut s = stale.lock().unwrap();
+                    let all = std::mem::take(&mut s.all) || rows.is_empty() || full_at.elapsed() > FULL_REFRESH;
+                    (all, std::mem::take(&mut s.rooms))
+                };
+                if all {
+                    full_at = Instant::now();
+                }
                 let latest = client.latest_events().await;
                 let accounts = client.account().account_data_raw("com.beeper.bridge_state".into()).await
                     .ok().flatten().and_then(|raw| raw.deserialize_as::<serde_json::Value>().ok()).unwrap_or_default();
@@ -672,8 +715,18 @@ impl LoomClient {
                     {
                         listening.insert(room.room_id().to_owned());
                     }
-                    out.push(summarize(&room, &accounts).await);
+                    let id = room.room_id();
+                    let row = match rows.get(id) {
+                        Some(row) if !all && !touched.contains(id) => row.clone(),
+                        _ => {
+                            let row = summarize(&room, &accounts).await;
+                            rows.insert(id.to_owned(), row.clone());
+                            row
+                        }
+                    };
+                    out.push(row);
                 }
+                rows.retain(|id, _| out.iter().any(|r| r.id == id.as_str()));
                 let favourites = client.account().account_data_raw(FAVOURITES_ORDER.into()).await
                     .ok().flatten().and_then(|raw| raw.deserialize_as::<serde_json::Value>().ok());
                 apply_favourites_order(&mut out, favourites.as_ref());
@@ -691,12 +744,22 @@ impl LoomClient {
                 on_rooms(out);
                 // After a sync, or when a room's latest event changes (it is
                 // computed in the background, and `fill_preview` fetches it).
+                let mark = |u: &matrix_sdk_base::RoomInfoNotableUpdate| {
+                    stale.lock().unwrap().rooms.insert(u.room_id.clone());
+                };
                 let latest_changed = async {
                     loop {
                         match notable.recv().await {
-                            Ok(u) if u.reasons.contains(R::LATEST_EVENT) => return true,
-                            Ok(_) => {}
-                            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => return true,
+                            Ok(u) => {
+                                mark(&u);
+                                if u.reasons.contains(R::LATEST_EVENT) {
+                                    return true;
+                                }
+                            }
+                            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                                stale.lock().unwrap().all = true;
+                                return true;
+                            }
                             Err(_) => return false,
                         }
                     }
@@ -707,7 +770,9 @@ impl LoomClient {
                         if !open { break }
                         // Coalesce a burst of updates into one rebuild.
                         sleep(std::time::Duration::from_millis(300)).await;
-                        while notable.try_recv().is_ok() {}
+                        while let Ok(u) = notable.try_recv() {
+                            mark(&u);
+                        }
                     }
                 }
             }
@@ -724,6 +789,7 @@ impl LoomClient {
         let room = self.room(room_id)?;
         // Lazy loading skips the member events that name who left.
         if is_alone(&room) && !room.are_members_synced() && room.sync_members().await.is_ok() {
+            self.stale.lock().unwrap().rooms.insert(room.room_id().to_owned());
             self.changes.send_modify(|n| *n += 1);
         }
         // A latest event timestamp alone is not a preview: rooms whose newest
@@ -780,6 +846,7 @@ impl LoomClient {
                 return Ok(());
             }
         };
+        self.stale.lock().unwrap().rooms.insert(room.room_id().to_owned());
         self.changes.send_modify(|n| *n += 1);
         rescue_utds(&self.client, &self.rescued, room.room_id(), &events).await;
         Ok(())
