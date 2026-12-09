@@ -169,9 +169,10 @@ jobs:
 
       - name: Prepare Rust
         run: |
-          # The bridge's pinned toolchain, with clippy, for both crates.
+          # The bridge's pinned toolchain, with clippy and rustfmt, for both
+          # crates.
           toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' app/rust/rust-toolchain.toml)
-          rustup toolchain install "$toolchain" --profile minimal --component clippy
+          rustup toolchain install "$toolchain" --profile minimal --component clippy --component rustfmt
           echo "RUSTUP_TOOLCHAIN=$toolchain" >> "$GITHUB_ENV"
 
       - uses: actions/cache@v4
@@ -185,6 +186,13 @@ jobs:
           restore-keys: |
             rust-check-${{ hashFiles('app/rust/rust-toolchain.toml', 'core/Cargo.lock', 'app/rust/Cargo.lock') }}-
             rust-check-
+
+      # Neither crate is a Cargo workspace, so the vendored ruma crates
+      # under core/vendor are never checked.
+      - name: Check formatting
+        run: |
+          (cd core && cargo fmt --check)
+          (cd app/rust && cargo fmt --check)
 
       - name: Clippy and test the core
         working-directory: core
