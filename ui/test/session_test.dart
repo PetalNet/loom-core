@@ -9,7 +9,6 @@ import "package:hooks_riverpod/experimental/mutation.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:loom_ui_shell/ago.dart";
 import "package:loom_ui_shell/conversation.dart";
-import "package:loom_ui_shell/live.dart";
 import "package:loom_ui_shell/location.dart";
 import "package:loom_ui_shell/main.dart" show LoomApp;
 import "package:loom_ui_shell/message_parts.dart";
@@ -119,8 +118,10 @@ class _DelayedSend extends MockLoom {
       sent.future;
 }
 
-class _Device extends Fake implements LiveSession {
+class _Device extends Fake implements LoomSession, DeviceVerification {
   final status = Completer<E2eeStatus>();
+  @override
+  DeviceVerification get verification => this;
   @override
   Future<E2eeStatus> e2EeStatus() => status.future;
   @override

@@ -3,7 +3,6 @@ import "dart:async";
 import "package:flutter_hooks/flutter_hooks.dart";
 
 import "debug.dart";
-import "live.dart";
 import "style.dart";
 
 /// Verifies this device with another of the account's devices, in a stock3
@@ -12,7 +11,7 @@ import "style.dart";
 /// Returns true when the device ended up verified.
 Future<bool> showVerification(
   BuildContext c,
-  LiveSession session, {
+  DeviceVerification verification, {
   String? incoming,
 }) async =>
     await showModalBottomSheet<bool>(
@@ -21,7 +20,7 @@ Future<bool> showVerification(
       isScrollControlled: true,
       isDismissible: false,
       useRootNavigator: true,
-      builder: (_) => _VerifySheet(session: session, incoming: incoming),
+      builder: (_) => _VerifySheet(verification: verification, incoming: incoming),
     ) ??
     false;
 
@@ -39,19 +38,20 @@ class IncomingVerification extends HookWidget {
     // The newest callback, without restarting the timer when it changes.
     final verified = useRef(onVerified)..value = onVerified;
     useEffect(() {
-      if (s is! LiveSession) return null;
+      final v = s.verification;
+      if (v == null) return null;
       var open = false;
       final t = Timer.periodic(const Duration(seconds: 2), (_) async {
         if (open || !c.mounted) return;
         final String? flow;
         try {
-          flow = await s.resolved?.incomingVerification();
+          flow = await v.incomingVerification();
         } on Object {
           return;
         }
         if (flow == null || !c.mounted || open) return;
         open = true;
-        if (await showVerification(c, s, incoming: flow) && c.mounted) {
+        if (await showVerification(c, v, incoming: flow) && c.mounted) {
           await verified.value();
         }
         open = false;
@@ -73,13 +73,13 @@ class IncomingVerification extends HookWidget {
 }
 
 class _VerifySheet extends HookWidget {
-  const new({required this.session, this.incoming});
-  final LiveSession session;
+  const new({required this.verification, this.incoming});
+  final DeviceVerification verification;
   final String? incoming;
 
   @override
   Widget build(BuildContext c) {
-    final handle = session.ready;
+    final v = verification;
     final flow = useState<String?>(incoming);
     final snap = useState<VerificationSnapshot?>(null);
     final error = useState<String?>(null);
@@ -92,7 +92,7 @@ class _VerifySheet extends HookWidget {
       if (flow.value case final f?) {
         busy.value = true;
         try {
-          await (await handle).verificationAction(flowId: f, action: a);
+          await v.verificationAction(flowId: f, action: a);
         } on Object catch (e) {
           trace("verification: $e");
           error.value = "Verification stopped. Try again.";
@@ -106,9 +106,8 @@ class _VerifySheet extends HookWidget {
       var live = true;
       Future<void> tick() async {
         try {
-          final h = await handle;
-          flow.value ??= await h.requestSelfVerification();
-          final next = await h.verificationState(flowId: flow.value!);
+          flow.value ??= await v.requestSelfVerification();
+          final next = await v.verificationState(flowId: flow.value!);
           if (!live) return;
           snap.value = next;
           if (next.state == "ready" && !started.value) {
@@ -141,8 +140,8 @@ class _VerifySheet extends HookWidget {
         t.cancel();
       };
       // One polling loop for the sheet's life: it reads flow, snap and error
-      // through their notifiers on each tick, and handle never changes.
-      // ignore_keys: act, error.value, flow.value, handle, snap.value
+      // through their notifiers on each tick, and v never changes.
+      // ignore_keys: act, error.value, flow.value, snap.value, v
     }, const []);
 
     final cs = Theme.of(c).colorScheme;
@@ -357,7 +356,7 @@ class _VerifySheet extends HookWidget {
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
     super.debugFillProperties(properties);
     properties
-      ..add(DiagnosticsProperty<LiveSession>("session", session))
+      ..add(DiagnosticsProperty<DeviceVerification>("verification", verification))
       ..add(StringProperty("incoming", incoming));
   }
 }

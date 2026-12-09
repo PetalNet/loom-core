@@ -6,7 +6,6 @@ import "dart:async";
 import "package:flutter_hooks/flutter_hooks.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
 
-import "live.dart";
 import "providers.dart";
 import "splash.dart";
 import "style.dart";
@@ -23,9 +22,9 @@ class VerifyGate extends HookConsumerWidget {
   Widget build(BuildContext c, WidgetRef ref) {
     final s = session;
     final store = ref.watch(deviceSettingsProvider);
-    final dismissed = useState<LiveSession?>(null);
+    final dismissed = useState<LoomSession?>(null);
     final checked = useMemoized(
-      () => s is LiveSession ? s.e2EeStatus() : null,
+      () => s.verification != null ? s.e2EeStatus() : null,
       [s],
     );
     final status = useFuture(checked, preserveState: false);
@@ -50,7 +49,8 @@ class VerifyGate extends HookConsumerWidget {
       // reads, so they stay.
       // ignore_keys: remember, key, store
     }, [s, key, store, status.data, dismissed.value]);
-    if (s is! LiveSession) return child;
+    final verification = s.verification;
+    if (verification == null) return child;
     Future<void> finish() async {
       if (c.mounted) dismissed.value = s;
     }
@@ -61,7 +61,7 @@ class VerifyGate extends HookConsumerWidget {
       key: ObjectKey(s),
       session: s,
       onVerified: finish,
-      child: skip ? child : !status.hasData ? const Splash() : _VerifyStep(session: s, onDone: finish),
+      child: skip ? child : !status.hasData ? const Splash() : _VerifyStep(session: s, verification: verification, onDone: finish),
     );
   }
 
@@ -73,8 +73,9 @@ class VerifyGate extends HookConsumerWidget {
 }
 
 class _VerifyStep extends HookWidget {
-  const new({required this.session, required this.onDone});
-  final LiveSession session;
+  const new({required this.session, required this.verification, required this.onDone});
+  final LoomSession session;
+  final DeviceVerification verification;
   final Future<void> Function() onDone;
 
   @override
@@ -144,7 +145,7 @@ class _VerifyStep extends HookWidget {
                       onPressed: busy.value
                           ? null
                           : () async {
-                              if (await showVerification(c, session) && c.mounted) {
+                              if (await showVerification(c, verification) && c.mounted) {
                                 await onDone();
                               }
                             },
@@ -215,7 +216,8 @@ class _VerifyStep extends HookWidget {
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
     super.debugFillProperties(properties);
     properties
-      ..add(DiagnosticsProperty<LiveSession>("session", session))
+      ..add(DiagnosticsProperty<LoomSession>("session", session))
+      ..add(DiagnosticsProperty<DeviceVerification>("verification", verification))
       ..add(ObjectFlagProperty<Future<void> Function()>.has("onDone", onDone));
   }
 }

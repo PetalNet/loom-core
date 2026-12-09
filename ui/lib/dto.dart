@@ -2,6 +2,7 @@
 export "package:loom_spike/src/rust/api/loom.dart"
     show
         E2eeStatus,
+        InAppNotice,
         MediaInfo,
         PushPreview,
         ReadReceipt,

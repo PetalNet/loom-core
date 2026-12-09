@@ -14,7 +14,7 @@ import "loom.dart";
 import "saved_identity.dart"
     if (dart.library.js_interop) "saved_identity_web.dart";
 
-class LiveSession implements LoomSession {
+class LiveSession implements LoomSession, DeviceVerification {
   new(rust.LoomSession session)
     : resolved = session,
       ready = Future.syncValue(session),
@@ -30,6 +30,7 @@ class LiveSession implements LoomSession {
   }
   rust.LoomSession? resolved;
   Completer<void>? _paint;
+  @override
   void resumeAfterPaint() {
     _paint?.complete();
     _paint = null;
@@ -175,6 +176,30 @@ class LiveSession implements LoomSession {
       ready.then((h) => h.recover(recoveryKey: recoveryKey));
   @override
   Future<E2eeStatus> e2EeStatus() => ready.then((h) => h.e2EeStatus());
+
+  @override
+  DeviceVerification get verification => this;
+
+  @override
+  List<int>? historyProgress() => resolved?.historyProgress();
+
+  @override
+  Future<String?> incomingVerification() =>
+      resolved?.incomingVerification() ?? Future.value();
+
+  @override
+  Future<String> requestSelfVerification() =>
+      ready.then((h) => h.requestSelfVerification());
+
+  @override
+  Future<VerificationSnapshot> verificationState({required String flowId}) =>
+      ready.then((h) => h.verificationState(flowId: flowId));
+
+  @override
+  Future<void> verificationAction({
+    required String flowId,
+    required VerificationAction action,
+  }) => ready.then((h) => h.verificationAction(flowId: flowId, action: action));
   @override
   Future<String?> ownAvatar() => ready.then((h) => h.ownAvatar());
 
@@ -305,6 +330,7 @@ class LiveSession implements LoomSession {
 
   /// Messages to notify about while the app is open (#95). The core
   /// subscribes once per session; every listener shares it.
+  @override
   late final Stream<rust.InAppNotice> notices = (() async* {
     yield* (await ready).notifications();
   })().asBroadcastStream();

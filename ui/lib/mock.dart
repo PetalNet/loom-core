@@ -884,6 +884,16 @@ class MockLoom implements LoomSession, EventAnnotations {
     crossSigningComplete: false,
     deviceVerified: false,
   );
+  // The preview has no other devices, no history to recover, no sync to
+  // hold back and nothing to notify about.
+  @override
+  DeviceVerification? get verification => null;
+  @override
+  List<int>? historyProgress() => null;
+  @override
+  void resumeAfterPaint() {}
+  @override
+  Stream<InAppNotice> get notices => const Stream.empty();
   @override
   Future<void> markRead({required String roomId}) async {
     for (final p in _people) {
