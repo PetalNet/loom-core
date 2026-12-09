@@ -7,7 +7,8 @@ fetches each crate's sources, so the licence texts are the ones the crates
 publish (LICENSE*, LICENCE*, COPYING*, NOTICE*). Identical texts are stored
 once. A crate that ships no licence file gets the standard text of each
 licence it declares, where one is known (Apache-2.0, and MIT without anyone's
-copyright line). Path crates (Loom's own) are left out.
+copyright line). Path crates are left out, except the third-party ones Loom
+patches under core/vendor.
 
     python3 tool/rust_licenses.py          # rewrite the file
     python3 tool/rust_licenses.py --check  # fail when it is out of date
@@ -21,6 +22,7 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+VENDOR = ROOT / "core" / "vendor"
 MANIFEST = ROOT / "app" / "rust" / "Cargo.toml"
 OUT = ROOT / "ui" / "assets" / "licenses" / "rust.json"
 PREFIXES = ("license", "licence", "copying", "notice")
@@ -49,9 +51,9 @@ def build() -> str:
         return index[text]
     for node in meta["resolve"]["nodes"]:
         p = packages[node["id"]]
-        if p["source"] is None:
-            continue
         folder = pathlib.Path(p["manifest_path"]).parent
+        if p["source"] is None and VENDOR not in folder.parents:
+            continue
         found = []
         for f in sorted(folder.iterdir(), key=lambda f: f.name.lower()):
             if f.is_file() and f.name.lower().startswith(PREFIXES):
