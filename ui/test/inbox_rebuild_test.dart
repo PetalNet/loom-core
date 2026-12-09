@@ -19,7 +19,7 @@ void main() {
       ),
     );
     await t.pumpAndSettle();
-    final elements = find.byType(Widget).evaluate().length;
+    final elements = t.allElements.length;
 
     var rebuilt = 0;
     var inbox = 0;
