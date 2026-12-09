@@ -258,20 +258,22 @@ class _Started extends HookConsumerWidget {
         failed) {
       shown.value = true;
     }
-    return AnimatedSwitcher(
-      duration: motion(c),
-      child: shown.value
-          ? VerifyGate(
-              session: session,
-              child: Shell(session: session, room: room),
-            )
-          : Splash(
-              status: switch (status.value) {
-                null => "Connecting…",
-                "offline" => "Waiting for the network…",
-                _ => "Syncing conversations…",
-              },
-            ),
+    // The unlock step goes first: recovery doesn't need the initial sync,
+    // which keeps running behind it.
+    return VerifyGate(
+      session: session,
+      child: AnimatedSwitcher(
+        duration: motion(c),
+        child: shown.value
+            ? Shell(session: session, room: room)
+            : Splash(
+                status: switch (status.value) {
+                  null => "Connecting…",
+                  "offline" => "Waiting for the network…",
+                  _ => "Syncing conversations…",
+                },
+              ),
+      ),
     );
   }
 
