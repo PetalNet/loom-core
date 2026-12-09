@@ -1,6 +1,6 @@
-// Loom's service worker: an offline shell for loom-web. tool/deploy_web.sh
-// fills in RELEASE (the deployed commit) and PRECACHE (the files this
-// release's index.html and bootstrap load first) and publishes it as /sw.js.
+// Loom's service worker: an offline shell for loom-web. ui/tool/build_web.sh
+// fills in RELEASE (the build's commit) and PRECACHE (the files this
+// release's index.html and bootstrap load first) and writes it as /sw.js.
 //
 // - Hashed paths (app/<hash>/, pkg/<hash>/) never change: cache first.
 // - The page, the bootstrap and other unhashed files: network first, so a

@@ -147,8 +147,8 @@
   </script>
   <script src="flutter_bootstrap.js" async></script>
   <script>
-    // Loom's service worker (tool/loom_sw.js, published by deploy_web.sh):
-    // an offline shell. Local builds have no sw.js, so registering fails
+    // Loom's service worker (tool/loom_sw.js, written by build_web.sh): an
+    // offline shell. `flutter run` has no sw.js, so registering fails
     // quietly there.
     navigator.serviceWorker?.register("sw.js", {updateViaCache: "none"}).catch(() => {});
     // Reload on the "New version of Loom" bar: let the new release's worker

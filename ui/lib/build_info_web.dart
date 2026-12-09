@@ -5,7 +5,7 @@ import "package:web/web.dart" as web;
 /// How often an open tab asks the site what it has deployed.
 const _every = Duration(minutes: 5);
 
-/// Emits true once `/version.json` (written by tool/deploy_web.sh, served
+/// Emits true once `/version.json` (written by tool/build_web.sh, served
 /// no-cache) names a commit other than [running], then stops. Failed or
 /// missing fetches are retried on the next round.
 Stream<bool> deployedChanged(String running) async* {
@@ -23,7 +23,7 @@ Stream<bool> deployedChanged(String running) async* {
         }
       }
     } on Object {
-      // Offline or not deployed by deploy_web.sh: ask again later.
+      // Offline or not a release build: ask again later.
     }
     await Future<void>.delayed(_every);
   }

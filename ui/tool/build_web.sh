@@ -55,3 +55,29 @@ grep -Fq '<meta name="loom-core" content="">' index.html
 sed -i "s|<meta name=\"loom-core\" content=\"\">|<meta name=\"loom-core\" content=\"pkg/$revision/$stem\">|" index.html
 # flutter.js.map describes the standalone loader, not the assembled bootstrap.
 sed -i '/^\/\/# sourceMappingURL=flutter\.js\.map$/d' flutter_bootstrap.js
+# Say what this build is (#10): its commit, the same one baked in as
+# GIT_SHA, and the digests the bootstrap loads. Like the bootstrap it sits at
+# the root, which the site serves no-cache; open tabs poll it for updates.
+commit=$(git rev-parse HEAD)
+printf '{"commit": "%s", "app": "%s", "core": "%s", "built": "%s"}\n' \
+  "$commit" "$app" "$revision" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > version.json
+# Loom's service worker (tool/loom_sw.js): this release's commit and the
+# files an offline reload needs first. Its own fetches add whatever else the
+# page loads (assets, splash, other renderers) once seen.
+python3 - "$commit" "app/$app" "pkg/$revision" "$(git rev-parse --show-toplevel)/tool/loom_sw.js" <<'PY'
+import json, pathlib, sys
+revision, app, pkg, template = sys.argv[1:]
+files = [p for d in (app, pkg) for p in sorted(pathlib.Path(d).iterdir()) if p.suffix != ".map"]
+files += sorted(p for p in pathlib.Path("canvaskit").glob("skwasm*") if p.suffix in (".js", ".wasm"))
+files += sorted(p for p in pathlib.Path("splash").iterdir() if p.is_file())
+files += [pathlib.Path("assets", n) for n in ("FontManifest.json", "AssetManifest.bin", "AssetManifest.bin.json")]
+fonts = json.loads(pathlib.Path("assets/FontManifest.json").read_text())
+files += [pathlib.Path("assets", a["asset"]) for f in fonts for a in f["fonts"]]
+missing = [str(p) for p in files if not p.is_file()]
+if missing:
+    sys.exit(f"precache files missing: {missing}")
+urls = ["/", "/flutter_bootstrap.js"] + ["/" + p.as_posix() for p in files]
+text = pathlib.Path(template).read_text()
+assert "__LOOM_RELEASE__" in text and "__LOOM_PRECACHE__" in text
+pathlib.Path("sw.js").write_text(text.replace("__LOOM_RELEASE__", revision).replace("__LOOM_PRECACHE__", json.dumps(urls, indent=1)))
+PY
