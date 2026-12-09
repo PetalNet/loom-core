@@ -16,7 +16,10 @@
        16 px mark (favicon-16.svg) and the full knot from 32 px up. -->
   <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
   <title>Loom</title>
-  <link rel="manifest" href="manifest.json" crossorigin="use-credentials">
+  <!-- No crossorigin="use-credentials": Authentik lists manifest.json and its
+       icons as unauthenticated paths, so the browser fetches them without
+       the session. -->
+  <link rel="manifest" href="manifest.json">
   <!-- The splash is Parker's logo formation from his motion lab (the locked
        knot animation, ported to lib/knot/). On web this page carries the
        whole first splash: the formation rendered from that port by
