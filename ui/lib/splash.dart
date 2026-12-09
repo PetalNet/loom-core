@@ -1,11 +1,12 @@
 import "dart:math" as math;
 
 import "package:flutter_hooks/flutter_hooks.dart";
-import "package:flutter_svg/flutter_svg.dart";
 
-import "debug.dart";
-import "knot/formation.dart";
+import "src/components/knot/formation.dart";
 import "style.dart";
+
+// Moved to src/components/knot/knot.dart; #296 step 10.21 deletes this shim.
+export "src/components/knot/knot.dart";
 
 /// The splash: Parker's logo formation from his motion lab (`knot/`, the
 /// locked knot animation): open strands wave, join and feed into the knot,
@@ -181,53 +182,4 @@ class Splash extends HookWidget {
     super.debugFillProperties(properties);
     properties.add(StringProperty("status", status));
   }
-}
-
-/// The Loom knot mark (`assets/loom-logo.svg`). Drawn from the picture
-/// [precacheKnot] decoded before the first frame, so it is there from the
-/// first paint instead of popping in once the asset loads.
-class Knot extends StatelessWidget {
-  const new({required this.size, super.key});
-  final double size;
-
-  static PictureInfo? _picture;
-
-  @override
-  Widget build(BuildContext context) => _picture == null
-      ? SvgPicture.asset("assets/loom-logo.svg", width: size, height: size)
-      : CustomPaint(size: Size.square(size), painter: _Picture(_picture!));
-
-  @override
-  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
-    super.debugFillProperties(properties);
-    properties.add(DoubleProperty("size", size));
-  }
-}
-
-/// Decodes the knot once; call before `runApp`.
-Future<void> precacheKnot() async {
-  try {
-    Knot._picture ??= await vg.loadPicture(
-      const SvgAssetLoader("assets/loom-logo.svg"),
-      null,
-    );
-  } on Object catch (e) {
-    trace("knot precache failed: $e");
-  }
-}
-
-class _Picture extends CustomPainter {
-  const new(this.info);
-  final PictureInfo info;
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas
-      ..save()
-      ..scale(size.width / info.size.width, size.height / info.size.height)
-      ..drawPicture(info.picture)
-      ..restore();
-  }
-
-  @override
-  bool shouldRepaint(_Picture oldDelegate) => oldDelegate.info != info;
 }
