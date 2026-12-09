@@ -10,6 +10,7 @@ import "package:loom_ui_shell/body_text.dart";
 import "package:loom_ui_shell/link_card.dart";
 import "package:loom_ui_shell/link_preview.dart";
 import "package:loom_ui_shell/mock.dart";
+import "package:loom_ui_shell/providers.dart";
 import "package:loom_ui_shell/style.dart";
 
 void main() {
@@ -189,6 +190,41 @@ void main() {
     check(find.byType(Image)).findsNothing();
   });
 
+  // #287 addendum: the HTTP client is injected, so a test can stand in
+  // for the preview service.
+  testWidgets("link previews go through the injected HTTP client", (t) async {
+    final asked = <Uri>[];
+    final service = MockClient((r) async {
+      asked.add(r.url);
+      return http.Response(
+        jsonEncode({"final_url": "https://news.example/story", "title": "Injected story"}),
+        200,
+      );
+    });
+    await t.runAsync(() async {
+      await t.pumpWidget(
+        ProviderScope(
+          overrides: [httpClientProvider.overrideWithValue(service)],
+          child: MaterialApp(
+            home: Scaffold(
+              body: LinkCard(
+                session: _ViaService(),
+                uri: Uri.parse("https://news.example/story"),
+                whole: true,
+                own: false,
+                bubble: const Text("bubble"),
+              ),
+            ),
+          ),
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await t.pump();
+    check(asked).length.equals(1);
+    check(find.text("Injected story")).findsOne();
+  });
+
   group("the preview service", () {
     final base = Uri.parse("https://app.example/_preview/");
     final asked = <Uri>[];
@@ -271,10 +307,22 @@ void main() {
   });
 }
 
+/// Asks the preview service through the client it is handed, as the live
+/// session does.
+class _ViaService extends MockLoom {
+  @override
+  Future<LinkPreview?> linkPreview({
+    required http.Client client,
+    required String url,
+    String? shown,
+  }) => fetchLinkPreview(client, Uri.parse("https://app.example/_preview/"), url);
+}
+
 /// A short link the service followed to another site.
 class _Redirecting extends MockLoom {
   @override
   Future<LinkPreview?> linkPreview({
+    required http.Client client,
     required String url,
     String? shown,
   }) async => (
@@ -291,6 +339,7 @@ class _Redirecting extends MockLoom {
 class _Lookalike extends MockLoom {
   @override
   Future<LinkPreview?> linkPreview({
+    required http.Client client,
     required String url,
     String? shown,
   }) async => (

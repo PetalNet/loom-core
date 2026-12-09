@@ -6,6 +6,7 @@ import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter/services.dart";
 import "package:hooks_riverpod/experimental/mutation.dart";
 import "package:hooks_riverpod/experimental/persist.dart";
+import "package:http/http.dart" as http;
 import "package:riverpod_annotation/riverpod_annotation.dart";
 import "package:shared_preferences/shared_preferences.dart";
 
@@ -260,6 +261,15 @@ Future<Uint8List> mediaBytes(
   }
 }
 
+/// The app's one HTTP client, closed with the provider container. Tests
+/// override it with a `MockClient`.
+@Riverpod(keepAlive: true)
+http.Client httpClient(Ref ref) {
+  final client = http.Client();
+  ref.onDispose(client.close);
+  return client;
+}
+
 /// The preview service's card for a link, kept like [mediaBytes].
 @Riverpod(retry: noRetry)
 Future<LinkPreview?> linkPreview(
@@ -268,7 +278,11 @@ Future<LinkPreview?> linkPreview(
   String url, {
   String? shown,
 }) async {
-  final preview = await session.linkPreview(url: url, shown: shown);
+  final preview = await session.linkPreview(
+    client: ref.read(httpClientProvider),
+    url: url,
+    shown: shown,
+  );
   if (ref.mounted) _cacheFor(ref);
   return preview;
 }

@@ -4,6 +4,7 @@ import "dart:math" as math;
 import "dart:typed_data";
 
 import "package:collection/collection.dart";
+import "package:http/http.dart" as http;
 
 import "dto.dart";
 export "dto.dart";
@@ -126,7 +127,12 @@ abstract interface class LoomSession {
   /// The preview service's card for a web link (the device never fetches
   /// the page), or null when it has none or no service is configured.
   /// [shown] is the domain the message's link text displays, if any.
-  Future<LinkPreview?> linkPreview({required String url, String? shown});
+  /// [client] is the app's shared HTTP client (`httpClientProvider`).
+  Future<LinkPreview?> linkPreview({
+    required http.Client client,
+    required String url,
+    String? shown,
+  });
 
   /// Downloaded and decrypted bytes for `MediaInfo.source` or `.thumbnail`.
   Future<List<int>> mediaBytes({
