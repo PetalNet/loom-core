@@ -1,0 +1,459 @@
+name: CI
+
+# One workflow for every push and pull request (Eli 2026-12-09): each check
+# runs once, in parallel jobs.
+#   analyze  the Dart analyzer with the riverpod and hooks plugins
+#   test     the UI's tests, and the F-Droid importer's
+#   rust     clippy and tests for the core and its bridge
+#   web      the release web build; on main it uploads the loom-web artifact
+#   attest   on main, signs the artifact's provenance once analyze, test and
+#            web pass. .14 deploys only attested builds (PetalNet/loom-core#292,
+#            PetalNet/petalnet-infra scripts/loom-web-deploy).
+#   android  arm64 and x64 APKs: always on main, on PRs only when something
+#            the APK is built from changed
+#   sign     on main, signs the arm64 APK on the self-hosted builder for the
+#            F-Droid importer (tool/fdroid)
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push cancels a pull request's superseded run. Each main push gets its
+# own group, so a main run is never cancelled or queued behind the previous
+# one: every green main run is a web release the lab can deploy. Android
+# queues separately (its own job's concurrency, below).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: 3.50.1
+
+defaults:
+  run:
+    shell: bash -eo pipefail {0}
+
+jobs:
+  # Whether a pull request touches what the APK is built from.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      android: ${{ steps.diff.outputs.android }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: diff
+        run: |
+          if [[ $GITHUB_EVENT_NAME != pull_request ]]; then
+            echo android=true >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed=$(git diff --name-only "origin/$GITHUB_BASE_REF"...HEAD)
+          printf '%s\n' "$changed"
+          # The core, the bridge, the Android shell, its plugin package, the
+          # resolved plugins, the APK script and this workflow.
+          if grep -qE '^(core/|app/|ui/android/|ui/packages/|pubspec\.lock$|ui/tool/build_apk\.sh$|\.github/workflows/ci\.yml$)' <<<"$changed"; then
+            echo android=true >> "$GITHUB_OUTPUT"
+          else
+            echo android=false >> "$GITHUB_OUTPUT"
+          fi
+
+  analyze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # The licences screen lists the core's Rust crates (#113) from
+      # ui/assets/licenses/rust.json, which tool/rust_licenses.py writes from
+      # app/rust's lockfile. Fail when a dependency change left it stale.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: cargo-registry-${{ hashFiles('app/rust/Cargo.lock') }}
+          restore-keys: cargo-registry-
+
+      - name: Check the Rust licence list is current
+        run: python3 tool/rust_licenses.py --check
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: pub-${{ hashFiles('pubspec.lock') }}
+          restore-keys: pub-
+
+      - name: Prepare Flutter
+        run: |
+          curl -fsSL "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${FLUTTER_VERSION}-stable.tar.xz" | tar -xJ -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+
+      # One pub workspace (root pubspec.yaml): one lock and one analysis for
+      # app/, ui/ and ui/packages, with riverpod_lint and the hooks lints.
+      - name: Analyze
+        run: |
+          flutter config --no-analytics
+          flutter pub get --enforce-lockfile
+          flutter analyze
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Test the F-Droid importer
+        run: python3 -B -m unittest discover -s tool/fdroid
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: pub-${{ hashFiles('pubspec.lock') }}
+          restore-keys: pub-
+
+      - name: Prepare Flutter
+        run: |
+          curl -fsSL "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${FLUTTER_VERSION}-stable.tar.xz" | tar -xJ -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          (cd app/rust && rustup show active-toolchain)
+
+      # flutter test builds the core natively through app/hook/build.dart
+      # (the tests never call it). The hook runner skips the hook when its
+      # recorded inputs are unchanged, and cargo reuses its dependencies.
+      - name: Restore the core's native test build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/src
+            ~/.cargo/git/db
+            ~/.cargo/git/checkouts
+            .dart_tool/hooks_runner
+          key: core-native-${{ hashFiles('app/rust/rust-toolchain.toml', 'app/rust/Cargo.lock', 'pubspec.lock') }}-${{ hashFiles('core/**', 'app/rust/**', 'app/hook/**') }}
+          restore-keys: |
+            core-native-${{ hashFiles('app/rust/rust-toolchain.toml', 'app/rust/Cargo.lock', 'pubspec.lock') }}-
+            core-native-
+
+      - name: Test the UI
+        working-directory: ui
+        run: |
+          flutter config --no-analytics
+          flutter pub get --enforce-lockfile
+          flutter test
+
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_BUILD_JOBS: 4
+      CARGO_TARGET_DIR: ${{ github.workspace }}/.rust-target
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Prepare Rust
+        run: |
+          # The bridge's pinned toolchain, with clippy, for both crates.
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' app/rust/rust-toolchain.toml)
+          rustup toolchain install "$toolchain" --profile minimal --component clippy
+          echo "RUSTUP_TOOLCHAIN=$toolchain" >> "$GITHUB_ENV"
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            .rust-target
+          key: rust-check-${{ hashFiles('app/rust/rust-toolchain.toml', 'core/Cargo.lock', 'app/rust/Cargo.lock') }}-${{ hashFiles('core/**', 'app/rust/**') }}
+          restore-keys: |
+            rust-check-${{ hashFiles('app/rust/rust-toolchain.toml', 'core/Cargo.lock', 'app/rust/Cargo.lock') }}-
+            rust-check-
+
+      - name: Clippy and test the core
+        working-directory: core
+        run: |
+          cargo clippy --locked --all-targets
+          cargo test --locked
+
+      - name: Clippy the bridge
+        working-directory: app/rust
+        run: cargo clippy --locked --all-targets
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    outputs:
+      digest: ${{ steps.upload.outputs.artifact-digest }}
+    env:
+      # The core's wasm toolchain, pinned so its caches stay valid from day to
+      # day. FRB's build-web needs a nightly for -Z build-std.
+      LOOM_WASM_TOOLCHAIN: nightly-2026-12-06
+      LOOM_CORE_PKG: ${{ github.workspace }}/.core-pkg
+      # build_web.sh defaults to 2 jobs for the shared lab host's memory; the
+      # hosted runner has 4 vCPUs and 16 GB.
+      CARGO_BUILD_JOBS: 4
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: pub-${{ hashFiles('pubspec.lock') }}
+          restore-keys: pub-
+
+      - name: Prepare Flutter
+        run: |
+          curl -fsSL "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${FLUTTER_VERSION}-stable.tar.xz" | tar -xJ -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+
+      # The core's wasm pair, keyed on everything it is built from. On a hit,
+      # build_web.sh reuses it and no Rust toolchain is needed at all.
+      - name: Restore the core's wasm
+        id: core-pkg
+        uses: actions/cache@v4
+        with:
+          path: .core-pkg
+          key: core-pkg-${{ env.LOOM_WASM_TOOLCHAIN }}-wasm-pack-0.13.1-frb-2.13.0-${{ hashFiles('core/**', 'app/rust/**', 'ui/tool/build_web.sh') }}
+
+      - name: Prepare Rust for wasm
+        if: steps.core-pkg.outputs.cache-hit != 'true'
+        run: |
+          rustup toolchain install "$LOOM_WASM_TOOLCHAIN" --profile minimal --component rust-src --target wasm32-unknown-unknown
+          (cd ../app/rust && rustup show active-toolchain)
+
+      - uses: actions/cache@v4
+        if: steps.core-pkg.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/bin/wasm-pack
+            ~/.cargo/bin/flutter_rust_bridge_codegen
+          key: web-tools-wasm-pack-0.13.1-frb-2.13.0
+
+      - name: Install wasm-pack and the FRB codegen
+        if: steps.core-pkg.outputs.cache-hit != 'true'
+        run: |
+          command -v wasm-pack || cargo install --locked wasm-pack --version 0.13.1
+          command -v flutter_rust_bridge_codegen || cargo install --locked flutter_rust_bridge_codegen --version 2.13.0
+
+      # When the core changed, cargo still reuses every dependency it built
+      # before. The newest cache with the same toolchain and lockfile wins.
+      - name: Restore the core's wasm build
+        if: steps.core-pkg.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            app/rust/target
+          key: core-wasm-${{ env.LOOM_WASM_TOOLCHAIN }}-${{ hashFiles('app/rust/Cargo.lock') }}-${{ hashFiles('core/**', 'app/rust/**', 'ui/tool/build_web.sh') }}
+          restore-keys: |
+            core-wasm-${{ env.LOOM_WASM_TOOLCHAIN }}-${{ hashFiles('app/rust/Cargo.lock') }}-
+            core-wasm-${{ env.LOOM_WASM_TOOLCHAIN }}-
+
+      - name: Build the web release
+        run: |
+          flutter config --no-analytics
+          flutter pub get --enforce-lockfile
+          bash tool/build_web.sh
+
+      - name: Stamp the site with its commit
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: printf '%s\n' "$GITHUB_SHA" > build/web/loom-web-revision
+
+      - uses: actions/upload-artifact@v7
+        id: upload
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: loom-web
+          path: ui/build/web
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
+
+  # Signs which workflow, commit and ref built the artifact, and only after
+  # the analyzer and tests passed: the attestation is the deploy gate. .14
+  # waits for this job, not the whole run, so Android never delays a deploy.
+  # Its own job, so jobs running the tests never get an OIDC token.
+  attest:
+    needs: [analyze, test, web]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: loom-web.zip
+          subject-digest: sha256:${{ needs.web.outputs.digest }}
+
+  android:
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    # A main build that has started always finishes: cancelling it for the
+    # next merge left main without APKs while merges kept coming. GitHub keeps
+    # one pending job per group, so a burst of merges builds only the newest;
+    # skipped commits get no APK, and the F-Droid importer passes over them
+    # (version codes are first-parent counts, so a gap is fine).
+    concurrency:
+      group: android-${{ github.ref }}-${{ matrix.abi }}
+      cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: arm64
+            platform: android-arm64
+            apk: app-arm64-v8a-release.apk
+          - abi: x64
+            platform: android-x64
+            apk: app-x86_64-release.apk
+    defaults:
+      run:
+        working-directory: ui
+    env:
+      CARGO_BUILD_JOBS: 3
+      GRADLE_OPTS: -Dorg.gradle.workers.max=2 -Dorg.gradle.jvmargs=-Xmx3g -Dorg.gradle.daemon=false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # The public version is the first-parent count at this SHA.
+
+      # The NDK, two Rust targets and Gradle outgrow the runner's free space.
+      - name: Free disk space
+        working-directory: .
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /usr/local/share/boost "$AGENT_TOOLSDIRECTORY/CodeQL"
+          df -h /
+
+      # AGP 9.3's lint needs JDK 21 (see ui/tool/build_apk.sh).
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.pub-cache
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: android-deps-${{ hashFiles('pubspec.lock', 'app/rust/Cargo.lock') }}
+          restore-keys: android-deps-
+
+      - name: Prepare Flutter, the Android SDK and Rust
+        run: |
+          curl -fsSL "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${FLUTTER_VERSION}-stable.tar.xz" | tar -xJ -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          manager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$manager" --licenses >/dev/null || test "${PIPESTATUS[1]}" = 0
+          "$manager" 'platform-tools' 'platforms;android-37.0' 'build-tools;36.1.0' 'ndk;28.2.13676358' >/dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          (cd ../app/rust && rustup show active-toolchain)
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/loom-rust-target" >> "$GITHUB_ENV"
+
+      - name: Build the ${{ matrix.abi }} APK
+        run: |
+          flutter config --no-analytics
+          n=$(git rev-list --first-parent --count "$GITHUB_SHA")
+          flutter pub get --enforce-lockfile
+          bash tool/build_apk.sh ${{ matrix.platform }} --split-per-abi --build-name "0.1.$n" --build-number "$n"
+          mkdir -p "$RUNNER_TEMP/unsigned"
+          cp "build/app/outputs/flutter-apk/${{ matrix.apk }}" "$RUNNER_TEMP/unsigned/"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-apk-${{ matrix.abi }}
+          path: ${{ runner.temp }}/unsigned/*.apk
+          if-no-files-found: error
+          retention-days: ${{ github.ref == 'refs/heads/main' && 1 || 7 }}
+          overwrite: true
+
+  # Only signing runs on the self-hosted builder, and only for main after the
+  # analyzer and tests passed: the release keystore never reaches a hosted
+  # job or another ref. F-Droid ships arm64 only.
+  sign:
+    needs: [analyze, test, android]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, petalnet, worker]
+    timeout-minutes: 30
+    steps:
+      # v7's conditional gitdir credentials miss the DynamicUser cache's real path.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # The release identity check counts first parents.
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: unsigned-apk-arm64
+          path: ${{ runner.temp }}/unsigned
+
+      - name: Prepare apksigner
+        run: |
+          export ANDROID_HOME="$RUNNER_TOOL_CACHE/loom/android-sdk"
+          manager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          export PATH="$PATH:/run/current-system/sw/bin"
+          # DynamicUser's passwd home isn't the writable HOME provided by the unit.
+          export JAVA_TOOL_OPTIONS="-Duser.home=$HOME -Djava.net.preferIPv4Stack=true"
+          echo "JAVA_TOOL_OPTIONS=$JAVA_TOOL_OPTIONS" >> "$GITHUB_ENV"
+          if [[ ! -x "$manager" ]]; then
+            curl -fsSL -o "$RUNNER_TEMP/clt.zip" https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip
+            unzip -q "$RUNNER_TEMP/clt.zip" -d "$RUNNER_TEMP/clt"
+            mkdir -p "$ANDROID_HOME/cmdline-tools"
+            mv "$RUNNER_TEMP/clt/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+          fi
+          if [[ ! -f "$ANDROID_HOME/build-tools/36.1.0/lib/apksigner.jar" ]]; then
+            yes | "$manager" --licenses >/dev/null || test "${PIPESTATUS[1]}" = 0
+            "$manager" 'build-tools;36.1.0'
+          fi
+          echo /run/current-system/sw/bin >> "$GITHUB_PATH"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+
+      - name: Sign public UI and check release identity
+        working-directory: ui
+        env:
+          KEYSTORE: ${{ secrets.LOOM_KEYSTORE_B64 }}
+          PASSWORD: ${{ secrets.LOOM_KEYSTORE_PASSWORD }}
+        run: |
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/loom-ui.XXXXXX")
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE" | base64 -d > "$key"
+          tools="$ANDROID_HOME/build-tools/36.1.0"
+          apk="$RUNNER_TEMP/loom-ui-arm64-v8a.apk"
+          java -Xmx256m -jar "$tools/lib/apksigner.jar" sign --ks "$key" --ks-key-alias loom --ks-pass env:PASSWORD --out "$apk" "$RUNNER_TEMP/unsigned/app-arm64-v8a-release.apk"
+          python3 ../tool/fdroid/import_loom.py verify "$apk" "$tools" "$(git rev-list --first-parent --count "$GITHUB_SHA")"
+          mkdir -p build && mv "$apk" build/loom-ui-arm64-v8a.apk
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: loom-ui-arm64-v8a-attempt-${{ github.run_attempt }}
+          path: ui/build/loom-ui-arm64-v8a.apk
+          if-no-files-found: error

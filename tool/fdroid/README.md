@@ -1,6 +1,6 @@
 # Public Android delivery
 
-`android.yml` still builds the two spike APKs. On `main` it also resolves the UI's locked dependencies, runs the analyzer and tests, builds the arm64 split, signs it with the existing `LOOM_KEYSTORE_*` secrets (alias `loom`), verifies it, and uploads `loom-ui-arm64-v8a.apk` in **`loom-ui-arm64-v8a-attempt-N`**. A new push cancels the running and pending runs for `main`, so only the newest commit gets an artifact; the importer passes over cancelled runs. A rerun cannot overwrite an earlier attempt's artifact. No store credentials, SSH access or index signing keys belong in Actions. The importer on dot14 reads every page of workflow run metadata and imports each validated `main` **push** from `PetalNet/loom-core`; a manual run can test the build but cannot publish.
+`ci.yml` (which replaced `android.yml` on 2026-12-09) builds the arm64 and x64 APKs in its `android` job. On `main`, once its `analyze` and `test` jobs pass, the `sign` job signs the arm64 split with the existing `LOOM_KEYSTORE_*` secrets (alias `loom`), verifies it, and uploads `loom-ui-arm64-v8a.apk` in **`loom-ui-arm64-v8a-attempt-N`**. A main Android build that has started always finishes, and a burst of merges builds only the newest; the importer passes over runs whose Android build was skipped. The importer reads both workflows: `android.yml` runs keep their run numbers and `--first-run`, and `ci.yml` runs (ledger keys `ci.yml:N`) come after all of them. A rerun cannot overwrite an earlier attempt's artifact. No store credentials, SSH access or index signing keys belong in Actions. The importer on dot14 reads every page of workflow run metadata and imports each validated `main` **push** from `PetalNet/loom-core`; a manual run can test the build but cannot publish.
 
 Each poll processes runs in workflow-run-number order. It waits behind unfinished pushes and revisits failed ones in case a retry succeeds. A late successful retry can add its older version to the repo (or archive, according to F-Droid's retention policy) without replacing the newest update. The importer records each push only after `fdroid update` succeeds and it verifies the index. Later polls skip already recorded runs, even when their attempt number changes.
 
@@ -35,7 +35,7 @@ For `n = git rev-list --first-parent --count <built SHA>`, Flutter receives `--b
    install -Dm644 "$reviewed" /home/docker/fdroid/bin/import_loom.py
    # Identify the FIRST main push containing the new workflow (including failed
    # attempts). Use its workflow run number, NOT its run ID or APK build number.
-   gh run list -R PetalNet/loom-core -w android.yml -b main -e push --json number,headSha,url
+   gh run list -R PetalNet/loom-core -w android.yml -b main -e push --json number,headSha,url   # --first-run stays android.yml's
    python3 /home/docker/fdroid/bin/import_loom.py import-pending --first-run "$FIRST_RUN" --check
    ```
 
