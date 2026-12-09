@@ -25,6 +25,11 @@ final class CacheSeal {
 @Riverpod(keepAlive: true)
 CacheSeal? cacheSeal(Ref ref) => null;
 
+/// How long `persist` keeps the rooms, people and timeline caches.
+const offlineCache = StorageOptions(
+  cacheTime: StorageCacheTime(Duration(days: 14)),
+);
+
 /// Offline cache for Riverpod's `persist`. SharedPreferences is synchronous
 /// after start-up, so cached rooms and timelines paint in the first frame;
 /// on the web it is the page's localStorage, and [seal] encrypts what it
