@@ -19,6 +19,7 @@ class ImportTest(unittest.TestCase):
         self.run_info = dict(id=15, run_number=10, run_attempt=1, status="completed", path=".github/workflows/android.yml", head_branch="main",
                              head_repository={"full_name": loom.REPOSITORY}, event="push", conclusion="success", head_sha="abc")
         self.pages = [[self.run_info]]
+        self.ci_pages = [[]]
         self.cert = f"Signer #1 certificate SHA-256 digest: {loom.CERT}"
         self.badging = f"package: name='{loom.PACKAGE}' versionCode='2033' versionName='0.1.33'\nnative-code: 'arm64-v8a'"
         self.downloads = []
@@ -39,8 +40,12 @@ class ImportTest(unittest.TestCase):
         if args[:2] == ("gh", "api"):
             if "/attempts/" in args[-1]:
                 return json.dumps(self.prior_attempts[args[-1]])
-            self.assertEqual(args[-3:], ("--paginate", "--slurp", "repos/PetalNet/loom-core/actions/workflows/android.yml/runs?per_page=100"))
-            return json.dumps([{"workflow_runs": page} for page in self.pages])
+            self.assertEqual(args[-3:-1], ("--paginate", "--slurp"))
+            pages = {"repos/PetalNet/loom-core/actions/workflows/android.yml/runs?per_page=100": self.pages,
+                     "repos/PetalNet/loom-core/actions/workflows/ci.yml/runs?per_page=100": self.ci_pages}[args[-1]]
+            if pages is None:
+                raise subprocess.CalledProcessError(1, "gh")
+            return json.dumps([{"workflow_runs": page} for page in pages])
         if args[:3] == ("gh", "run", "download"):
             self.assertEqual(args[4:7], ("-R", "github.com/PetalNet/loom-core", "-n"))
             self.assertEqual(args[-2], "-D")
@@ -73,6 +78,7 @@ class ImportTest(unittest.TestCase):
         loom.import_pending(self.store, loom.TOOLS, check, first_run=10)
 
     def test_check_import_and_repeat(self):
+        self.ci_pages = None  # Installed before ci.yml reached main.
         self.pull(check=True)
         self.assertFalse(self.target.exists())
         self.fdroid.assert_not_called()
@@ -97,6 +103,22 @@ class ImportTest(unittest.TestCase):
         self.assertEqual(self.downloads, [15, 16, 17])
         self.assertEqual(self.fdroid.call_count, 3)
         self.assertEqual(sorted(loom.entries(self.store / "repo/index-v2.json")), [2032, 2033, 2034, 2035])
+
+    def test_ci_runs_follow_android_runs_despite_lower_numbers(self):
+        # ci.yml restarts run numbers at 1; its pushes still come after
+        # android.yml's, and a ci.yml run 1 never counts as already published.
+        self.pull()
+        ci = dict(self.run_info, id=20, run_number=1, path=".github/workflows/ci.yml")
+        self.ci_pages = [[ci]]
+        self.pull()
+        self.assertEqual(self.downloads, [15, 20])
+        self.assertEqual(sorted(loom.entries(self.store / "repo/index-v2.json")), [2032, 2033, 2038])
+        ledger = json.loads((self.store / ".loom-ui-import.json").read_text())
+        self.assertEqual(sorted(ledger["published"]), ["10", "ci.yml:1"])
+        # An android.yml-path run listed under ci.yml is refused.
+        self.ci_pages = [[dict(ci, id=21, run_number=2, path=".github/workflows/android.yml")]]
+        with self.assertRaises(ValueError):
+            self.pull()
 
     def test_failed_push_later_validates_without_downgrade(self):
         self.run_info["conclusion"] = "failure"
