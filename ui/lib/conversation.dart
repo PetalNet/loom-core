@@ -1936,7 +1936,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                         ),
                       ),
                     ),
-                  // Jump down (stock2b, 6): an M3 FAB at the bottom right,
+                  // Jump down (stock2b, 6): a small round button at the bottom right,
                   // floating over history only while scrolled up, with a
                   // count of what came in since (Eli 12-08 19:06). It fades
                   // in and out quickly, as Beeper's does, rather than
@@ -3024,8 +3024,9 @@ final bool _forceDot = Uri.base.queryParameters["debug"] == "j2dot";
 
 const _messageWidth = 480.0;
 
-/// stock2b, 6: a 56 dp FAB with a double chevron, and a badge on its corner
-/// counting what came in below.
+/// The jump-down button: a small round tonal button with stock2b's double
+/// chevron, as Beeper sizes it (Eli 12-08 23:45), and a small badge on its
+/// corner counting what came in below.
 class _JumpDown extends StatelessWidget {
   const new({required this.count, required this.onTap});
   final int count;
@@ -3040,42 +3041,40 @@ class _JumpDown extends StatelessWidget {
         clipBehavior: Clip.none,
         children: [
           Material(
-            color: s.primaryContainer,
-            shape: const RoundedRectangleBorder(
-              borderRadius: BorderRadius.all(Radius.circular(16)),
-            ),
-            // M3 FAB elevation, level 3 (6 dp), over the history it floats on.
-            elevation: 6,
+            color: s.secondaryContainer,
+            shape: const CircleBorder(),
+            // Level 2 (3 dp): enough to float over history, no FAB bulk.
+            elevation: 3,
             shadowColor: Colors.black,
             child: InkWell(
-              borderRadius: const BorderRadius.all(Radius.circular(16)),
+              customBorder: const CircleBorder(),
               onTap: onTap,
               child: SizedBox.square(
-                dimension: 56,
+                dimension: 40,
                 child: Icon(
                   Symbols.keyboard_double_arrow_down_rounded,
-                  size: 24,
-                  color: s.onPrimaryContainer,
+                  size: 20,
+                  color: s.onSecondaryContainer,
                 ),
               ),
             ),
           ),
           if (count > 0)
             Positioned(
-              top: -6,
-              right: -6,
+              top: -4,
+              right: -4,
               child: Container(
-                constraints: const BoxConstraints(minWidth: 22),
-                height: 22,
-                padding: const EdgeInsets.symmetric(horizontal: 6),
+                constraints: const BoxConstraints(minWidth: 16),
+                height: 16,
+                padding: const EdgeInsets.symmetric(horizontal: 4),
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: s.primary,
-                  borderRadius: const BorderRadius.all(Radius.circular(11)),
+                  borderRadius: const BorderRadius.all(Radius.circular(8)),
                 ),
                 child: Text(
                   count > 99 ? "99+" : "$count",
-                  style: type(12, FontWeight.w600, s.onPrimary),
+                  style: type(10, FontWeight.w600, s.onPrimary),
                 ),
               ),
             ),
