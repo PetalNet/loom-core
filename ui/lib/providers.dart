@@ -10,13 +10,15 @@ import "package:riverpod_annotation/riverpod_annotation.dart";
 import "package:shared_preferences/shared_preferences.dart";
 
 import "loom.dart";
+import "src/features/people/application/people.dart";
 import "src/features/session/application/account.dart";
-import "src/features/session/application/sync.dart";
-import "src/features/settings/application/preferences.dart";
 import "src/shared/http.dart";
 import "src/shared/provider_utils.dart";
 import "src/shared/storage.dart";
 
+export "src/features/inbox/application/inbox_rows.dart";
+export "src/features/inbox/data/room_list.dart";
+export "src/features/people/application/people.dart";
 export "src/features/session/application/account.dart";
 export "src/features/session/application/sync.dart";
 export "src/features/settings/application/preferences.dart";
@@ -38,36 +40,6 @@ class WebNotifications extends _$WebNotifications {
   Future<void> change({required bool enabled}) async {
     state = enabled;
     await ref.read(deviceSettingsProvider)?.setBool(_key, enabled);
-  }
-}
-
-/// The conversation open in the detail pane on wide windows. Narrow windows
-/// push routes instead and leave this empty.
-typedef Selection = ({String personId, String? roomId});
-
-@Riverpod(keepAlive: true)
-class SelectedChat extends _$SelectedChat {
-  @override
-  Selection? build() {
-    ref.watch(accountProvider);
-    return null;
-  }
-
-  // A command, not a property: callers read the provider, not the notifier.
-  // ignore: use_setters_to_change_properties
-  void open(Selection? s) => state = s;
-}
-
-extension on Ref {
-  PeopleBook peopleBook(LoomSession session) {
-    final b = watch(peopleSourceProvider);
-    return PeopleBook(
-      b.contacts,
-      b.pins,
-      b.folders,
-      fromRooms: b.fromRooms,
-      links: watch(manualPeopleProvider(session)).value ?? noLinks,
-    );
   }
 }
 
@@ -141,228 +113,6 @@ Stream<List<Typer>> typing(Ref ref, LoomSession session, String roomId) {
   return session.typing(roomId: roomId);
 }
 
-const _cache = StorageOptions(cacheTime: StorageCacheTime(Duration(days: 14)));
-
-/// The room list, cached on the device so the inbox paints before sync.
-@Riverpod(retry: noRetry)
-class RoomList extends _$RoomList {
-  @override
-  Stream<IList<RoomSummary>> build(LoomSession session) {
-    ref.retainSession(session);
-    if (ref.watch(cacheStorageProvider) case final storage?) {
-      persist(
-        storage,
-        key: "rooms.${session.userId()}",
-        options: _cache,
-        encode: (rooms) => jsonEncode([for (final r in rooms) _room(r)]),
-        decode: (raw) => [
-          for (final m in jsonDecode(raw) as List)
-            _roomFrom(m as Map<String, Object?>),
-        ].lock,
-      );
-    }
-    final ready = Completer<void>();
-    ref.listen(syncStatusProvider(session), (_, status) {
-      if (ready.isCompleted) return;
-      if (status.value case "running" || "synced") ready.complete();
-    }, fireImmediately: true);
-    return Stream.fromFuture(ready.future).asyncExpand(
-      (_) => ref.mounted
-          ? applyEdits(snapshots(session.rooms())).map((r) => r.lock)
-          : const Stream.empty(),
-    );
-  }
-}
-
-Map<String, Object?> _room(RoomSummary r) => {
-  "id": r.id,
-  "name": r.name,
-  "sender": r.lastSender,
-  "body": r.lastMessage,
-  "ts": r.lastTs?.toInt(),
-  "read": r.lastRead,
-  "unread": r.unread.toInt(),
-  "e2ee": r.encrypted,
-  "net": r.network,
-  "ids": r.dmIdentifiers,
-  "dm": r.isDirect,
-  "mu": r.markedUnread,
-  "inv": r.invite,
-  "space": r.isSpace,
-  "chan": r.isChannel,
-  "srv": r.server,
-  "bot": r.isBridgeBot,
-  "fav": r.favourite,
-  "low": r.lowPriority,
-  "po": r.pinOrder,
-  "mute": r.muted,
-  "arch": r.archived,
-  "local": r.localBridge,
-  "react": r.reactions,
-  "av": r.avatar,
-  "faces": [
-    for (final f in r.faces) {"u": f.userId, "n": f.name, "a": f.avatar},
-  ],
-};
-
-RoomSummary _roomFrom(Map<String, Object?> m) => RoomSummary(
-  id: m["id"]! as String,
-  name: m["name"]! as String,
-  lastSender: m["sender"] as String?,
-  lastMessage: m["body"] as String?,
-  lastTs: switch (m["ts"]) {
-    final int t => BigInt.from(t),
-    _ => null,
-  },
-  lastRead: m["read"] == true,
-  unread: BigInt.from(m["unread"]! as int),
-  encrypted: m["e2ee"]! as bool,
-  network: m["net"] as String? ?? "matrix",
-  dmIdentifiers: [...?(m["ids"] as List?)?.cast<String>()],
-  isDirect: m["dm"] as bool? ?? false,
-  markedUnread: m["mu"] as bool? ?? false,
-  invite: m["inv"] as bool? ?? false,
-  isSpace: m["space"] as bool? ?? false,
-  isChannel: m["chan"] as bool? ?? false,
-  server: m["srv"] as String?,
-  isBridgeBot: m["bot"] as bool? ?? false,
-  favourite: m["fav"] as bool? ?? false,
-  lowPriority: m["low"] as bool? ?? false,
-  pinOrder: (m["po"] as num?)?.toDouble(),
-  muted: m["mute"] as bool? ?? false,
-  archived: m["arch"] as bool? ?? false,
-  localBridge: m["local"] as String?,
-  reactions: m["react"] as bool? ?? true,
-  avatar: m["av"] as String?,
-  faces: [
-    for (final f
-        in (m["faces"] as List?)?.cast<Map<String, Object?>>() ??
-            const <Map<String, Object?>>[])
-      Typer(
-        userId: f["u"]! as String,
-        name: f["n"]! as String,
-        avatar: f["a"] as String?,
-      ),
-  ],
-);
-
-/// The people the inbox starts from before manual links. The live client
-/// has no address book, so people come from its rooms; the offline preview
-/// overrides this with its fixture book.
-@riverpod
-PeopleBook peopleSource(Ref ref) => PeopleBook([], {}, {}, fromRooms: true);
-
-/// Photos shared with a person, by asset ID with their labels, or null when
-/// the client has no media history to show (the live client today). The
-/// offline preview overrides it.
-@riverpod
-Map<String, String>? sharedPhotos(Ref ref, String personId) => null;
-
-/// Contacts combined or split by hand (#111), cached so the inbox paints
-/// them merged before the account data loads.
-@Riverpod(retry: noRetry)
-class ManualPeople extends _$ManualPeople {
-  @override
-  Future<PeopleLinks> build(LoomSession session) async {
-    ref.retainSession(session);
-    if (ref.watch(cacheStorageProvider) case final storage?) {
-      persist(
-        storage,
-        key: "people.${session.userId()}",
-        options: _cache,
-        encode: encodeLinks,
-        decode: parseLinks,
-      );
-    }
-    return parseLinks(await session.peopleLinks());
-  }
-
-  /// Shows [a] and [b] as one person on every device of this account.
-  Future<void> combine(Contact a, Contact b) => _save(
-    combineRooms(state.value ?? noLinks, {
-      for (final p in [a, b])
-        for (final r in p.routes) r.roomId,
-    }),
-  );
-
-  /// Shows each of [p]'s chats on its own again.
-  Future<void> split(Contact p) => _save(
-    splitRooms(state.value ?? noLinks, {for (final r in p.routes) r.roomId}),
-  );
-
-  Future<void> _save(PeopleLinks next) async {
-    final before = state;
-    state = AsyncData(next);
-    try {
-      await session.setPeopleLinks(encodeLinks(next));
-    } on Object {
-      state = before;
-      rethrow;
-    }
-  }
-}
-
-@riverpod
-AsyncValue<IList<ThreadRow>> inboxRows(
-  Ref ref,
-  LoomSession session, {
-  bool all = false,
-}) {
-  final rooms = ref.watch(roomListProvider(session));
-  if (!rooms.hasValue) {
-    final status = ref.watch(syncStatusProvider(session));
-    if (status.hasError ||
-        status.value == "terminated" ||
-        (status.value?.startsWith("error:") ?? false)) {
-      return AsyncError(
-        status.error ?? StateError(status.requireValue),
-        status.stackTrace ?? StackTrace.current,
-      );
-    }
-  }
-  final hidden = {
-    if (all)
-      for (final n in Network.values)
-        if (!ref.watch(networkOptionsProvider(n)).contains(NetworkOption.inAll))
-          n,
-  };
-  final book = ref.peopleBook(session);
-  IList<ThreadRow> rows(IList<RoomSummary> rs) {
-    var list = rs.unlock;
-    if (hidden.isNotEmpty) {
-      final excluded = {
-        for (final p in book.directory(list))
-          for (final r in p.routes)
-            if (hidden.contains(r.network)) r.roomId,
-      };
-      list = list.where((r) => !excluded.contains(r.id)).toList();
-    }
-    return book.inbox(session.userId(), list).lock;
-  }
-
-  // Riverpod restores a persisted stream as AsyncLoading with a cached value.
-  // whenData alone drops that value until the first live snapshot arrives.
-  if (rooms.value case final cached?) return AsyncData(rows(cached));
-  return rooms.whenData(rows);
-}
-
-/// A room's name everywhere Loom shows one (inbox row, chat header,
-/// notification title): the name of the person or chat the inbox lists it
-/// under, so a bridged DM reads "Parker", never the SDK's computed "parker
-/// and 2 others" that counts bridge bots. Null until the room list has it.
-@riverpod
-String? roomName(Ref ref, LoomSession session, String roomId) => ref
-    .watch(contactsProvider(session))
-    .where((c) => c.routes.any((r) => r.roomId == roomId))
-    .firstOrNull
-    ?.name;
-
-@riverpod
-IList<Contact> contacts(Ref ref, LoomSession session) =>
-    ref.peopleBook(session)
-        .directory(ref.watch(roomListProvider(session)).value?.unlock ?? [])
-        .lock;
-
 /// One room's timeline; the newest 60 events are cached for offline opening.
 @Riverpod(retry: noRetry)
 class Timeline extends _$Timeline {
@@ -374,7 +124,7 @@ class Timeline extends _$Timeline {
       persist(
         storage,
         key: "timeline.$me.$roomId",
-        options: _cache,
+        options: offlineCache,
         encode: (events) => jsonEncode([
           for (final e in events.reversed.take(60).toList().reversed)
             _event(e),
