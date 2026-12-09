@@ -1,3 +1,4 @@
+import "dart:async";
 import "dart:convert";
 
 import "package:checks/checks.dart";
@@ -82,6 +83,46 @@ void main() {
     check(session.fetches).equals(2);
     check(find.byType(Image).evaluate()).length.equals(1);
   });
+
+  // Eli 12-09: photos came in about 5 s after the page, all together. Only
+  // 8 loaded at once, so a busy screen arrived in waves of 8, one homeserver
+  // round trip apart. Everything on one screen starts loading right away.
+  testWidgets("a screenful of photos all start loading at once", (t) async {
+    final session = _Hanging();
+    await t.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Wrap(
+            children: [
+              for (var i = 0; i < 30; i++)
+                MatrixPhoto(
+                  session: session,
+                  source: "photo$i",
+                  size: 28,
+                  fallback: Text("$i"),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await t.pump();
+    check(session.started).equals(30);
+  });
+}
+
+class _Hanging extends MockLoom {
+  int started = 0;
+  final never = Completer<List<int>>();
+  @override
+  Future<List<int>> mediaBytes({
+    required String source,
+    int? width,
+    int? height,
+  }) {
+    started++;
+    return never.future;
+  }
 }
 
 class _Counting extends MockLoom {

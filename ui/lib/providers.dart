@@ -46,8 +46,13 @@ class WebNotifications extends _$WebNotifications {
 /// How long media and link previews stay after they leave the screen.
 const _offScreen = Duration(seconds: 30);
 
-/// At most 8 media downloads at once; the rest wait their turn, and a row
-/// scrolled away before its turn never asks at all.
+/// At most this many media loads at once; the rest wait their turn, and a
+/// row scrolled away before its turn never asks at all. Enough for a full
+/// desktop screen of inbox faces and an open chat, so images on screen never
+/// wait for each other: a smaller pool lets them in by turns, each a whole
+/// homeserver round trip (about 2 s on Beeper) after the last.
+const _loadsAtOnce = 48;
+
 final class _Pool {
   int running = 0;
   final waiting = Queue<Completer<void>>();
@@ -68,7 +73,7 @@ Future<Uint8List> mediaBytes(
   int? height,
 }) async {
   final pool = ref.read(_mediaPoolProvider);
-  if (pool.running >= 8) {
+  if (pool.running >= _loadsAtOnce) {
     final turn = Completer<void>();
     pool.waiting.add(turn);
     await turn.future;
