@@ -9,6 +9,7 @@ import "package:material_ui/material_ui.dart";
 import "package:url_launcher/url_launcher.dart";
 
 import "html_body.dart";
+import "src/app/cursors.dart";
 
 /// A run of the Mathematical Alphanumeric Symbols block: its first code
 /// point, the ASCII it stands for, and how it is styled.
@@ -329,6 +330,7 @@ TextSpan bodySpan(
           decorationColor: link,
         ),
         recognizer: tap,
+        mouseCursor: tap != null ? linkCursor : null,
       ),
     );
     at = end;

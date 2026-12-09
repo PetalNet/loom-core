@@ -16,6 +16,7 @@ import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:url_launcher/url_launcher.dart";
 
 import "providers.dart";
+import "src/app/cursors.dart";
 import "style.dart";
 
 /// [bubble] with the card for [uri] under it once the preview loads. A
@@ -117,6 +118,7 @@ class LinkCard extends HookConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             InkWell(
+              mouseCursor: imitates != null ? null : linkCursor,
               // A lookalike opens only from its details ("Open anyway").
               onTap: imitates != null
                   ? () => open.value = !open.value

@@ -11,6 +11,7 @@ import "package:html/parser.dart" show parseFragment;
 import "package:material_ui/material_ui.dart";
 
 import "body_text.dart";
+import "src/app/cursors.dart";
 
 const monoFamily = "IBM Plex Mono";
 
@@ -149,6 +150,7 @@ class _Writer {
             ),
           ),
           recognizer: tap,
+          mouseCursor: tap != null ? linkCursor : null,
         ),
       );
     }
