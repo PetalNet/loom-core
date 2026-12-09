@@ -17,6 +17,9 @@ pub struct Meta {
     pub image: Option<Url>,
     pub image_width: Option<u32>,
     pub image_height: Option<u32>,
+    /// The site's icons, best first: each <link rel="icon">, then
+    /// /favicon.ico, which browsers fall back to as well.
+    pub icons: Vec<Url>,
 }
 
 static TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?is)<(meta|link)\b([^>]*)>").unwrap());
@@ -53,7 +56,7 @@ fn unescape(s: &str) -> String {
 
 pub fn parse(html: &str, base: &Url) -> Meta {
     let mut props = std::collections::HashMap::<String, String>::new();
-    let mut icon = None;
+    let mut icons = Vec::new();
     for tag in TAG.captures_iter(html) {
         let mut attrs = std::collections::HashMap::new();
         for a in ATTR.captures_iter(&tag[2]) {
@@ -74,14 +77,12 @@ pub fn parse(html: &str, base: &Url) -> Meta {
                     props.entry(n).or_insert_with(|| c.clone());
                 }
             }
-        } else if icon.is_none()
-            && attrs.get("rel").is_some_and(|r| {
-                r.to_ascii_lowercase()
-                    .split_whitespace()
-                    .any(|r| r == "icon")
-            })
-        {
-            icon = attrs.get("href").and_then(|h| base.join(h).ok());
+        } else if attrs.get("rel").is_some_and(|r| {
+            r.to_ascii_lowercase()
+                .split_whitespace()
+                .any(|r| r == "icon")
+        }) {
+            icons.extend(attrs.get("href").and_then(|h| base.join(h).ok()));
         }
     }
     let get = |keys: &[&str]| keys.iter().find_map(|k| props.get(*k)).cloned();
@@ -99,9 +100,9 @@ pub fn parse(html: &str, base: &Url) -> Meta {
         "twitter:image",
         "twitter:image:src",
     ])
-    .and_then(|i| base.join(&i).ok())
-    // A site with no preview image still has its icon.
-    .or(icon);
+    .and_then(|i| base.join(&i).ok());
+    icons.extend(base.join("/favicon.ico"));
+    icons.dedup();
     Meta {
         title,
         site_name: get(&["og:site_name", "application-name"]),
@@ -110,6 +111,7 @@ pub fn parse(html: &str, base: &Url) -> Meta {
         image,
         image_width: num(&["og:image:width"]),
         image_height: num(&["og:image:height"]),
+        icons,
     }
 }
 
@@ -188,13 +190,23 @@ mod tests {
             "https://example.org/img/card.jpg"
         );
         assert_eq!((m.image_width, m.image_height), (Some(1200), Some(628)));
+        assert_eq!(m.icons[0].as_str(), "https://example.org/a/favicon.ico");
 
         let plain = parse(
             "<title>\n  Just &#x41; page </title><link rel=icon href=/i.png>",
             &base,
         );
         assert_eq!(plain.title.as_deref(), Some("Just A page"));
-        assert_eq!(plain.image.unwrap().as_str(), "https://example.org/i.png");
+        // The icon is the site's icon, never the preview image (Eli 12-09).
+        assert_eq!(plain.image, None);
+        let icons: Vec<_> = plain.icons.iter().map(Url::as_str).collect();
+        assert_eq!(
+            icons,
+            [
+                "https://example.org/i.png",
+                "https://example.org/favicon.ico"
+            ]
+        );
     }
 
     #[test]

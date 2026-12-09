@@ -961,6 +961,7 @@ class MockLoom implements LoomSession, EventAnnotations {
           "controls, and mentions",
       siteName: "Android Authority",
       image: Uint8List.fromList(await mediaBytes(source: "launch")),
+      icon: null,
     );
   }
 

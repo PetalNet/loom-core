@@ -18,6 +18,9 @@ typedef LinkPreview = ({
   String? title,
   String? siteName,
   Uint8List? image,
+
+  /// The site's icon, for the card's source row.
+  Uint8List? icon,
 });
 
 abstract interface class LoomSession {

@@ -39,12 +39,16 @@ Future<LinkPreview?> fetchLinkPreview(
   final json = jsonDecode(response.body) as Map<String, Object?>;
   final title = json["title"] as String?;
   final lookalike = json["lookalike"] as String?;
-  final image = json["image"] as String?;
-  Uint8List? bytes;
-  if (image != null) {
-    final got = await client.get(base.resolve(image));
-    if (got.statusCode == 200) bytes = got.bodyBytes;
+  Future<Uint8List?> load(String? path) async {
+    if (path == null) return null;
+    final got = await client.get(base.resolve(path));
+    return got.statusCode == 200 ? got.bodyBytes : null;
   }
+
+  final (bytes, icon) = await (
+    load(json["image"] as String?),
+    load(json["icon"] as String?),
+  ).wait;
   if (title == null && bytes == null && lookalike == null) return null;
   return (
     url: Uri.parse(json["final_url"] as String? ?? url),
@@ -53,5 +57,6 @@ Future<LinkPreview?> fetchLinkPreview(
     title: title,
     siteName: json["site_name"] as String?,
     image: bytes,
+    icon: icon,
   );
 }

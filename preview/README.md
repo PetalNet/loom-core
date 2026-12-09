@@ -6,14 +6,17 @@ through the deployment's own origin, behind whatever gate protects the app.
 
 - `GET /preview?url=<link>` returns JSON: `url`, `final_url` (after redirects,
   trackers removed), `removed` (tracker names), `title`, `site_name`,
-  `description`, `image`, `image_width`, `image_height`. 404 means no
+  `description`, `image`, `image_width`, `image_height`, and `icon` (the
+  site's icon: its first `<link rel="icon">` that loads, else
+  `/favicon.ico`). 404 means no
   preview; 422 means the link was refused.
-- `GET /image/<key>` returns a preview image re-hosted from the cache.
+- `GET /image/<key>` returns a preview image or icon re-hosted from the cache.
 
 Safety: http(s) on ports 80 and 443 only; no URLs with credentials; every
 hop of a redirect chain (at most 5) is checked, and the connection goes to
 an address checked to be public (no private, loopback, link-local, CGNAT,
-ULA or NAT64 ranges). Pages are read up to 1 MiB, images up to 8 MiB, 8 s
+ULA or NAT64 ranges). Pages are read up to 1 MiB, images up to 8 MiB, icons
+up to 256 KiB, 8 s
 per request. Results, including failures, are cached on disk for the TTL.
 
 ## Config

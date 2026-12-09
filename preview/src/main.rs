@@ -4,12 +4,14 @@
 //! GET /preview?url=…[&shown=<domain>]
 //!                     → JSON { url, final_url, removed, lookalike, title,
 //!                              site_name, description, image, image_width,
-//!                              image_height }
+//!                              image_height, icon }
 //!   `shown` is the domain the message's link text displays, if any; with
 //!   og:url, og:site_name and a list of often-imitated sites it is what a
 //!   lookalike final site is checked against (see lookalike.rs). A lookalike
 //!   gets no title, description or image.
-//! GET /image/<key>    → the preview image, re-hosted from the cache.
+//!   `icon` is the site's icon: its first <link rel="icon"> that loads,
+//!   else /favicon.ico; absent when neither does.
+//! GET /image/<key>    → the preview image or icon, re-hosted from the cache.
 //!
 //! Every hop of a redirect chain is checked before it is fetched: http(s)
 //! only, no credentials, a default port, and every address the host resolves
@@ -41,6 +43,7 @@ use tiny_http::{Header, Method, Response, Server};
 
 pub const MAX_PAGE: u64 = 1 << 20; // HTML read up to 1 MiB
 pub const MAX_IMAGE: u64 = 8 << 20;
+pub const MAX_ICON: u64 = 256 << 10;
 pub const MAX_HOPS: usize = 5;
 pub const TIMEOUT: Duration = Duration::from_secs(8);
 
@@ -63,6 +66,9 @@ pub struct Preview {
     pub image: Option<String>,
     pub image_width: Option<u32>,
     pub image_height: Option<u32>,
+    /// This service's URL for the re-hosted site icon.
+    #[serde(default)]
+    pub icon: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -202,7 +208,8 @@ fn preview(target: &str, shown: Option<&str>, cfg: &Config) -> Result<Option<Pre
     let file = cfg
         .cache
         .join("pages")
-        .join(key(&format!("{start}\n{}", shown.unwrap_or(""))));
+        // v2: previews carry the site icon apart from the image.
+        .join(key(&format!("{start}\n{}\nv2", shown.unwrap_or(""))));
     if let Ok(raw) = std::fs::read(&file) {
         if let Ok(c) = serde_json::from_slice::<Cached>(&raw) {
             if now().saturating_sub(c.at) < cfg.ttl {
@@ -281,25 +288,21 @@ fn build(start: url::Url, shown: Option<&str>, cfg: &Config) -> Result<Option<Pr
             ..Preview::default()
         }));
     }
-    let mut image = None;
     let (mut w, mut h) = (meta.image_width, meta.image_height);
-    if let Some(src) = &meta.image {
-        if let Ok(img) =
-            fetch::checked_url(src.as_str()).and_then(|u| fetch::follow(u, MAX_IMAGE, false))
-        {
-            if img.mime.starts_with("image/") && !img.mime.contains("svg") {
-                let k = key(img.url.as_str());
-                let dir = cfg.cache.join("images");
-                let _ = std::fs::write(dir.join(format!("{k}.type")), &img.mime);
-                if std::fs::write(dir.join(&k), &img.body).is_ok() {
-                    image = Some(format!("{}/image/{k}", cfg.prefix));
-                    if w.is_none() || h.is_none() {
-                        (w, h) = page::image_size(&img.body).unzip();
-                    }
-                }
-            }
+    let image = meta.image.as_ref().and_then(|src| {
+        let (url, body) = rehost(src, MAX_IMAGE, cfg)?;
+        if w.is_none() || h.is_none() {
+            (w, h) = page::image_size(&body).unzip();
         }
-    }
+        Some(url)
+    });
+    // Three tries at most: the page's first two icons, then /favicon.ico.
+    let tries = meta.icons.len().saturating_sub(1).min(2);
+    let icon = meta.icons[..tries]
+        .iter()
+        .chain(meta.icons.last())
+        .find_map(|src| rehost(src, MAX_ICON, cfg))
+        .map(|(url, _)| url);
     if meta.title.is_none() && image.is_none() {
         return Ok(None);
     }
@@ -314,7 +317,24 @@ fn build(start: url::Url, shown: Option<&str>, cfg: &Config) -> Result<Option<Pr
         image,
         image_width: w,
         image_height: h,
+        icon,
     }))
+}
+
+/// [src] fetched, checked to be a raster image and kept in the cache: this
+/// service's URL for it, and its bytes.
+fn rehost(src: &url::Url, cap: u64, cfg: &Config) -> Option<(String, Vec<u8>)> {
+    let img = fetch::checked_url(src.as_str())
+        .and_then(|u| fetch::follow(u, cap, false))
+        .ok()?;
+    if !img.mime.starts_with("image/") || img.mime.contains("svg") || img.body.is_empty() {
+        return None;
+    }
+    let k = key(img.url.as_str());
+    let dir = cfg.cache.join("images");
+    let _ = std::fs::write(dir.join(format!("{k}.type")), &img.mime);
+    std::fs::write(dir.join(&k), &img.body).ok()?;
+    Some((format!("{}/image/{k}", cfg.prefix), img.body))
 }
 
 /// Whether [ip] is a public unicast address.
