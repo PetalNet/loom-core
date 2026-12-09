@@ -558,6 +558,21 @@ class _ConversationState extends ConsumerState<Conversation> {
   /// Each row's last widget and the inputs it was built from (#100).
   final _rowCache = <(String, String), (Object, Widget)>{};
 
+  /// The timeline's width, from its last layout.
+  double _pane = 0;
+
+  /// A bubble's widest: 60% of the pane on a wide window, as Beeper's
+  /// (Eli 12-09: fewer lines), and never less than 480 dp or 70% of a
+  /// phone's width.
+  double _bubbleMax(BuildContext c) {
+    final screen = MediaQuery.sizeOf(c).width;
+    final pane = _pane > 0 ? _pane : screen;
+    return math.min(
+      screen * .70,
+      math.max(math.min(_messageWidth, screen * .70), pane * .6),
+    );
+  }
+
   /// Newest event per room this device sent a read receipt for.
   final _readUpTo = <String, String>{};
 
@@ -1557,7 +1572,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                                 original == null ? null : original == i - 1,
                                 facesAt[key]?.map((r) => "${r.userId}@${r.ts}").join(","),
                                 read, face, group, _flash == key,
-                                Theme.of(c), MediaQuery.sizeOf(c).width,
+                                Theme.of(c), MediaQuery.sizeOf(c).width, _pane,
                                 dayLabel(e.time, DateTime.now()), p.routes.length,
                                 rooms[e.roomId]?.reactions,
                               );
@@ -1637,8 +1652,12 @@ class _ConversationState extends ConsumerState<Conversation> {
                                         // sits above as Beeper's pill, on its
                                         // sender's side, only when no line
                                         // reaches it from there.
+                                        // A photo's quote keeps its pill: a
+                                        // bare thumbnail clipped its caption
+                                        // (Eli 12-09).
                                         if (e.reply case final q?
-                                            when !lines[i].joined)
+                                            when !lines[i].joined ||
+                                                q.media != null)
                                           _quotePill(
                                             c,
                                             q,
@@ -1652,7 +1671,9 @@ class _ConversationState extends ConsumerState<Conversation> {
                                                 : null,
                                           ),
                                         // A 1:1 header already says who it is.
-                                        if (face && firstInRun)
+                                        // With tapbacks the name shares their
+                                        // row instead (Eli 12-09, Beeper).
+                                        if (face && firstInRun && taps.isEmpty)
                                           _SenderName(e),
                                         _withFace(
                                           session: widget.session,
@@ -1700,7 +1721,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                                                         padding: taps.isEmpty
                                                             ? EdgeInsets.zero
                                                             : EdgeInsets.only(
-                                                                top: 29,
+                                                                top: face && firstInRun ? 0 : 29,
                                                                 left: own
                                                                     ? 10
                                                                     : 0,
@@ -1708,18 +1729,12 @@ class _ConversationState extends ConsumerState<Conversation> {
                                                                     ? 0
                                                                     : 10,
                                                               ),
-                                                        child: _linked(e, own, ClipRRect(
+                                                        child: _nameBeside(face && firstInRun && taps.isNotEmpty ? e : null, taps.length, _linked(e, own, ClipRRect(
                                                           key: bubbleKey,
                                                           borderRadius: corners,
                                                           child: Container(
                                                             constraints: BoxConstraints(
-                                                              maxWidth: math.min(
-                                                                _messageWidth,
-                                                                MediaQuery.sizeOf(
-                                                                      c,
-                                                                    ).width *
-                                                                    .70,
-                                                              ),
+                                                              maxWidth: _bubbleMax(c),
                                                             ),
                                                             padding: _isTile(e)
                                                                 ? EdgeInsets
@@ -1756,12 +1771,14 @@ class _ConversationState extends ConsumerState<Conversation> {
                                                               e,
                                                               own,
                                                               quote: !lines[i]
-                                                                  .joined,
+                                                                      .joined ||
+                                                                  e.reply?.media !=
+                                                                      null,
                                                               onMenu: () =>
                                                                   react(e, bubble),
                                                             ),
                                                           ),
-                                                        )),
+                                                        ))),
                                                       ),
                                                       if (taps.isNotEmpty)
                                                         Positioned(
@@ -1850,7 +1867,10 @@ class _ConversationState extends ConsumerState<Conversation> {
                               _holdBottom();
                               return false;
                             },
-                            child: CustomScrollView(
+                            // Bubbles size to the pane, not the window.
+                            child: LayoutBuilder(builder: (_, box) {
+                              _pane = box.maxWidth;
+                              return CustomScrollView(
                               controller: scroll,
                               reverse: true,
                               physics: const BouncingScrollPhysics(),
@@ -1863,13 +1883,16 @@ class _ConversationState extends ConsumerState<Conversation> {
                                   SliverPadding(
                                     padding: edge,
                                     sliver: SliverToBoxAdapter(
+                                      // Each typer's own face, even when
+                                      // they sent the message above (Eli
+                                      // 12-09: "I don't know who's typing").
                                       child: _TypingBubble(
-                                        face: !group || list.lastOrNull?.sender == typers.first.userId
-                                            ? null : _SenderFace(
-                                          session: widget.session,
-                                          name: typers.first.name,
-                                          avatar: typers.first.avatar,
-                                        ),
+                                        face: group
+                                            ? _TypingFaces(
+                                                session: widget.session,
+                                                typers: typers,
+                                              )
+                                            : null,
                                       ),
                                     ),
                                   ),
@@ -1906,7 +1929,8 @@ class _ConversationState extends ConsumerState<Conversation> {
                                 ),
                                 const SliverToBoxAdapter(child: SizedBox(height: 8)),
                               ],
-                            ),
+                            );
+                            }),
                           ),
                         );
                       },
@@ -2599,7 +2623,7 @@ class _ConversationState extends ConsumerState<Conversation> {
       padding: const EdgeInsets.only(bottom: 4),
       child: ConstrainedBox(
           constraints: BoxConstraints(
-            maxWidth: math.min(_messageWidth, MediaQuery.sizeOf(c).width * .70),
+            maxWidth: _bubbleMax(c),
           ),
           child: ReplyQuoteView(
             quote: q,
@@ -2647,10 +2671,8 @@ class _ConversationState extends ConsumerState<Conversation> {
   }
 
   /// A photo or video: a bare rounded tile, no bubble (#119). A reply's
-  /// original sits above it as a pill, so a reply can be a tile too, unless
-  /// the original's photo thumbnail has to sit in the bubble with it.
+  /// original sits above it as a pill, so a reply can be a tile too.
   bool _isTile(Event e) =>
-      (e.reply?.media == null || !QuoteThumb.shows(e.reply!.media!)) &&
       e.delivery != Delivery.failed &&
       e.media != null &&
       MediaView.isTile(e.media!);
@@ -3594,6 +3616,57 @@ class _TypingBubble extends HookWidget {
   }
 }
 
+/// Who is typing in a group: up to three faces, the first in front and
+/// each next one tucked 12 dp behind it, each ringed in the background so
+/// they read apart. An initial stands in for a missing photo.
+class _TypingFaces extends StatelessWidget {
+  const new({required this.session, required this.typers});
+  final LoomSession session;
+  final List<Typer> typers;
+
+  @override
+  Widget build(BuildContext c) {
+    final shown = typers.take(3).toList();
+    final ring = Theme.of(c).scaffoldBackgroundColor;
+    return SizedBox(
+      width: 28 + 16.0 * (shown.length - 1),
+      height: 28,
+      child: Stack(
+        children: [
+          for (final (i, t) in shown.indexed.toList().reversed)
+            Positioned(
+              left: 16.0 * i,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: shown.length > 1
+                      ? Border.all(color: ring, width: 1.5)
+                      : null,
+                ),
+                child: Tooltip(
+                  message: t.name,
+                  child: _SenderFace(
+                    session: session,
+                    name: t.name,
+                    avatar: t.avatar,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(DiagnosticsProperty<LoomSession>("session", session))
+      ..add(IterableProperty<Typer>("typers", typers));
+  }
+}
+
 /// 0 to 1 and back over the first half of the cycle, then rest.
 double _pulse(double x) => x < .5 ? 1 - (x * 4 - 1).abs() : 0;
 
@@ -3655,6 +3728,35 @@ Widget _withFace({
       )
     : child;
 
+/// [bubble] under its sender's name on the tapbacks' 29 dp row: the name
+/// on the left, the tapbacks on the right, so neither adds a line (Eli
+/// 12-09, Beeper). Without [e] the bubble alone.
+Widget _nameBeside(Event? e, int taps, Widget bubble) => e == null
+    ? bubble
+    : Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            height: 29,
+            child: Padding(
+              // Clear of the tapback stack, which overhangs 10 dp.
+              padding: EdgeInsets.only(
+                left: 13,
+                right: Tapbacks.box + Tapbacks.step * (taps - 1) - 6,
+                bottom: 3,
+              ),
+              child: Align(
+                alignment: Alignment.bottomLeft,
+                widthFactor: 1,
+                child: _SenderName.text(e),
+              ),
+            ),
+          ),
+          bubble,
+        ],
+      );
+
 Widget _faceRow(Widget? face, Widget child) => face == null
     ? child
     : Row(
@@ -3681,13 +3783,18 @@ class _SenderName extends StatelessWidget {
   const new(this.e);
   final Event e;
 
+  /// The name alone, for a row that places it.
+  static Widget text(Event e) => Text(
+    _senderLabel(e),
+    maxLines: 1,
+    overflow: TextOverflow.ellipsis,
+    style: type(12.5, FontWeight.w500, nameHue(e.sender ?? _senderLabel(e))),
+  );
+
   @override
   Widget build(BuildContext c) => Padding(
     padding: const EdgeInsets.fromLTRB(36 + 13, 6, 0, 3),
-    child: Text(
-      _senderLabel(e),
-      style: type(12.5, FontWeight.w500, nameHue(e.sender ?? _senderLabel(e))),
-    ),
+    child: text(e),
   );
 
   @override

@@ -197,7 +197,10 @@ void main() {
     final service = MockClient((r) async {
       asked.add(r.url);
       return http.Response(
-        jsonEncode({"final_url": "https://news.example/story", "title": "Injected story"}),
+        jsonEncode({
+          "final_url": "https://news.example/story",
+          "title": "Injected story",
+        }),
         200,
       );
     });
@@ -233,6 +236,9 @@ void main() {
     MockClient service(int status, Map<String, Object?> body) =>
         MockClient((r) async {
           asked.add(r.url);
+          if (r.url.path == "/_preview/image/ico") {
+            return http.Response.bytes([4, 5], 200);
+          }
           if (r.url.path.startsWith("/_preview/image/")) {
             return http.Response.bytes([1, 2, 3], 200);
           }
@@ -250,6 +256,7 @@ void main() {
             "title": "Story",
             "site_name": "News",
             "image": "/_preview/image/abc",
+            "icon": "/_preview/image/ico",
           }),
           base,
           "https://t.example/x?utm_source=a",
@@ -258,10 +265,11 @@ void main() {
         check(p.title).equals("Story");
         check(p.removed).deepEquals(["utm_source"]);
         check(p.image).isNotNull().deepEquals([1, 2, 3]);
+        check(p.icon).isNotNull().deepEquals([4, 5]);
         check(asked.first.queryParameters["url"])
             .equals("https://t.example/x?utm_source=a");
         check(asked.map((u) => u.host)).every((it) => it.equals("app.example"));
-        check(asked.last.path).equals("/_preview/image/abc");
+        check(asked.map((u) => u.path)).contains("/_preview/image/abc");
       },
     );
 
@@ -301,9 +309,8 @@ void main() {
     test(
       "an unreachable service is an error, so a later view asks again",
       () async {
-        await check(
-          fetchLinkPreview(service(502, {}), base, "https://a.b"),
-        ).throws<http.ClientException>();
+        await check(fetchLinkPreview(service(502, {}), base, "https://a.b"))
+            .throws<http.ClientException>();
       },
     );
   });
@@ -317,7 +324,8 @@ class _ViaService extends MockLoom {
     required http.Client client,
     required String url,
     String? shown,
-  }) => fetchLinkPreview(client, Uri.parse("https://app.example/_preview/"), url);
+  }) =>
+      fetchLinkPreview(client, Uri.parse("https://app.example/_preview/"), url);
 }
 
 /// A short link the service followed to another site.
@@ -334,6 +342,7 @@ class _Redirecting extends MockLoom {
     title: "Story",
     siteName: null,
     image: null,
+    icon: null,
   );
 }
 
@@ -351,5 +360,6 @@ class _Lookalike extends MockLoom {
     title: null,
     siteName: null,
     image: null,
+    icon: null,
   );
 }

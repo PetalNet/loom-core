@@ -1,12 +1,13 @@
 // The link card under a message with a web link (#172, Parker's playground
 // revision 6): an M3 filled card tinted from the preview image, the image at
-// 1.91:1, the page title, and a source row with a mini thumbnail, the domain
-// and the path. The preview comes from the preview service, never the device.
-// When the service removed trackers or the link redirects to another site, a
-// shield on the source row opens compact details in place. A lookalike site
-// gets an error banner instead of a preview, and opening it takes a second
-// tap ("Open anyway").
+// 1.91:1, the page title, and a source row with the site's icon (else a link
+// glyph), the domain and the path. The preview comes from the preview service,
+// never the device. When the service removed trackers or the link redirects to
+// another site, a shield on the source row opens compact details in place. A
+// lookalike site gets an error banner instead of a preview, and opening it
+// takes a second tap ("Open anyway").
 import "dart:async";
+import "dart:ui" as ui;
 
 import "package:flutter_hooks/flutter_hooks.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
@@ -76,7 +77,16 @@ class LinkCard extends HookConsumerWidget {
       if (image == null && preview.title == null && preview.lookalike == null) {
         return null;
       }
-      return (preview: preview, image: image, tint: tint);
+      // An icon the browser or Skia can't decode is no icon.
+      var icon = preview.icon;
+      if (icon != null) {
+        try {
+          (await ui.instantiateImageCodec(icon)).dispose();
+        } on Object {
+          icon = null;
+        }
+      }
+      return (preview: preview, image: image, tint: tint, icon: icon);
     }, [preview, dark]);
     // The bubble alone until it loads: its link is already tappable.
     final data = useFuture(loaded).data;
@@ -151,14 +161,17 @@ class LinkCard extends HookConsumerWidget {
                           child: Row(
                             spacing: 8,
                             children: [
-                              if (data.image case final image?)
+                              // The site's icon, not the preview image
+                              // again; the link glyph without one (Eli
+                              // 12-09).
+                              if (data.icon case final icon?)
                                 ClipRRect(
                                   borderRadius: BorderRadius.circular(4),
                                   child: Image.memory(
-                                    image,
+                                    icon,
                                     width: 20,
                                     height: 20,
-                                    fit: BoxFit.cover,
+                                    fit: BoxFit.contain,
                                   ),
                                 )
                               else
