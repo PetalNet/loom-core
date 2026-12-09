@@ -1502,9 +1502,15 @@ class _ConversationState extends ConsumerState<Conversation> {
                                   onward: lines[i].onward,
                                   hook: lines[i].hook,
                                   ring: own,
+                                  // Your reply's pill face starts the line:
+                                  // a loop if the thread carries on past it,
+                                  // else the end hook (threadsend1).
                                   from: own &&
-                                          lines[i].onward &&
-                                          !lines[i].into
+                                          !lines[i].into &&
+                                          (lines[i].onward ||
+                                              e.reply != null &&
+                                                  rooms[e.roomId]?.isDirect ==
+                                                      false)
                                       ? _pillFaces[key] ??= GlobalKey()
                                       : null,
                                   x: 14,
@@ -1544,14 +1550,13 @@ class _ConversationState extends ConsumerState<Conversation> {
                                           _DayDivider(
                                             dayLabel(e.time, DateTime.now()),
                                           ),
-                                        // Right under its original, the thread
-                                        // line already says what it answers
-                                        // (threads4); elsewhere the original
+                                        // The thread line is the only reply
+                                        // marker (Eli 12-09): the original
                                         // sits above as Beeper's pill, on its
-                                        // sender's side (Parker 12-08).
+                                        // sender's side, only when no line
+                                        // reaches it from there.
                                         if (e.reply case final q?
-                                            when original != i - 1 ||
-                                                !lines[i].into)
+                                            when !lines[i].joined)
                                           _quotePill(
                                             c,
                                             q,
@@ -1667,9 +1672,8 @@ class _ConversationState extends ConsumerState<Conversation> {
                                                               c,
                                                               e,
                                                               own,
-                                                              quote:
-                                                                  original != i - 1 ||
-                                                                  !lines[i].into,
+                                                              quote: !lines[i]
+                                                                  .joined,
                                                             ),
                                                           ),
                                                         )),
