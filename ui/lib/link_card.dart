@@ -2,10 +2,12 @@
 // revision 6): an M3 filled card tinted from the preview image, the image at
 // 1.91:1, the page title, and a source row with the site's icon (else a link
 // glyph), the domain and the path. The preview comes from the preview service,
-// never the device. When the service removed trackers or the link redirects to
-// another site, a shield on the source row opens compact details in place. A
-// lookalike site gets an error banner instead of a preview, and opening it
-// takes a second tap ("Open anyway").
+// never the device. A redirect or removed trackers need no badge: the card
+// opens the clean final link, whose domain the source row shows. Loom vouches
+// for no site (Eli 12-09: "Warning if bad, but don't endorse"), so only a
+// lookalike gets a badge: an error banner instead of a preview, a warning
+// shield that opens compact details, and a second tap to open it ("Open
+// anyway").
 import "dart:async";
 import "dart:ui" as ui;
 
@@ -100,8 +102,7 @@ class LinkCard extends HookConsumerWidget {
     final redirected = domain != _site(uri);
     final removed = data.preview.removed;
     final imitates = data.preview.lookalike;
-    final flagged = redirected || removed.isNotEmpty || imitates != null;
-    final shield = imitates != null ? scheme.error : scheme.primary;
+    final shield = scheme.error;
     final path =
         "${target.path == "/" ? "" : target.path}"
         "${target.hasQuery ? "?${target.query}" : ""}";
@@ -202,7 +203,7 @@ class LinkCard extends HookConsumerWidget {
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
-                              if (flagged)
+                              if (imitates != null)
                                 IconButton(
                                   onPressed: () => open.value = !open.value,
                                   tooltip: open.value
@@ -214,9 +215,7 @@ class LinkCard extends HookConsumerWidget {
                                         : null,
                                   ),
                                   icon: Icon(
-                                    imitates != null
-                                        ? Symbols.shield_rounded
-                                        : Symbols.verified_user_rounded,
+                                    Symbols.shield_rounded,
                                     fill: open.value ? 1 : 0,
                                     color: shield,
                                   ),
@@ -230,7 +229,7 @@ class LinkCard extends HookConsumerWidget {
                 ],
               ),
             ),
-            if (flagged && open.value)
+            if (imitates != null && open.value)
               Theme(
                 data: Theme.of(c).copyWith(colorScheme: scheme),
                 child: _Details(
@@ -238,7 +237,6 @@ class LinkCard extends HookConsumerWidget {
                   target: target,
                   redirected: redirected,
                   removed: removed,
-                  lookalike: imitates != null,
                   onClose: () => open.value = false,
                 ),
               ),
@@ -316,22 +314,20 @@ const _why = {
   "mc_eid": "Mailchimp subscriber ID",
 };
 
-/// The shield's details: the redirect (SENT, REALLY GOES TO), the removed
-/// trackers, who checked the link, and how to open it.
+/// A lookalike's details: the redirect (SENT, REALLY GOES TO), the removed
+/// trackers, who checked the link, and "Open anyway" or "Don't open".
 class _Details extends StatelessWidget {
   const new({
     required this.sent,
     required this.target,
     required this.redirected,
     required this.removed,
-    required this.lookalike,
     required this.onClose,
   });
   final Uri sent;
   final Uri target;
   final bool redirected;
   final List<String> removed;
-  final bool lookalike;
 
   /// Collapses the details: "Don't open" on a lookalike.
   final VoidCallback onClose;
@@ -344,7 +340,6 @@ class _Details extends StatelessWidget {
       ..add(DiagnosticsProperty<Uri>("target", target))
       ..add(FlagProperty("redirected", value: redirected, ifTrue: "redirected"))
       ..add(IterableProperty<String>("removed", removed))
-      ..add(FlagProperty("lookalike", value: lookalike, ifTrue: "lookalike"))
       ..add(ObjectFlagProperty<VoidCallback>.has("onClose", onClose));
   }
 
@@ -434,10 +429,7 @@ class _Details extends StatelessWidget {
                         redirected
                             ? "Redirect checked by the preview server, not "
                                   "your device."
-                            : lookalike
-                            ? "Checked by the preview server, not your device."
-                            : "Cleaned by the preview server. Nothing "
-                                  "fetched by your device.",
+                            : "Checked by the preview server, not your device.",
                         style: type(12, FontWeight.w400, muted),
                       ),
                     ),
@@ -448,67 +440,34 @@ class _Details extends StatelessWidget {
                 alignment: WrapAlignment.end,
                 spacing: 8,
                 runSpacing: 8,
-                children: lookalike
-                    ? [
-                        TextButton(
-                          style: TextButton.styleFrom(
-                            minimumSize: button.minimumSize,
-                            padding: button.padding,
-                            tapTargetSize: button.tapTargetSize,
-                            foregroundColor: on,
-                          ),
-                          onPressed: () => unawaited(
-                            launchUrl(
-                              target,
-                              mode: LaunchMode.externalApplication,
-                            ),
-                          ),
-                          child: const Text("Open anyway"),
-                        ),
-                        FilledButton(
-                          style: FilledButton.styleFrom(
-                            minimumSize: button.minimumSize,
-                            padding: button.padding,
-                            tapTargetSize: button.tapTargetSize,
-                            backgroundColor: scheme.error,
-                            foregroundColor: scheme.onError,
-                          ),
-                          onPressed: onClose,
-                          child: const Text("Don't open"),
-                        ),
-                      ]
-                    : [
-                        OutlinedButton(
-                          style: OutlinedButton.styleFrom(
-                            minimumSize: button.minimumSize,
-                            padding: button.padding,
-                            tapTargetSize: button.tapTargetSize,
-                          ),
-                          onPressed: () => unawaited(
-                            launchUrl(
-                              sent,
-                              mode: LaunchMode.externalApplication,
-                            ),
-                          ),
-                          child: const Text("Open original"),
-                        ),
-                        FilledButton(
-                          style: FilledButton.styleFrom(
-                            minimumSize: button.minimumSize,
-                            padding: button.padding,
-                            tapTargetSize: button.tapTargetSize,
-                          ),
-                          onPressed: () => unawaited(
-                            launchUrl(
-                              target,
-                              mode: LaunchMode.externalApplication,
-                            ),
-                          ),
-                          child: Text(
-                            removed.isEmpty ? "Open link" : "Open clean link",
-                          ),
-                        ),
-                      ],
+                children: [
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      minimumSize: button.minimumSize,
+                      padding: button.padding,
+                      tapTargetSize: button.tapTargetSize,
+                      foregroundColor: on,
+                    ),
+                    onPressed: () => unawaited(
+                      launchUrl(
+                        target,
+                        mode: LaunchMode.externalApplication,
+                      ),
+                    ),
+                    child: const Text("Open anyway"),
+                  ),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      minimumSize: button.minimumSize,
+                      padding: button.padding,
+                      tapTargetSize: button.tapTargetSize,
+                      backgroundColor: scheme.error,
+                      foregroundColor: scheme.onError,
+                    ),
+                    onPressed: onClose,
+                    child: const Text("Don't open"),
+                  ),
+                ],
               ),
             ],
           ),

@@ -94,55 +94,14 @@ void main() {
     check(find.text("bubble")).findsNothing();
     check(find.textContaining("Google Messages for web")).findsOne();
   });
-  testWidgets("a link with trackers gets a shield that opens the details", (
-    t,
-  ) async {
+  // Loom vouches for no site (Eli 12-09): a link that is cleaned or
+  // redirects gets no badge, only a lookalike does.
+  testWidgets("only a lookalike gets a badge", (t) async {
     await show(t, "$article?utm_source=x&fbclid=y", whole: true);
-    check(find.text("REMOVED")).findsNothing();
-    await t.tap(find.byTooltip("Link details"));
-    await t.pump();
-    check(find.text("REMOVED")).findsOne();
-    check(find.text("utm_source, fbclid")).findsOne();
-    check(find.text("SENT")).findsNothing();
-    check(find.text("Open clean link")).findsOne();
-    await t.tap(find.byTooltip("Hide link details"));
-    await t.pump();
-    check(find.text("REMOVED")).findsNothing();
-  });
-  testWidgets("a clean link has no shield", (t) async {
+    check(find.byTooltip("Link details")).findsNothing();
+    check(find.byIcon(Symbols.verified_user_rounded)).findsNothing();
     await show(t, article, whole: true);
     check(find.byTooltip("Link details")).findsNothing();
-  });
-  testWidgets("a link that lands on another site shows where it goes", (
-    t,
-  ) async {
-    await t.runAsync(() async {
-      await t.pumpWidget(
-        ProviderScope(
-          child: MaterialApp(
-            home: Scaffold(
-              body: LinkCard(
-                session: _Redirecting(),
-                uri: Uri.parse("https://share.google/x7Kq2"),
-                whole: true,
-                own: false,
-                bubble: const Text("bubble"),
-              ),
-            ),
-          ),
-        ),
-      );
-      for (var i = 0; i < 20; i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 100));
-        await t.pump();
-      }
-    });
-    await t.tap(find.byTooltip("Link details"));
-    await t.pump();
-    check(find.text("https://share.google/x7Kq2")).findsOne();
-    check(find.text("REALLY GOES TO")).findsOne();
-    check(find.text("REMOVED")).findsNothing();
-    check(find.text("Open link")).findsOne();
   });
   testWidgets("a lookalike site gets a warning instead of a preview", (
     t,
@@ -175,6 +134,7 @@ void main() {
       ),
     ).findsOne();
     check(find.byType(Image)).findsNothing();
+    check(find.byTooltip("Link details")).findsOne();
     // Tapping the card shows the details rather than opening the site.
     await t.tap(find.textContaining("Lookalike site."));
     await t.pump();
@@ -326,24 +286,6 @@ class _ViaService extends MockLoom {
     String? shown,
   }) =>
       fetchLinkPreview(client, Uri.parse("https://app.example/_preview/"), url);
-}
-
-/// A short link the service followed to another site.
-class _Redirecting extends MockLoom {
-  @override
-  Future<LinkPreview?> linkPreview({
-    required http.Client client,
-    required String url,
-    String? shown,
-  }) async => (
-    url: Uri.parse("https://www.androidauthority.com/story-3742511/"),
-    removed: const <String>[],
-    lookalike: null,
-    title: "Story",
-    siteName: null,
-    image: null,
-    icon: null,
-  );
 }
 
 /// A short link the service found landing on a lookalike of another site.

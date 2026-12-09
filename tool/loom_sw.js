@@ -5,7 +5,13 @@
 // - Hashed paths (app/<hash>/, pkg/<hash>/) never change: cache first.
 // - The page, the bootstrap and other unhashed files: network first, so a
 //   deploy shows up on the next load; the cache answers only offline.
-// - version.json, Matrix, analytics and every other origin: untouched.
+// - version.json, link previews (/_preview/), Matrix, analytics and every
+//   other origin: untouched. A preview is one link's data, not part of the
+//   shell, and its own HTTP cache rules apply.
+// - The offline fallback matches a request's full URL, query included; only
+//   the page and hashed files ignore the query. Matching /_preview/preview by
+//   path alone gave one link's preview to every other link whose fetch
+//   failed (Eli 12-09: a GitHub link showed a Christmas carols card).
 // - loom-web sits behind Authentik. A login redirect or any other non-200
 //   response is passed through and never cached.
 // - A new release installs beside the old one and waits. The app's "New
@@ -50,6 +56,13 @@ self.addEventListener("activate", (event) => {
     for (const name of await caches.keys()) {
       if (name !== RELEASES && !keep.includes(name)) await caches.delete(name);
     }
+    // Earlier releases stored link previews; none should answer again.
+    for (const name of keep) {
+      const cache = await caches.open(name);
+      for (const req of await cache.keys()) {
+        if (new URL(req.url).pathname.startsWith("/_preview/")) await cache.delete(req);
+      }
+    }
     await self.clients.claim();
   })());
 });
@@ -64,16 +77,17 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   const path = url.pathname;
-  if (path === "/version.json" || path === "/sw.js" || path.startsWith("/outpost.goauthentik.io/")) return;
+  if (path === "/version.json" || path === "/sw.js" || path.startsWith("/_preview/") ||
+    path.startsWith("/outpost.goauthentik.io/")) return;
   if (req.headers.has("range")) return;
   if (req.mode === "navigate") return event.respondWith(page(req));
   if (hashed(path)) return event.respondWith(cacheFirst(req));
   event.respondWith(networkFirst(req));
 });
 
-async function lookup(req) {
-  return (await (await caches.open(CACHE)).match(req, { ignoreSearch: true })) ??
-    (await caches.match(req, { ignoreSearch: true }));
+async function lookup(req, ignoreSearch = false) {
+  return (await (await caches.open(CACHE)).match(req, { ignoreSearch })) ??
+    (await caches.match(req, { ignoreSearch }));
 }
 
 async function store(req, res) {
@@ -89,12 +103,13 @@ async function page(req) {
     if (keepable(res)) await (await caches.open(CACHE)).put("/", res.clone());
     return res;
   } catch (e) {
-    return (await lookup(new Request("/"))) ?? (await lookup(new Request("/index.html"))) ?? Response.error();
+    return (await lookup(new Request("/"), true)) ?? (await lookup(new Request("/index.html"), true)) ??
+      Response.error();
   }
 }
 
 async function cacheFirst(req) {
-  return (await lookup(req)) ?? store(req, await fetch(req));
+  return (await lookup(req, true)) ?? store(req, await fetch(req));
 }
 
 // The bootstrap and the other unhashed files (assets, canvaskit, splash) are
