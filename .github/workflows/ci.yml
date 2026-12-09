@@ -6,9 +6,10 @@ name: CI
 #   test     the UI's tests, and the F-Droid importer's
 #   rust     clippy and tests for the core and its bridge
 #   web      the release web build; on main it uploads the loom-web artifact
-#   attest   on main, signs the artifact's provenance once analyze, test and
-#            web pass. .14 deploys only attested builds (PetalNet/loom-core#292,
-#            PetalNet/petalnet-infra scripts/loom-web-deploy).
+#            and attests its provenance. .14 deploys a main run's build once
+#            web, analyze and test passed and the attestation names that run
+#            (PetalNet/loom-core#292, PetalNet/petalnet-infra
+#            scripts/loom-web-deploy).
 #   android  arm64 and x64 APKs: always on main, on PRs only when something
 #            the APK is built from changed
 #   sign     on main, signs the arm64 APK on the self-hosted builder for the
@@ -198,8 +199,12 @@ jobs:
   web:
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    outputs:
-      digest: ${{ steps.upload.outputs.artifact-digest }}
+    # Only this job gets an OIDC token: the provenance names the job that
+    # built the zip, and the analyzer and test jobs never hold one.
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     env:
       # The core's wasm toolchain, pinned so its caches stay valid from day to
       # day. FRB's build-web needs a nightly for -Z build-std.
@@ -292,23 +297,12 @@ jobs:
           retention-days: 14
           overwrite: true
 
-  # Signs which workflow, commit and ref built the artifact, and only after
-  # the analyzer and tests passed: the attestation is the deploy gate. .14
-  # waits for this job, not the whole run, so Android never delays a deploy.
-  # Its own job, so jobs running the tests never get an OIDC token.
-  attest:
-    needs: [analyze, test, web]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      id-token: write
-      attestations: write
-    steps:
+      # Signs which workflow, run, commit and ref built the uploaded zip.
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         with:
           subject-name: loom-web.zip
-          subject-digest: sha256:${{ needs.web.outputs.digest }}
+          subject-digest: sha256:${{ steps.upload.outputs.artifact-digest }}
 
   android:
     needs: changes
