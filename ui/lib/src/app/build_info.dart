@@ -3,10 +3,10 @@
 import "package:flutter/services.dart" show appBuildName, appBuildNumber;
 import "package:flutter_hooks/flutter_hooks.dart";
 
+import "../../style.dart";
 import "build_info_stub.dart"
     if (dart.library.js_interop) "build_info_web.dart"
     as platform;
-import "style.dart";
 
 /// The commit this build came from: `--dart-define=GIT_SHA=…`, which
 /// tool/build_web.sh and tool/build_apk.sh pass. Empty in other builds.

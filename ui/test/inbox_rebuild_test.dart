@@ -3,9 +3,9 @@ import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:loom_ui_shell/inbox.dart";
-import "package:loom_ui_shell/main.dart";
 import "package:loom_ui_shell/mock.dart";
 import "package:loom_ui_shell/preview.dart";
+import "package:loom_ui_shell/src/app/app.dart";
 
 void main() {
   // #287: a finger on one chat row, such as the start of every scroll,

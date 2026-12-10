@@ -1,9 +1,9 @@
 import "package:flutter_hooks/flutter_hooks.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
 
-import "../../../../build_info.dart";
 import "../../../../providers.dart";
 import "../../../../style.dart";
+import "../../../app/build_info.dart";
 import "../../../components/photo.dart";
 import "../../auth/presentation/login_page.dart";
 import "../../push/data/web_notify.dart";

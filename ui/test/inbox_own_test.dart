@@ -2,9 +2,9 @@ import "package:checks/checks.dart";
 import "package:flutter_checks/flutter_checks.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
-import "package:loom_ui_shell/main.dart";
 import "package:loom_ui_shell/mock.dart";
 import "package:loom_ui_shell/preview.dart";
+import "package:loom_ui_shell/src/app/app.dart";
 import "package:loom_ui_shell/style.dart";
 
 void main() {

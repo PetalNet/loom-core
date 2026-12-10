@@ -7,8 +7,9 @@ import "package:flutter_hooks/flutter_hooks.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
 
 import "../../../../providers.dart";
-import "../../../../splash.dart";
 import "../../../../style.dart";
+import "../../../app/splash.dart";
+import "../../../components/knot/knot.dart";
 import "../../session/data/saved_identity.dart"
     if (dart.library.js_interop) "../../session/data/saved_identity_web.dart";
 import "verify_sheet.dart";
