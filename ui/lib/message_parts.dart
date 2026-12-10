@@ -590,8 +590,9 @@ typedef ReplyLine = ({bool into, bool onward, bool hook, bool joined});
 /// unrelated spans compete for the lane, keep the first completed span;
 /// the other reply keeps its quote pill. A span joins bubbles that sit
 /// beside the gutter ([gutter]) and your bubbles on the far side
-/// ([ringed]). The line loops at every bubble it carries on past, a reply
-/// or yours (threadcont), and hooks into the newest reply (threadsend1).
+/// ([ringed]). The line loops where it passes your bubbles (threadcont),
+/// runs straight past replies on its own side, and hooks into the newest
+/// reply (threadsend1).
 /// The line is the only reply marker (Eli 12-09), so a reply keeps its
 /// pill only when no line reaches it, or when it quotes a photo further up.
 List<ReplyLine> nearbyReplyLines(
@@ -643,8 +644,9 @@ List<ReplyLine> nearbyReplyLines(
 /// mocks' muted tone (outline at 60%) joining a quoted reply to its original. [into]
 /// means the line enters from the item above, [onward] that it leaves
 /// below. Where it starts it curves in from the bubble; where it ends it
-/// hooks toward it; where it carries on past a reply or a [ring], one of
-/// your bubbles on the far side, it loops once (threadcont). Your newest
+/// hooks toward it; where it carries on past a [ring], one of your bubbles
+/// on the far side, it loops once (threadcont), and past a reply on its
+/// own side it runs straight. Your newest
 /// reply ends it in threadsend1's hook. [x] is the stroke's position from
 /// the start edge, [reach] how far the curve reaches toward the bubble, and
 /// [gap] the spacing above this item that the line has to bridge.
@@ -777,9 +779,10 @@ class _ThreadPainter extends CustomPainter {
       ..cubicTo(px, mid + 4, px + dir * 10, mid + 6, px + dir * 10, mid - 1)
       ..cubicTo(px + dir * 10, mid - 8, px - dir, mid - 6, px, mid + 3)
       ..lineTo(px, size.height);
-    if (into && onward && (hook || ring)) {
-      // The line carries on past a reply or one of your bubbles: it loops
-      // there (Parker 12-09, "Not loopy"), never a hook off a straight run.
+    if (into && onward && ring) {
+      // The line carries on past one of your bubbles, across the way: it
+      // loops there. Past a reply on its own side it runs straight (Parker
+      // 12-10, "Y"), never a hook off a straight run.
       path
         ..moveTo(px, -gap)
         ..lineTo(px, mid - 8);
