@@ -41,6 +41,7 @@ import "saved_identity.dart"
 import "select_text.dart";
 import "shared_media.dart";
 import "shell.dart" show isWide;
+import "src/features/conversation/application/derived.dart";
 import "src/features/conversation/application/members.dart";
 import "src/features/conversation/application/timeline_row.dart";
 import "src/features/conversation/presentation/message_text.dart";
@@ -958,18 +959,6 @@ class _ConversationState extends ConsumerState<Conversation> {
       .firstWhere((r) => r.roomId == roomId, orElse: () => route)
       .network;
 
-  /// D4 chip order: the network with the newest message first. Typing never
-  /// reorders; only a message does.
-  List<Endpoint> order(List<Event> events) {
-    final last = <String, DateTime>{
-      for (final e in events) e.roomId: e.time,
-    };
-    final epoch = DateTime.fromMillisecondsSinceEpoch(0);
-    return [...widget.person.routes]..sort(
-      (a, b) => (last[b.roomId] ?? epoch).compareTo(last[a.roomId] ?? epoch),
-    );
-  }
-
   void pickRoute(Endpoint r) {
     if (r == route) return;
     widget.tick();
@@ -1130,18 +1119,8 @@ class _ConversationState extends ConsumerState<Conversation> {
   Future<void> openLightbox(Event at) {
     final p = widget.person;
     final photos = [
-      for (final Event e
-          in ref
-                  .read(mergedConversationProvider(widget.session, p.id))
-                  .value
-                  ?.unlock ??
-              const <Event>[])
-        if (_viewable(e.media) &&
-            !ref
-                .read(timelineViewProvider(widget.session, p.id))
-                .hidden
-                .contains((e.roomId, e.id)))
-          e,
+      for (final e in ref.read(timelineListProvider(widget.session, p.id)))
+        if (_viewable(e.media)) e,
     ];
     // Groups name and show the actual sender, as their bubbles do.
     final rooms = ref.read(roomListProvider(widget.session)).value?.unlock;
@@ -1236,13 +1215,7 @@ class _ConversationState extends ConsumerState<Conversation> {
       onAction: (a) => unawaited(attachAction(a)),
     );
     final s = ref.watch(mergedConversationProvider(widget.session, p.id));
-    final hidden = ref.watch(
-      timelineViewProvider(widget.session, p.id).select((v) => v.hidden),
-    );
-    final list = [
-      for (final Event e in s.value?.unlock ?? const <Event>[])
-        if (!hidden.contains((e.roomId, e.id))) e,
-    ];
+    final list = ref.watch(timelineListProvider(widget.session, p.id)).unlockView;
     final newest = list.lastOrNull?.id;
     if (newest != seen) {
       if (seen != null && scrolledUp) {
@@ -1269,6 +1242,9 @@ class _ConversationState extends ConsumerState<Conversation> {
     final group = p.routes.any((r) => rooms[r.roomId]?.isDirect == false);
     final direct = p.routes.every((r) => rooms[r.roomId]?.isDirect == true);
     _markRead(list);
+    final chips = ref
+        .watch(chipOrderProvider(widget.session, p.id))
+        .unlockView;
     _rows = {
       for (final e in list)
         if (e.delivery != Delivery.system)
@@ -1410,7 +1386,7 @@ class _ConversationState extends ConsumerState<Conversation> {
           children: [
             if (p.routes.length > 1)
               _NetworkChips(
-                routes: order(list),
+                routes: chips,
                 current: route,
                 onPick: pickRoute,
               )
@@ -1821,7 +1797,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                     ),
                     if (p.routes.length > 1)
                       _SendLabel(
-                        routes: order(list),
+                        routes: chips,
                         current: route,
                         last: {
                           for (final e in list)
@@ -2490,9 +2466,11 @@ class _ConversationState extends ConsumerState<Conversation> {
                   ),
                 ),
               if (tapped)
+                // Under a group bubble it starts where the bubble does,
+                // past the 36 dp face column and clear of the thread line.
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    15,
+                  padding: EdgeInsetsDirectional.fromSTEB(
+                    face ? 51 : 15,
                     3,
                     15,
                     0,

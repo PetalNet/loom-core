@@ -479,6 +479,32 @@ void main() {
     await tester.pumpAndSettle();
     check(find.text("Seen by Ava Stone")).findsOne();
   });
+  // The open time under a group bubble started in the face column, over
+  // the thread line ("Received … · Matrix", 12-10).
+  testWidgets("a group bubble's time starts at the bubble", (tester) async {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel("com.llfbandit.record/messages"), (_) async => null,
+    );
+    final s = MockLoom();
+    final studio = s.book.contacts.firstWhere((p) => p.id == "studio");
+    await tester.pumpWidget(ProviderScope(
+      overrides: [...previewOverrides(s)],
+      child: MaterialApp(
+        home: Conversation(session: s, person: studio, tick: () {}),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    final text = find.textContaining("Putting this one on repeat", findRichText: true);
+    await tester.tap(text);
+    await tester.pumpAndSettle();
+    final bubble = tester.getRect(
+      find.ancestor(of: text, matching: find.byType(ClipRRect)).first,
+    );
+    final time = tester.getRect(
+      find.textContaining("Received", findRichText: true).last,
+    );
+    check(time.left).isGreaterOrEqual(bubble.left);
+  });
   // Eli 12-08: most of Homelab showed "Couldn't show this message". Rows
   // that arrived after the chat opened were cached with the newer-rows
   // sliver's context; someone starting to type inserts the typing sliver
