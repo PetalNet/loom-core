@@ -13,6 +13,7 @@ import "dart:ui" as ui;
 
 import "package:flutter_hooks/flutter_hooks.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
+import "package:url_launcher/link.dart";
 import "package:url_launcher/url_launcher.dart";
 
 import "../../../../providers.dart";
@@ -117,118 +118,122 @@ class LinkCard extends HookConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            InkWell(
-              mouseCursor: imitates != null ? null : linkCursor,
-              // A lookalike opens only from its details ("Open anyway").
-              onTap: imitates != null
-                  ? () => open.value = !open.value
-                  : () => unawaited(
-                      launchUrl(target, mode: LaunchMode.externalApplication),
-                    ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (imitates != null)
-                    _Warning(
-                      text:
-                          "Lookalike site. ${redirected ? "The ${_site(uri)} link lands on" : "This link goes to"} "
-                          "$domain, which imitates $imitates. No preview was "
-                          "loaded.",
-                    ),
-                  if (data.image case final image?)
-                    AspectRatio(
-                      aspectRatio: 1.91,
-                      child: Image.memory(image, fit: BoxFit.cover),
-                    ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      spacing: 6,
-                      children: [
-                        if (data.preview.title case final title?)
-                          Text(
-                            title,
-                            maxLines: 3,
-                            overflow: TextOverflow.ellipsis,
-                            style: type(
-                              16,
-                              FontWeight.w500,
-                              on,
-                            ).copyWith(height: 24 / 16, letterSpacing: .15),
+            // A real link (#316 follow-up): on the web it is an anchor, so
+            // middle-click, "Open in new tab" and the status-bar URL work.
+            Link(
+              uri: imitates != null ? null : target,
+              target: LinkTarget.blank,
+              builder: (c, follow) => InkWell(
+                mouseCursor: imitates != null ? null : linkCursor,
+                // A lookalike opens only from its details ("Open anyway").
+                onTap: imitates != null
+                    ? () => open.value = !open.value
+                    : follow,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (imitates != null)
+                      _Warning(
+                        text:
+                            "Lookalike site. ${redirected ? "The ${_site(uri)} link lands on" : "This link goes to"} "
+                            "$domain, which imitates $imitates. No preview was "
+                            "loaded.",
+                      ),
+                    if (data.image case final image?)
+                      AspectRatio(
+                        aspectRatio: 1.91,
+                        child: Image.memory(image, fit: BoxFit.cover),
+                      ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 6,
+                        children: [
+                          if (data.preview.title case final title?)
+                            Text(
+                              title,
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                              style: type(
+                                16,
+                                FontWeight.w500,
+                                on,
+                              ).copyWith(height: 24 / 16, letterSpacing: .15),
+                            ),
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(minHeight: 40),
+                            child: Row(
+                              spacing: 8,
+                              children: [
+                                // The site's icon, not the preview image
+                                // again; the link glyph without one (Eli
+                                // 12-09).
+                                if (data.icon case final icon?)
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(4),
+                                    child: Image.memory(
+                                      icon,
+                                      width: 20,
+                                      height: 20,
+                                      fit: BoxFit.contain,
+                                    ),
+                                  )
+                                else
+                                  Icon(
+                                    Symbols.link_rounded,
+                                    size: 20,
+                                    color: muted,
+                                  ),
+                                Expanded(
+                                  child: Text.rich(
+                                    TextSpan(
+                                      children: [
+                                        TextSpan(
+                                          text: domain,
+                                          style: type(
+                                            14,
+                                            FontWeight.w500,
+                                            on,
+                                          ).copyWith(letterSpacing: .1),
+                                        ),
+                                        TextSpan(
+                                          text: path,
+                                          style: type(14, FontWeight.w400, muted),
+                                        ),
+                                      ],
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                if (imitates != null)
+                                  IconButton(
+                                    onPressed: () => open.value = !open.value,
+                                    tooltip: open.value
+                                        ? "Hide link details"
+                                        : "Link details",
+                                    style: IconButton.styleFrom(
+                                      backgroundColor: open.value
+                                          ? shield.withValues(alpha: .16)
+                                          : null,
+                                    ),
+                                    icon: Icon(
+                                      Symbols.shield_rounded,
+                                      fill: open.value ? 1 : 0,
+                                      color: shield,
+                                    ),
+                                  ),
+                              ],
+                            ),
                           ),
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(minHeight: 40),
-                          child: Row(
-                            spacing: 8,
-                            children: [
-                              // The site's icon, not the preview image
-                              // again; the link glyph without one (Eli
-                              // 12-09).
-                              if (data.icon case final icon?)
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(4),
-                                  child: Image.memory(
-                                    icon,
-                                    width: 20,
-                                    height: 20,
-                                    fit: BoxFit.contain,
-                                  ),
-                                )
-                              else
-                                Icon(
-                                  Symbols.link_rounded,
-                                  size: 20,
-                                  color: muted,
-                                ),
-                              Expanded(
-                                child: Text.rich(
-                                  TextSpan(
-                                    children: [
-                                      TextSpan(
-                                        text: domain,
-                                        style: type(
-                                          14,
-                                          FontWeight.w500,
-                                          on,
-                                        ).copyWith(letterSpacing: .1),
-                                      ),
-                                      TextSpan(
-                                        text: path,
-                                        style: type(14, FontWeight.w400, muted),
-                                      ),
-                                    ],
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              if (imitates != null)
-                                IconButton(
-                                  onPressed: () => open.value = !open.value,
-                                  tooltip: open.value
-                                      ? "Hide link details"
-                                      : "Link details",
-                                  style: IconButton.styleFrom(
-                                    backgroundColor: open.value
-                                        ? shield.withValues(alpha: .16)
-                                        : null,
-                                  ),
-                                  icon: Icon(
-                                    Symbols.shield_rounded,
-                                    fill: open.value ? 1 : 0,
-                                    color: shield,
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
             if (imitates != null && open.value)
