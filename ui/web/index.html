@@ -191,14 +191,30 @@
   <script>
     addEventListener("wheel", (e) => { if (e.ctrlKey) e.stopImmediatePropagation(); },
       { capture: true, passive: true });
-    // Flutter sizes the app to the visual viewport, which would re-lay it
-    // out (phone layout) while pinched in. Report the layout size then, so a
-    // pinch magnifies like any page; at 1x the keyboard insets stay as is.
+    // Flutter sizes the app to the visual viewport and multiplies its pixel
+    // ratio by the pinch scale, so every pinch step re-laid out and redrew
+    // the whole app (a 60-80 ms frame each): the zoom jumped and snapped.
+    // So report the scale only once a pinch rests (one sharp redraw), and
+    // while pinched in report the layout size, so the browser magnifies the
+    // app like any page; at 1x the keyboard insets stay as is.
     if (window.visualViewport) {
+      const real = Object.getOwnPropertyDescriptor(VisualViewport.prototype, "scale");
+      let scale = 1, rest;
+      visualViewport.addEventListener("resize", (e) => {
+        if (!e.isTrusted) return;
+        clearTimeout(rest);
+        rest = setTimeout(() => {
+          const now = real.get.call(visualViewport);
+          if (Math.abs(now - scale) < 0.001) return;
+          scale = now;
+          visualViewport.dispatchEvent(new Event("resize"));
+        }, 250);
+      });
+      Object.defineProperty(visualViewport, "scale", { get: () => scale });
       for (const [key, layout] of [["width", () => innerWidth], ["height", () => innerHeight]]) {
         const own = Object.getOwnPropertyDescriptor(VisualViewport.prototype, key);
         Object.defineProperty(visualViewport, key, {
-          get() { return this.scale > 1.001 ? layout() : own.get.call(this); },
+          get() { return real.get.call(this) > 1.001 ? layout() : own.get.call(this); },
         });
       }
     }

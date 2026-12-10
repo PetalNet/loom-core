@@ -239,7 +239,7 @@ class MediaView extends HookConsumerWidget {
 
 /// The original's photo or video poster in a reply: a rounded square
 /// thumbnail, or [fallback] while it loads, if it cannot, or for a file.
-class QuoteThumb extends ConsumerWidget {
+class QuoteThumb extends HookConsumerWidget {
   const new({
     required this.session,
     required this.media,
@@ -287,14 +287,21 @@ class QuoteThumb extends ConsumerWidget {
             ),
           )
         : null;
-    return switch (bytes) {
-      AsyncData(value: final data) => ClipRRect(
+    // A pinch zoom changes the pixel ratio and so the size to decode: keep
+    // the last thumbnail up while the new one loads, or the quote shrinks
+    // to its fallback and the chat jumps under the pinch.
+    final src = media.thumbnail ?? media.source;
+    final last = useRef<(Object, Uint8List)?>(null);
+    if (bytes?.value case final data?) last.value = (src, data);
+    return switch (last.value) {
+      (final s, final data) when s == src && bytes is! AsyncError => ClipRRect(
         borderRadius: BorderRadius.circular(8),
         child: Image.memory(
           data,
           width: size,
           height: size,
           fit: BoxFit.cover,
+          gaplessPlayback: true,
           errorBuilder: (_, _, _) => fallback,
         ),
       ),
