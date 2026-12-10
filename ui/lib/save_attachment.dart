@@ -1,2 +1,2 @@
-export "save_attachment_io.dart"
-    if (dart.library.js_interop) "save_attachment_web.dart";
+// Moved to src/features/media/data/save_attachment.dart; #296 step 10.37 deletes this shim.
+export "src/features/media/data/save_attachment.dart";

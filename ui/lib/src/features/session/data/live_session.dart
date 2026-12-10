@@ -9,7 +9,7 @@ import "package:loom_spike/loom_bridge.dart";
 import "package:loom_spike/src/rust/api/loom.dart" as rust;
 import "package:path_provider/path_provider.dart";
 
-import "../../../../link_preview.dart";
+import "../../media/data/link_preview_service.dart";
 import "../domain/session.dart";
 import "saved_identity.dart"
     if (dart.library.js_interop) "saved_identity_web.dart";
