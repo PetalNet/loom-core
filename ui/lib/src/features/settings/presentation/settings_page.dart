@@ -217,6 +217,8 @@ class _TestNotice extends HookWidget {
         title: "Loom",
         body: "Test notification",
         room: "loom-test",
+        // Each tap is a new test, so it alerts again.
+        tag: "loom-test#${DateTime.now().microsecondsSinceEpoch}",
         onClick: () {},
       )) {
         null =>

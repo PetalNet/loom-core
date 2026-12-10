@@ -24,17 +24,19 @@ bool get tabInBackground => web.document.hidden || !web.document.hasFocus();
 /// The notifications still open per room, so opening or reading the room
 /// clears them.
 final _open = <String, List<web.Notification>>{};
-var _shown = 0;
 
-/// Every message gets its own notification: Firefox has no `renotify`, so a
-/// reused per-room tag would replace the last one without alerting (Eli's
-/// missed Homelab message, 12-08). A click brings the tab forward, closes
-/// the room's notifications and runs [onClick]. Returns why the browser
-/// showed nothing, or null once it has.
+/// Every message gets its own notification, tagged with [tag] (its event
+/// ID): Firefox has no `renotify`, so a reused per-room tag would replace
+/// the last one without alerting (Eli's missed Homelab message, 12-08),
+/// while the same event shown again, say by a second tab, replaces its
+/// first notification instead of adding one. A click brings the tab
+/// forward, closes the room's notifications and runs [onClick]. Returns why
+/// the browser showed nothing, or null once it has.
 String? showNotice({
   required String title,
   required String body,
   required String room,
+  required String tag,
   required void Function() onClick,
 }) {
   if (notifyPermission() case final p when p != "granted") {
@@ -45,7 +47,7 @@ String? showNotice({
       title,
       web.NotificationOptions(
         body: body,
-        tag: "$room#${_shown++}",
+        tag: tag,
         icon: "icons/Icon-192.png",
       ),
     );

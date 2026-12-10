@@ -11,6 +11,7 @@ String? showNotice({
   required String title,
   required String body,
   required String room,
+  required String tag,
   required void Function() onClick,
 }) => "no browser notifications here";
 

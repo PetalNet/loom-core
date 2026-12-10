@@ -2716,9 +2716,11 @@ impl SseDecode for crate::api::loom::InAppNotice {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_roomId = <String>::sse_decode(deserializer);
+        let mut var_eventId = <String>::sse_decode(deserializer);
         let mut var_preview = <crate::api::loom::PushPreview>::sse_decode(deserializer);
         return crate::api::loom::InAppNotice {
             room_id: var_roomId,
+            event_id: var_eventId,
             preview: var_preview,
         };
     }
@@ -3661,6 +3663,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::loom::InAppNotice {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.room_id.into_into_dart().into_dart(),
+            self.event_id.into_into_dart().into_dart(),
             self.preview.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -4184,6 +4187,7 @@ impl SseEncode for crate::api::loom::InAppNotice {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.room_id, serializer);
+        <String>::sse_encode(self.event_id, serializer);
         <crate::api::loom::PushPreview>::sse_encode(self.preview, serializer);
     }
 }

@@ -3819,8 +3819,8 @@ mod tests {
         let loom = super::LoomClient::new(client.clone(), std::env::temp_dir());
         let me = client.user_id().unwrap().to_string();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        loom.subscribe_notifications(move |room, r| {
-            let _ = tx.send((room, r));
+        loom.subscribe_notifications(move |room, event, r| {
+            let _ = tx.send((room, event, r));
         })
         .await;
         let now = u64::from(matrix_sdk::ruma::MilliSecondsSinceUnixEpoch::now().0);
@@ -3857,17 +3857,21 @@ mod tests {
             .await;
         client.sync_once(Default::default()).await.unwrap();
         let mut got = Vec::new();
-        while let Ok(Some((room, r))) =
+        while let Ok(Some((room, event, r))) =
             tokio::time::timeout(std::time::Duration::from_millis(500), rx.recv()).await
         {
             let super::actions::PushResult::Message { body, .. } = r else {
                 unreachable!()
             };
-            got.push((room, body));
+            got.push((room, event, body));
         }
         assert_eq!(
             got,
-            vec![("!open:loom.test".to_owned(), Some("$new".to_owned()))]
+            vec![(
+                "!open:loom.test".to_owned(),
+                "$new".to_owned(),
+                Some("$new".to_owned())
+            )]
         );
     }
 

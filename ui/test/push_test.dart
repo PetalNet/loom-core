@@ -39,6 +39,21 @@ void main() {
     check(stack(once, m(2)).length).equals(3);
   });
 
+  // Eli got Loom notifications twice: an old endpoint's pusher, or a
+  // redelivery, pushes the same event again.
+  test("an event already notified is not notified again", () {
+    final seen = notified([], r"$a")!;
+    check(notified(seen, r"$a")).isNull();
+    check(notified(seen, r"$b")).isNotNull().deepEquals([r"$a", r"$b"]);
+    var many = <String>[];
+    for (var i = 0; i < 60; i++) {
+      many = notified(many, "\$$i")!;
+    }
+    check(many.length).equals(50);
+    check(many.last).equals(r"$59");
+    check(notified(many, r"$59")).isNull();
+  });
+
   // A bridged DM outside m.direct, with the bridge bot and a puppet as
   // members: the SDK names it "parker and 2 others" and doesn't call it
   // direct, while the inbox lists it as Parker (Eli 12-08).
