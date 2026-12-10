@@ -2212,11 +2212,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   InAppNotice dco_decode_in_app_notice(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 2)
-      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
     return InAppNotice(
       roomId: dco_decode_String(arr[0]),
-      preview: dco_decode_push_preview(arr[1]),
+      eventId: dco_decode_String(arr[1]),
+      preview: dco_decode_push_preview(arr[2]),
     );
   }
 
@@ -2932,8 +2933,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   InAppNotice sse_decode_in_app_notice(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_roomId = sse_decode_String(deserializer);
+    var var_eventId = sse_decode_String(deserializer);
     var var_preview = sse_decode_push_preview(deserializer);
-    return InAppNotice(roomId: var_roomId, preview: var_preview);
+    return InAppNotice(
+      roomId: var_roomId,
+      eventId: var_eventId,
+      preview: var_preview,
+    );
   }
 
   @protected
@@ -3885,6 +3891,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_in_app_notice(InAppNotice self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.roomId, serializer);
+    sse_encode_String(self.eventId, serializer);
     sse_encode_push_preview(self.preview, serializer);
   }
 

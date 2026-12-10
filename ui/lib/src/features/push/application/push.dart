@@ -49,9 +49,7 @@ const _actions = [
 
 /// Called from `main` in both the app and UnifiedPush's background start.
 /// [onAction] runs a notification action; see [notificationAction].
-Future<void> initPush(
-  void Function(NotificationResponse) onAction,
-) async {
+Future<void> initPush(void Function(NotificationResponse) onAction) async {
   if (!pushSupported) return;
   _ready =
       (await _notes.initialize(
@@ -92,10 +90,18 @@ Future<bool> startPush() async {
 const _endpointKey = "push.endpoint";
 
 /// The distributor serves the Matrix push gateway on its own host
-/// (ntfy: `/_matrix/push/v1/notify`).
+/// (ntfy: `/_matrix/push/v1/notify`). A new endpoint replaces the old one's
+/// pusher: left on the homeserver, it pushed every message a second time.
 Future<void> _register(String endpoint) async {
   final session = await LiveSession.restore();
   if (session == null) return;
+  if (await _recall() case final old? when old != endpoint) {
+    try {
+      await session.setPusher(pushkey: old);
+    } on Object catch (e) {
+      trace("remove old pusher: $e");
+    }
+  }
   final gateway = Uri.parse(endpoint)
       .replace(path: "/_matrix/push/v1/notify", query: "")
       .toString();

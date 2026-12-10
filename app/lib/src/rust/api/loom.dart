@@ -287,12 +287,19 @@ class FillProgress {
 /// A message to notify about in the open app, from `notifications`.
 class InAppNotice {
   final String roomId;
+
+  /// Tags the browser notification, so a repeat of the event replaces it.
+  final String eventId;
   final PushPreview preview;
 
-  const InAppNotice({required this.roomId, required this.preview});
+  const InAppNotice({
+    required this.roomId,
+    required this.eventId,
+    required this.preview,
+  });
 
   @override
-  int get hashCode => roomId.hashCode ^ preview.hashCode;
+  int get hashCode => roomId.hashCode ^ eventId.hashCode ^ preview.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -300,6 +307,7 @@ class InAppNotice {
       other is InAppNotice &&
           runtimeType == other.runtimeType &&
           roomId == other.roomId &&
+          eventId == other.eventId &&
           preview == other.preview;
 }
 

@@ -566,9 +566,10 @@ impl LoomSession {
     pub async fn notifications(&self, sink: StreamSink<InAppNotice>) -> Result<()> {
         let c = self.inner.clone();
         on_rt(async move {
-            c.subscribe_notifications(move |room_id, r| {
+            c.subscribe_notifications(move |room_id, event_id, r| {
                 let _ = sink.add(InAppNotice {
                     room_id,
+                    event_id,
                     preview: preview(r),
                 });
             })
@@ -885,6 +886,8 @@ fn preview(r: loom_core::actions::PushResult) -> PushPreview {
 /// A message to notify about in the open app, from `notifications`.
 pub struct InAppNotice {
     pub room_id: String,
+    /// Tags the browser notification, so a repeat of the event replaces it.
+    pub event_id: String,
     pub preview: PushPreview,
 }
 

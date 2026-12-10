@@ -62,6 +62,61 @@ class LoomApp extends HookConsumerWidget {
       unawaited(openLaunchNotification());
       return () => tappedRoom.removeListener(open);
     }, const []);
+    // Browser notifications (#95): only while the tab is in the background,
+    // and only for networks whose Notifications switch is on. `?debug=1`
+    // logs which of those gates kept each message quiet. This listens here,
+    // once: an open room's route stacks a second home page under it, and a
+    // listener in each showed every message twice.
+    final session = ref.watch(accountProvider).value;
+    final notify = ref.watch(webNotificationsProvider);
+    useEffect(() {
+      final s = session;
+      // The core only watches for notices while someone listens. Off the
+      // web the switch stays off and showNotice shows nothing.
+      if (s == null || !(notify || verbose)) return null;
+      final sub = s.notices.listen((n) {
+        void log(String outcome) => trace("notification ${n.roomId}: $outcome");
+        final m = switch (n.preview) {
+          final rust.PushPreview_Message m => m,
+          _ => null,
+        };
+        if (m == null) return log("not a message");
+        if (!notify) return log("off in Settings");
+        if (!tabInBackground) return log("Loom is in front");
+        final room = ref
+            .read(roomListProvider(s))
+            .value
+            ?.where((r) => r.id == n.roomId)
+            .firstOrNull;
+        final network = room == null ? null : networkOf(room.network);
+        if (network != null &&
+            !ref
+                .read(networkOptionsProvider(network))
+                .contains(NetworkOption.notifications)) {
+          return log("${network.label} notifications are off");
+        }
+        final (title, body) = noticeText(
+          m,
+          room: ref.read(roomNameProvider(s, n.roomId)),
+          direct: room?.isDirect,
+        );
+        log(
+          showNotice(
+                title: title,
+                body: body,
+                room: n.roomId,
+                tag: n.eventId,
+                onClick: () => router.go(
+                  Uri(pathSegments: ["", "room", n.roomId]).toString(),
+                ),
+              ) ??
+              "shown",
+        );
+      });
+      return sub.cancel;
+      // n is the listener's own parameter, not a field.
+      // ignore_keys: n
+    }, [notify, session]);
     return MaterialApp.router(
       routerConfig: router,
       debugShowCheckedModeBanner: false,
@@ -145,60 +200,6 @@ class _Started extends HookConsumerWidget {
       }
       return null;
     }, [missing]);
-    // Browser notifications (#95): only while the tab is in the background,
-    // and only for networks whose Notifications switch is on. `?debug=1`
-    // logs which of those gates kept each message quiet.
-    final notify = ref.watch(webNotificationsProvider);
-    useEffect(() {
-      final s = session;
-      // The core only watches for notices while someone listens.
-      if (!kIsWeb || !(notify || verbose)) return null;
-      final sub = s.notices.listen((n) {
-        void log(String outcome) => trace("notification ${n.roomId}: $outcome");
-        final m = switch (n.preview) {
-          final rust.PushPreview_Message m => m,
-          _ => null,
-        };
-        if (m == null) return log("not a message");
-        if (!notify) return log("off in Settings");
-        if (!tabInBackground) return log("Loom is in front");
-        final room = ref
-            .read(roomListProvider(session))
-            .value
-            ?.where((r) => r.id == n.roomId)
-            .firstOrNull;
-        final network = room == null ? null : networkOf(room.network);
-        if (network != null &&
-            !ref
-                .read(networkOptionsProvider(network))
-                .contains(NetworkOption.notifications)) {
-          return log("${network.label} notifications are off");
-        }
-        final (title, body) = noticeText(
-          m,
-          room: ref.read(roomNameProvider(s, n.roomId)),
-          direct: room?.isDirect,
-        );
-        log(
-          showNotice(
-                title: title,
-                body: body,
-                room: n.roomId,
-                onClick: () {
-                  if (c.mounted) {
-                    GoRouter.of(
-                      c,
-                    ).go(Uri(pathSegments: ["", "room", n.roomId]).toString());
-                  }
-                },
-              ) ??
-              "shown",
-        );
-      });
-      return sub.cancel;
-      // n is the listener's own parameter, not a field.
-      // ignore_keys: n
-    }, [notify, session]);
     final failed =
         status.hasError || (status.value?.startsWith("error") ?? false);
     // An empty list before the first sync is not "No chats yet"; once the

@@ -626,10 +626,11 @@ impl LoomClient {
 
     /// While the app is open (web, #95): each event synced from now on that
     /// the account's push rules say should notify, so mutes and mention
-    /// rules apply, except this account's own. Call once per session.
+    /// rules apply, except this account's own, with the room and event IDs.
+    /// Call once per session.
     pub async fn subscribe_notifications(
         &self,
-        on: impl Fn(String, PushResult)
+        on: impl Fn(String, String, PushResult)
         + matrix_sdk_common::SendOutsideWasm
         + matrix_sdk_common::SyncOutsideWasm
         + 'static,
@@ -654,7 +655,7 @@ impl LoomClient {
                         return;
                     }
                     if let r @ PushResult::Message { .. } = push_result(&room, &parsed).await {
-                        on(room.room_id().to_string(), r);
+                        on(room.room_id().to_string(), parsed.event_id().to_string(), r);
                     }
                 }
             })
