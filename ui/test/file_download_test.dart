@@ -1,3 +1,4 @@
+import "dart:async";
 import "dart:io";
 
 import "package:checks/checks.dart";
@@ -19,12 +20,14 @@ class _Files extends MockLoom {
     required String source,
     int? width,
     int? height,
+    Completer<void>? cancellation,
   }) async {
     if (!source.contains("audit")) {
       return await super.mediaBytes(
         source: source,
         width: width,
         height: height,
+        cancellation: cancellation,
       );
     }
     asked.add((source, width, height));

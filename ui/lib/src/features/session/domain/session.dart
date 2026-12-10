@@ -158,10 +158,12 @@ abstract interface class LoomSession {
   });
 
   /// Downloaded and decrypted bytes for `MediaInfo.source` or `.thumbnail`.
+  /// Complete [cancellation] to abort a load that is no longer needed.
   Future<List<int>> mediaBytes({
     required String source,
     int? width,
     int? height,
+    Completer<void>? cancellation,
   });
 }
 

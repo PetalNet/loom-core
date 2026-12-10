@@ -44,19 +44,33 @@ Future<Uint8List> mediaBytes(
     final turn = Completer<void>();
     pool.waiting.add(turn);
     await turn.future;
+  } else {
+    pool.running++;
   }
-  pool.running++;
+  void Function()? stopCancelling;
   try {
     // Scrolled away while waiting: free the turn without downloading.
     if (!ref.mounted) throw StateError("media no longer shown");
+    final cancellation = Completer<void>();
+    stopCancelling = ref.onDispose(cancellation.complete);
     final bytes = Uint8List.fromList(
-      await session.mediaBytes(source: source, width: width, height: height),
+      await session.mediaBytes(
+        source: source,
+        width: width,
+        height: height,
+        cancellation: cancellation,
+      ),
     );
     if (ref.mounted) ref.cacheFor(_offScreen);
     return bytes;
   } finally {
-    pool.running--;
-    if (pool.waiting.isNotEmpty) pool.waiting.removeFirst().complete();
+    stopCancelling?.call();
+    if (pool.waiting.isEmpty) {
+      pool.running--;
+    } else {
+      // Hand the slot straight to the waiter; newcomers must not take it.
+      pool.waiting.removeFirst().complete();
+    }
   }
 }
 

@@ -6,6 +6,7 @@ use std::sync::Arc;
 use anyhow::Result;
 use flutter_rust_bridge::frb;
 use loom_core::{LoomClient, beeper};
+use tokio::sync::Notify;
 
 use crate::frb_generated::StreamSink;
 
@@ -204,6 +205,22 @@ async fn on_rt<T: Send + 'static>(
 #[cfg(target_family = "wasm")]
 async fn on_rt<T>(fut: impl Future<Output = Result<T>>) -> Result<T> {
     fut.await
+}
+
+/// One media request's cancellation signal, including cancellation before it starts.
+#[frb(opaque)]
+pub struct MediaCancellation(Arc<Notify>);
+
+impl MediaCancellation {
+    #[frb(sync)]
+    pub fn create() -> Self {
+        Self(Arc::new(Notify::new()))
+    }
+
+    #[frb(sync)]
+    pub fn cancel(&self) {
+        self.0.notify_one();
+    }
 }
 
 #[frb(opaque)]
@@ -679,10 +696,21 @@ impl LoomSession {
         source: String,
         width: Option<u32>,
         height: Option<u32>,
+        cancellation: &MediaCancellation,
     ) -> Result<Vec<u8>> {
         let c = self.inner.clone();
         let thumb = width.zip(height);
-        on_rt(async move { c.media_bytes(&source, thumb).await }).await
+        let signal = cancellation.0.clone();
+        on_rt(async move {
+            // Race on the core's runtime so cancellation drops the SDK
+            // download itself, even when on_rt spawned a native task.
+            tokio::select! {
+                biased;
+                _ = signal.notified() => anyhow::bail!("media load cancelled"),
+                result = c.media_bytes(&source, thumb) => result,
+            }
+        })
+        .await
     }
 
     /// "Delete for me": hides a message on this account's devices only.

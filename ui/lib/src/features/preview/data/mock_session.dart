@@ -1021,6 +1021,7 @@ class MockLoom implements LoomSession, EventAnnotations {
     required String source,
     int? width,
     int? height,
+    Completer<void>? cancellation,
   }) async => (await rootBundle.load(
     "assets/media/${source.contains(".") ? source : "$source.jpg"}",
   )).buffer.asUint8List();

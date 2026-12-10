@@ -6,6 +6,7 @@ import "package:flutter_test/flutter_test.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:loom_ui_shell/mock.dart";
 import "package:loom_ui_shell/photo.dart";
+import "package:loom_ui_shell/src/features/media/application/media.dart";
 import "package:material_ui/material_ui.dart";
 
 void main() {
@@ -109,6 +110,61 @@ void main() {
     await t.pump();
     check(session.started).equals(30);
   });
+
+  testWidgets("an abandoned download gives its slot to the next photo", (
+    t,
+  ) async {
+    final session = _ControlledDownloads();
+    final container = ProviderContainer.test();
+    MediaBytesProvider photo(int i) => mediaBytesProvider(session, "photo$i");
+    final rows = [
+      for (var i = 0; i < 49; i++) container.listen(photo(i), (_, _) {}),
+    ];
+    final otherViewer = container.listen(photo(1), (_, _) {});
+    check(session.loads).length.equals(48);
+
+    rows[1].close(); // Another widget still needs this request.
+    rows[0].close();
+    await t.pump();
+    check(session.cancellations).deepEquals(["photo0"]);
+    check(session.loads.containsKey("photo48")).isFalse();
+
+    // The backend has now stopped. No other download had to finish.
+    session.loads["photo0"]!.completeError(StateError("cancelled"));
+    await t.pump();
+    check(session.loads.containsKey("photo48")).isTrue();
+
+    session.loads["photo1"]!.complete([12, 34]);
+    session.loads["photo48"]!.complete([98]);
+    await t.pump();
+    check(otherViewer.read().requireValue).deepEquals([12, 34]);
+    check(rows[48].read().requireValue).deepEquals([98]);
+
+    otherViewer.close();
+    await t.pump(const Duration(seconds: 20));
+    final returned = container.listen(photo(1), (_, _) {});
+    check(returned.read().requireValue).deepEquals([12, 34]);
+    returned.close();
+    await t.pump(const Duration(seconds: 31));
+    check(session.cancellations).deepEquals(["photo0"]);
+    container.dispose();
+  });
+}
+
+class _ControlledDownloads extends MockLoom {
+  final loads = <String, Completer<List<int>>>{};
+  final cancellations = <String>[];
+
+  @override
+  Future<List<int>> mediaBytes({
+    required String source,
+    int? width,
+    int? height,
+    Completer<void>? cancellation,
+  }) {
+    unawaited(cancellation?.future.then((_) => cancellations.add(source)));
+    return (loads[source] = Completer<List<int>>()).future;
+  }
 }
 
 class _Hanging extends MockLoom {
@@ -119,6 +175,7 @@ class _Hanging extends MockLoom {
     required String source,
     int? width,
     int? height,
+    Completer<void>? cancellation,
   }) {
     started++;
     return never.future;
@@ -132,6 +189,7 @@ class _Counting extends MockLoom {
     required String source,
     int? width,
     int? height,
+    Completer<void>? cancellation,
   }) async {
     fetches++;
     return base64Decode(
