@@ -2212,6 +2212,11 @@ class _ConversationState extends ConsumerState<Conversation> {
     // edges on either side of it untuck.
     final above = firstInRun ? null : r.above;
     final names = {for (final x in r.readers) x.receipt.userId: x};
+    // The quote shows only where no line reaches (Eli 12-09). A photo's
+    // keeps its pill (a bare thumbnail clipped its caption), unless the
+    // photo is the row right above (Parker 12-09).
+    final quote =
+        !r.line.joined || e.reply?.media != null && !r.originalAbove;
     final read = r.read;
     final tapped = below.expanded;
     final corners = _corners(
@@ -2298,12 +2303,7 @@ class _ConversationState extends ConsumerState<Conversation> {
               // sits above as Beeper's pill, on its
               // sender's side, only when no line
               // reaches it from there.
-              // A photo's quote keeps its pill: a
-              // bare thumbnail clipped its caption
-              // (Eli 12-09).
-              if (e.reply case final q?
-                  when !r.line.joined ||
-                      q.media != null)
+              if (e.reply case final q? when quote)
                 _quotePill(c, q, r,
                   face: r.groupRoom
                       ? _pillFaces[key] ??=
@@ -2410,10 +2410,8 @@ class _ConversationState extends ConsumerState<Conversation> {
                                     c,
                                     e,
                                     own,
-                                    quote: !r.line
-                                            .joined ||
-                                        e.reply?.media !=
-                                            null,
+                                    // Nor a thumbnail of the photo above.
+                                    quote: quote || r.originalAbove,
                                     onMenu: () =>
                                         react(e, bubble),
                                   ),

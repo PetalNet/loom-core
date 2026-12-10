@@ -590,9 +590,10 @@ typedef ReplyLine = ({bool into, bool onward, bool hook, bool joined});
 /// unrelated spans compete for the lane, keep the first completed span;
 /// the other reply keeps its quote pill. A span joins bubbles that sit
 /// beside the gutter ([gutter]) and your bubbles on the far side
-/// ([ringed]), where the line loops as it passes or hooks into your newest
-/// reply (threadcont, threadsend1). The line is the only reply marker
-/// (Eli 12-09), so a reply keeps its pill only when no line reaches it.
+/// ([ringed]). The line loops at every bubble it carries on past, a reply
+/// or yours (threadcont), and hooks into the newest reply (threadsend1).
+/// The line is the only reply marker (Eli 12-09), so a reply keeps its
+/// pill only when no line reaches it, or when it quotes a photo further up.
 List<ReplyLine> nearbyReplyLines(
   List<Event> events, {
   required bool Function(Event) gutter,
@@ -642,11 +643,11 @@ List<ReplyLine> nearbyReplyLines(
 /// mocks' muted tone (outline at 60%) joining a quoted reply to its original. [into]
 /// means the line enters from the item above, [onward] that it leaves
 /// below. Where it starts it curves in from the bubble; where it ends it
-/// hooks toward it; at a [ring], one of your bubbles on the far side, the
-/// line loops once instead, or, when that bubble is your newest reply and
-/// nothing continues, ends in threadsend1's hook into it. [x] is the stroke's position from the start edge,
-/// [reach] how far the curve reaches toward the bubble, and [gap] the
-/// spacing above this item that the line has to bridge.
+/// hooks toward it; where it carries on past a reply or a [ring], one of
+/// your bubbles on the far side, it loops once (threadcont). Your newest
+/// reply ends it in threadsend1's hook. [x] is the stroke's position from
+/// the start edge, [reach] how far the curve reaches toward the bubble, and
+/// [gap] the spacing above this item that the line has to bridge.
 class ThreadLine extends HookWidget {
   const new({
     required this.into,
@@ -770,6 +771,22 @@ class _ThreadPainter extends CustomPainter {
       ..strokeJoin = StrokeJoin.round
       ..style = PaintingStyle.stroke;
     final path = Path();
+    // threadcont's loop, at y the bubble's centre: the run stops 8 above
+    // it, curls 10 toward the bubble and carries on from 3 below.
+    void loop() => path
+      ..cubicTo(px, mid + 4, px + dir * 10, mid + 6, px + dir * 10, mid - 1)
+      ..cubicTo(px + dir * 10, mid - 8, px - dir, mid - 6, px, mid + 3)
+      ..lineTo(px, size.height);
+    if (into && onward && (hook || ring)) {
+      // The line carries on past a reply or one of your bubbles: it loops
+      // there (Parker 12-09, "Not loopy"), never a hook off a straight run.
+      path
+        ..moveTo(px, -gap)
+        ..lineTo(px, mid - 8);
+      loop();
+      canvas.drawPath(path, paint);
+      return;
+    }
     if (ring && (hook || !into && !onward)) {
       // One of your bubbles across the way, ported from the locked thread
       // mocks (Parker 12-03 00:39), where y is the bubble's centre: the
@@ -797,10 +814,7 @@ class _ThreadPainter extends CustomPainter {
         return;
       }
       if (onward) {
-        path
-          ..cubicTo(px, mid + 4, px + dir * 10, mid + 6, px + dir * 10, mid - 1)
-          ..cubicTo(px + dir * 10, mid - 8, px - dir, mid - 6, px, mid + 3)
-          ..lineTo(px, size.height);
+        loop();
       } else {
         path.cubicTo(px, mid - 2, px + dir * 3, mid, px + dir * 13, mid);
       }
@@ -817,11 +831,6 @@ class _ThreadPainter extends CustomPainter {
     }
     if (onward) {
       path.lineTo(px, size.height);
-      if (into && hook) {
-        path
-          ..moveTo(px, mid - r)
-          ..quadraticBezierTo(px, mid, px + dir * reach, mid);
-      }
     } else {
       // Ends at the reply: hook toward its bubble.
       path
