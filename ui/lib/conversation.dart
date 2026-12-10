@@ -46,6 +46,7 @@ import "src/features/conversation/application/members.dart";
 import "src/features/conversation/application/timeline_row.dart";
 import "src/features/conversation/presentation/message_text.dart";
 import "src/shared/browser_menu.dart";
+import "src/shared/console.dart";
 import "style.dart";
 import "tapback.dart";
 import "video_source.dart";
@@ -373,6 +374,15 @@ class _ConversationState extends ConsumerState<Conversation> {
       if (!ids.contains(r.id) || r.unread == BigInt.zero) continue;
       unreadAtOpen += r.unread.toInt();
     }
+    // What is under the timeline is measured once laid out (before the
+    // unread check below uses it), and again on the SizeChangedLayoutNotifier
+    // around it in build.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measureUnder());
+    ref.listenManual(
+      timelineListProvider(widget.session, widget.person.id),
+      (_, list) => _onTimeline(list.unlockView),
+      fireImmediately: true,
+    );
     // Nothing to show yet: a new room's create and join events are hidden,
     // so page back until history shows or the start is reached (#330).
     if (ref
@@ -1191,8 +1201,6 @@ class _ConversationState extends ConsumerState<Conversation> {
 
   @override
   Widget build(BuildContext c) {
-    // Whatever this build changes under the timeline is measured once laid out.
-    WidgetsBinding.instance.addPostFrameCallback((_) => _measureUnder());
     final p = widget.person;
     final widePicker = isWide(c);
     // The attach popover follows [attaching]; MenuController opens and
@@ -1216,19 +1224,6 @@ class _ConversationState extends ConsumerState<Conversation> {
     );
     final s = ref.watch(mergedConversationProvider(widget.session, p.id));
     final list = ref.watch(timelineListProvider(widget.session, p.id)).unlockView;
-    final newest = list.lastOrNull?.id;
-    if (newest != seen) {
-      if (seen != null && scrolledUp) {
-        final from = list.lastIndexWhere((e) => e.id == seen);
-        newBelow += from < 0
-            ? 1
-            : list
-                  .skip(from + 1)
-                  .where((e) => e.delivery == Delivery.received)
-                  .length;
-      }
-      seen = newest;
-    }
     final command = ref.watch(sendMessage((widget.session, route.roomId)));
     final sending = command is MutationPending || uploading;
     final rooms = {
@@ -1241,7 +1236,6 @@ class _ConversationState extends ConsumerState<Conversation> {
     // Faces only make sense with more than one other reader possible.
     final group = p.routes.any((r) => rooms[r.roomId]?.isDirect == false);
     final direct = p.routes.every((r) => rooms[r.roomId]?.isDirect == true);
-    _markRead(list);
     final chips = ref
         .watch(chipOrderProvider(widget.session, p.id))
         .unlockView;
@@ -1254,9 +1248,6 @@ class _ConversationState extends ConsumerState<Conversation> {
     firstUnread = unread == null
         ? null
         : _rows[(list[unread].roomId, list[unread].id)];
-    if (unread != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _checkUnread());
-    }
     // Header per the mocks: 64 dp, 40 dp avatar with its badge, name, and a
     // status line ("Active on X · 2m", from their latest message here).
     final heard = list.where((e) => e.delivery == Delivery.received).lastOrNull;
@@ -2733,6 +2724,29 @@ class _ConversationState extends ConsumerState<Conversation> {
     }
   }
 
+  /// A new timeline snapshot: counts what arrived below while scrolled up,
+  /// marks it read, and checks the unread pill once the rows are laid out.
+  void _onTimeline(List<Event> list) {
+    final newest = list.lastOrNull?.id;
+    if (newest != seen) {
+      if (seen != null && scrolledUp) {
+        final from = list.lastIndexWhere((e) => e.id == seen);
+        final more = from < 0
+            ? 1
+            : list
+                  .skip(from + 1)
+                  .where((e) => e.delivery == Delivery.received)
+                  .length;
+        setState(() => newBelow += more);
+      }
+      seen = newest;
+    }
+    _markRead(list);
+    if (unreadAtOpen > 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _checkUnread());
+    }
+  }
+
   /// Sends a read receipt when a room's newest event changes while open.
   void _markRead(List<Event> list) {
     for (final r in widget.person.routes) {
@@ -2767,8 +2781,12 @@ class _ConversationState extends ConsumerState<Conversation> {
     var caption = draft.text.trim();
     draft.clear();
     saveDraft();
+    // The file being read before its upload; sendMedia logs its own
+    // failures (#322), this logs the ones before it (#328).
+    XFile? reading;
     try {
       for (final x in files) {
+        reading = x;
         final bytes = await x.readAsBytes();
         final name = x.name.isNotEmpty ? x.name : x.path.split("/").last;
         final ext = name.split(".").last.toLowerCase();
@@ -2803,6 +2821,7 @@ class _ConversationState extends ConsumerState<Conversation> {
             // Size is optional metadata.
           }
         }
+        reading = null;
         await widget.session.sendMedia(
           roomId: target.roomId,
           bytes: bytes,
@@ -2824,7 +2843,12 @@ class _ConversationState extends ConsumerState<Conversation> {
         document = null;
         attaching = false;
       });
-    } on Object {
+    } on Object catch (e, stack) {
+      if (reading case final x?) {
+        consoleError(
+          "Attachment not read: ${x.name} (${x.mimeType})\n$e\n$stack",
+        );
+      }
       if (caption.isNotEmpty) putBack(target, caption, null);
       if (mounted) setState(() => error = "Attachment not sent.");
     } finally {
