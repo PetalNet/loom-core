@@ -9,6 +9,7 @@ import "package:loom_spike/loom_bridge.dart";
 import "package:loom_spike/src/rust/api/loom.dart" as rust;
 import "package:path_provider/path_provider.dart";
 
+import "../../../shared/console.dart";
 import "../../media/data/link_preview_service.dart";
 import "../domain/session.dart";
 import "saved_identity.dart"
@@ -286,16 +287,27 @@ class LiveSession implements LoomSession, DeviceVerification {
     int? width,
     int? height,
     int? durationMs,
-  }) async => await (await ready).sendMedia(
-    roomId: roomId,
-    bytes: Uint8List.fromList(bytes),
-    filename: filename,
-    mimetype: mimetype,
-    caption: caption,
-    width: width,
-    height: height,
-    durationMs: durationMs == null ? null : BigInt.from(durationMs),
-  );
+  }) async {
+    try {
+      await (await ready).sendMedia(
+        roomId: roomId,
+        bytes: Uint8List.fromList(bytes),
+        filename: filename,
+        mimetype: mimetype,
+        caption: caption,
+        width: width,
+        height: height,
+        durationMs: durationMs == null ? null : BigInt.from(durationMs),
+      );
+    } on Object catch (e, stack) {
+      // The composer shows only "Attachment not sent." (#322).
+      consoleError(
+        "Attachment not sent: $filename ($mimetype, ${bytes.length} bytes)\n"
+        "$e\n$stack",
+      );
+      rethrow;
+    }
+  }
 
   @override
   Future<LinkPreview?> linkPreview({
