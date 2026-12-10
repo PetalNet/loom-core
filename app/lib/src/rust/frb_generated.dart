@@ -2499,35 +2499,36 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   RoomSummary dco_decode_room_summary(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 26)
-      throw Exception('unexpected arr length: expect 26 but see ${arr.length}');
+    if (arr.length != 27)
+      throw Exception('unexpected arr length: expect 27 but see ${arr.length}');
     return RoomSummary(
       id: dco_decode_String(arr[0]),
       name: dco_decode_String(arr[1]),
       lastSender: dco_decode_opt_String(arr[2]),
       lastMessage: dco_decode_opt_String(arr[3]),
       lastTs: dco_decode_opt_box_autoadd_u_64(arr[4]),
-      lastRead: dco_decode_bool(arr[5]),
-      unread: dco_decode_u_64(arr[6]),
-      encrypted: dco_decode_bool(arr[7]),
-      network: dco_decode_String(arr[8]),
-      dmIdentifiers: dco_decode_list_String(arr[9]),
-      isDirect: dco_decode_bool(arr[10]),
-      markedUnread: dco_decode_bool(arr[11]),
-      invite: dco_decode_bool(arr[12]),
-      isSpace: dco_decode_bool(arr[13]),
-      isChannel: dco_decode_bool(arr[14]),
-      server: dco_decode_opt_String(arr[15]),
-      isBridgeBot: dco_decode_bool(arr[16]),
-      favourite: dco_decode_bool(arr[17]),
-      pinOrder: dco_decode_opt_box_autoadd_f_64(arr[18]),
-      lowPriority: dco_decode_bool(arr[19]),
-      muted: dco_decode_bool(arr[20]),
-      archived: dco_decode_bool(arr[21]),
-      localBridge: dco_decode_opt_String(arr[22]),
-      avatar: dco_decode_opt_String(arr[23]),
-      faces: dco_decode_list_typer(arr[24]),
-      reactions: dco_decode_bool(arr[25]),
+      previewSettled: dco_decode_bool(arr[5]),
+      lastRead: dco_decode_bool(arr[6]),
+      unread: dco_decode_u_64(arr[7]),
+      encrypted: dco_decode_bool(arr[8]),
+      network: dco_decode_String(arr[9]),
+      dmIdentifiers: dco_decode_list_String(arr[10]),
+      isDirect: dco_decode_bool(arr[11]),
+      markedUnread: dco_decode_bool(arr[12]),
+      invite: dco_decode_bool(arr[13]),
+      isSpace: dco_decode_bool(arr[14]),
+      isChannel: dco_decode_bool(arr[15]),
+      server: dco_decode_opt_String(arr[16]),
+      isBridgeBot: dco_decode_bool(arr[17]),
+      favourite: dco_decode_bool(arr[18]),
+      pinOrder: dco_decode_opt_box_autoadd_f_64(arr[19]),
+      lowPriority: dco_decode_bool(arr[20]),
+      muted: dco_decode_bool(arr[21]),
+      archived: dco_decode_bool(arr[22]),
+      localBridge: dco_decode_opt_String(arr[23]),
+      avatar: dco_decode_opt_String(arr[24]),
+      faces: dco_decode_list_typer(arr[25]),
+      reactions: dco_decode_bool(arr[26]),
     );
   }
 
@@ -3342,6 +3343,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_lastSender = sse_decode_opt_String(deserializer);
     var var_lastMessage = sse_decode_opt_String(deserializer);
     var var_lastTs = sse_decode_opt_box_autoadd_u_64(deserializer);
+    var var_previewSettled = sse_decode_bool(deserializer);
     var var_lastRead = sse_decode_bool(deserializer);
     var var_unread = sse_decode_u_64(deserializer);
     var var_encrypted = sse_decode_bool(deserializer);
@@ -3369,6 +3371,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       lastSender: var_lastSender,
       lastMessage: var_lastMessage,
       lastTs: var_lastTs,
+      previewSettled: var_previewSettled,
       lastRead: var_lastRead,
       unread: var_unread,
       encrypted: var_encrypted,
@@ -4259,6 +4262,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_String(self.lastSender, serializer);
     sse_encode_opt_String(self.lastMessage, serializer);
     sse_encode_opt_box_autoadd_u_64(self.lastTs, serializer);
+    sse_encode_bool(self.previewSettled, serializer);
     sse_encode_bool(self.lastRead, serializer);
     sse_encode_u_64(self.unread, serializer);
     sse_encode_bool(self.encrypted, serializer);

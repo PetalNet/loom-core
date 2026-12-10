@@ -12,7 +12,7 @@ void main() {
     RoomSummary room(String id, String sender, {bool read = false}) =>
         RoomSummary(
           faces: const [],
-reactions: true,
+          reactions: true,
           id: id,
           name: id,
           lastSender: sender,
@@ -20,6 +20,7 @@ reactions: true,
           lastTs: BigInt.one,
           lastRead: read,
           unread: BigInt.zero,
+          previewSettled: true,
           encrypted: true,
           network: "matrix",
           dmIdentifiers: const [],
@@ -106,4 +107,88 @@ reactions: true,
     }
     check(find.text("Field Notes")).findsOne();
   });
+
+  testWidgets("an empty chat loads with a skeleton, then shows nothing", (
+    t,
+  ) async {
+    // #330: Nora's chat is still being filled; Remy's has no messages.
+    final session = _Empty({"nora": false, "remy": true});
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [...previewOverrides(session)],
+        child: const LoomApp(),
+      ),
+    );
+    await t.pumpAndSettle();
+    final skeleton = find.byWidgetPredicate(
+      (w) =>
+          w is Container &&
+          w.constraints ==
+              const BoxConstraints.tightFor(width: 160, height: 10),
+    );
+    check(find.text("Remy Diaz")).findsOne();
+    check(find.text("We saved you a seat.", findRichText: true)).findsNothing();
+    check(skeleton).findsOne();
+    check(session.fills, because: "the inbox starts the fill").isGreaterThan(0);
+    double y(Finder f) => t.getCenter(f).dy;
+    check(
+      (y(skeleton) - y(find.text("Nora James"))).abs(),
+      because: "the skeleton is Nora's preview line",
+    ).isLessThan(40);
+  });
+}
+
+/// The mock, with some chats emptied: true once the core has looked for
+/// their newest message and found none, false while it still looks.
+final class _Empty extends MockLoom {
+  new(this.settled);
+  final Map<String, bool> settled;
+  int fills = 0;
+
+  @override
+  Future<void> fillPreviews() async => fills++;
+
+  @override
+  Stream<List<RoomSummary>> rooms() => super.rooms().map(
+    (rs) => [
+      for (final r in rs)
+        switch (settled.entries
+            .where(
+              (e) => book.contacts
+                  .firstWhere((p) => p.id == e.key)
+                  .routes
+                  .any((route) => route.roomId == r.id),
+            )
+            .firstOrNull) {
+          final e? => RoomSummary(
+            id: r.id,
+            name: r.name,
+            lastTs: r.lastTs,
+            lastRead: r.lastRead,
+            unread: r.unread,
+            encrypted: r.encrypted,
+            network: r.network,
+            dmIdentifiers: r.dmIdentifiers,
+            isDirect: r.isDirect,
+            markedUnread: r.markedUnread,
+            invite: r.invite,
+            isSpace: r.isSpace,
+            isChannel: r.isChannel,
+            server: r.server,
+            isBridgeBot: r.isBridgeBot,
+            favourite: r.favourite,
+            pinOrder: r.pinOrder,
+            lowPriority: r.lowPriority,
+            muted: r.muted,
+            archived: r.archived,
+            localBridge: r.localBridge,
+            avatar: r.avatar,
+            faces: r.faces,
+            reactions: r.reactions,
+            previewSettled: e.value,
+          ),
+          null => r,
+        },
+    ],
+  );
 }

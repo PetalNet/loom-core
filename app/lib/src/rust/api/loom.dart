@@ -471,6 +471,10 @@ class RoomSummary {
   final String? lastMessage;
   final BigInt? lastTs;
 
+  /// Done looking for `last_message`: false only while a room without
+  /// one is still being filled (#330).
+  final bool previewSettled;
+
   /// Someone else has read `last_message`, which is this account's own.
   final bool lastRead;
   final BigInt unread;
@@ -530,6 +534,7 @@ class RoomSummary {
     this.lastSender,
     this.lastMessage,
     this.lastTs,
+    required this.previewSettled,
     required this.lastRead,
     required this.unread,
     required this.encrypted,
@@ -560,6 +565,7 @@ class RoomSummary {
       lastSender.hashCode ^
       lastMessage.hashCode ^
       lastTs.hashCode ^
+      previewSettled.hashCode ^
       lastRead.hashCode ^
       unread.hashCode ^
       encrypted.hashCode ^
@@ -592,6 +598,7 @@ class RoomSummary {
           lastSender == other.lastSender &&
           lastMessage == other.lastMessage &&
           lastTs == other.lastTs &&
+          previewSettled == other.previewSettled &&
           lastRead == other.lastRead &&
           unread == other.unread &&
           encrypted == other.encrypted &&

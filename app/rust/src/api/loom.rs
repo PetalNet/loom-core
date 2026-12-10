@@ -16,6 +16,9 @@ pub struct RoomSummary {
     pub last_sender: Option<String>,
     pub last_message: Option<String>,
     pub last_ts: Option<u64>,
+    /// Done looking for `last_message`: false only while a room without
+    /// one is still being filled (#330).
+    pub preview_settled: bool,
     /// Someone else has read `last_message`, which is this account's own.
     pub last_read: bool,
     pub unread: u64,
@@ -360,6 +363,7 @@ impl LoomSession {
                             last_sender: r.last_sender,
                             last_message: r.last_message,
                             last_ts: r.last_ts,
+                            preview_settled: r.preview_settled,
                             last_read: r.last_read,
                             unread: r.unread,
                             encrypted: r.encrypted,

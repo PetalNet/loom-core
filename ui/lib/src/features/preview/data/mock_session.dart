@@ -821,6 +821,7 @@ class MockLoom implements LoomSession, EventAnnotations {
                 ? null
                 : BigInt.from(e.time.millisecondsSinceEpoch),
             lastRead: e?.delivery == Delivery.read,
+            previewSettled: true,
             network: "matrix",
             dmIdentifiers: const [],
             isDirect: p.kind == Kind.chats,
@@ -913,7 +914,7 @@ class MockLoom implements LoomSession, EventAnnotations {
     required int count,
   }) async => true;
   @override
-  Future<void> fillPreview({required String roomId}) async {}
+  Future<void> fillPreviews() async {}
   @override
   Future<void> recover({required String recoveryKey}) async =>
       throw UnsupportedError("Recovery is unavailable in preview.");

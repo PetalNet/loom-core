@@ -79,6 +79,7 @@ class _BridgedDm extends MockLoom {
       id: "!dm:beeper.local",
       name: "Parker",
       unread: BigInt.zero,
+      previewSettled: true,
       lastRead: false,
       encrypted: true,
       network: "matrix",
