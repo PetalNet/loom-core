@@ -217,8 +217,11 @@ class LiveSession implements LoomSession, DeviceVerification {
   );
 
   @override
-  Future<void> markRead({required String roomId}) =>
-      ready.then((h) => h.markRead(roomId: roomId));
+  Future<void> markRead({required String roomId, bool private = false}) =>
+      ready.then((h) => h.markRead(roomId: roomId, private: private));
+  @override
+  Future<void> sendTyping({required String roomId, required bool typing}) =>
+      ready.then((h) => h.sendTyping(roomId: roomId, typing: typing));
   @override
   Future<void> setFavourite({required String roomId, required bool on}) =>
       ready.then((h) => h.setFavourite(roomId: roomId, on_: on));

@@ -70,7 +70,9 @@ Map<(String, String), List<ReadReceipt>> seenAt(List<Event> list) {
       }
     }
   }
-  return {for (final MapEntry(:key, :value) in at.entries) key: [...value.values]};
+  return {
+    for (final MapEntry(:key, :value) in at.entries) key: [...value.values],
+  };
 }
 
 const _messageKinds = {
@@ -202,6 +204,8 @@ class RoomEvents {
       sender: e.sender,
       senderName: e.senderName,
       senderAvatar: e.senderAvatar,
+      kind: e.kind,
+      edited: e.edited,
     );
     return now == was ? was! : now;
   }

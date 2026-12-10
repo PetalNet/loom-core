@@ -625,10 +625,17 @@ impl LoomSession {
         on_rt(async move { c.mark_unread(&room_id).await }).await
     }
 
-    /// Read receipt on the newest event plus clearing "marked unread".
-    pub async fn mark_read(&self, room_id: String) -> Result<bool> {
+    /// Fully-read marker and read receipt (private when `private`) on the
+    /// newest event, plus clearing "marked unread".
+    pub async fn mark_read(&self, room_id: String, private: bool) -> Result<bool> {
         let c = self.inner.clone();
-        on_rt(async move { c.mark_read(&room_id).await }).await
+        on_rt(async move { c.mark_read(&room_id, private).await }).await
+    }
+
+    /// Starts or stops this account's typing notice in the room (#249).
+    pub async fn send_typing(&self, room_id: String, typing: bool) -> Result<()> {
+        let c = self.inner.clone();
+        on_rt(async move { c.send_typing(&room_id, typing).await }).await
     }
 
     /// Sends a photo or file through the SDK send queue; `width`/`height` for images.

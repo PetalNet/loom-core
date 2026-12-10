@@ -33,6 +33,8 @@ void main() {
     sender: own ? me : ines,
     senderName: null,
     senderAvatar: null,
+    kind: "text",
+    edited: false,
   );
 
   Color fill(Event e, String key) =>

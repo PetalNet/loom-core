@@ -50,8 +50,7 @@ class Timeline extends _$Timeline {
         key: "timeline.$me.$roomId",
         options: offlineCache,
         encode: (events) => jsonEncode([
-          for (final e in events.reversed.take(60).toList().reversed)
-            _event(e),
+          for (final e in events.reversed.take(60).toList().reversed) _event(e),
         ]),
         decode: (raw) => [
           for (final m in jsonDecode(raw) as List)
@@ -80,6 +79,8 @@ Map<String, Object?> _event(Event e) => {
   "s": e.sender,
   "sn": e.senderName,
   "sa": e.senderAvatar,
+  "k": e.kind,
+  "ed": e.edited,
 };
 
 Event _eventFrom(Map<String, Object?> m) => (
@@ -107,6 +108,9 @@ Event _eventFrom(Map<String, Object?> m) => (
   sender: m["s"] as String?,
   senderName: m["sn"] as String?,
   senderAvatar: m["sa"] as String?,
+  // Caches from before #233 lack these.
+  kind: m["k"] as String? ?? "text",
+  edited: m["ed"] as bool? ?? false,
 );
 
 /// The bridge doesn't expose the SDK draft store yet. Use the same device

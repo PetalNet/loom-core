@@ -251,19 +251,37 @@ impl LoomClient {
         Ok(())
     }
 
-    /// Sends a read receipt for the room's newest event and clears the
-    /// "marked unread" flag, which zeroes the room's unread count.
-    pub async fn mark_read(&self, room_id: &str) -> Result<bool> {
+    /// Marks the room read up to its newest event: moves the fully-read
+    /// marker (`m.fully_read`) there and sends a read receipt, private
+    /// (`m.read.private`, seen only by this account) when `private`, and
+    /// clears the "marked unread" flag, which zeroes the room's unread
+    /// count. False when the room has no remote event to point at yet.
+    pub async fn mark_read(&self, room_id: &str, private: bool) -> Result<bool> {
+        use matrix_sdk::room::Receipts;
         let room = self.room(room_id)?;
         if room.is_marked_unread() {
             room.set_unread_flag(false).await.sdk()?;
         }
-        Ok(self
-            .timeline(room_id)
-            .await?
-            .mark_as_read(ReceiptType::Read)
-            .await
-            .sdk()?)
+        let tl = self.timeline(room_id).await?;
+        let Some(newest) = tl.latest_event_id().await else {
+            return Ok(false);
+        };
+        let receipts = Receipts::new().fully_read_marker(newest.clone());
+        let receipts = if private {
+            receipts.private_read_receipt(newest)
+        } else {
+            receipts.public_read_receipt(newest)
+        };
+        // Skips any receipt that wouldn't move forward.
+        tl.send_multiple_receipts(receipts).await.sdk()?;
+        Ok(true)
+    }
+
+    /// Tells the room this account is typing, or has stopped. The SDK
+    /// sends at most one "typing" every few seconds while it holds.
+    pub async fn send_typing(&self, room_id: &str, typing: bool) -> Result<()> {
+        self.room(room_id)?.typing_notice(typing).await.sdk()?;
+        Ok(())
     }
 
     /// Chat-row actions (stock1, 4): Pin is the `m.favourite` tag, Low is

@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -11684180;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 898062000;
 
 // Section: executor
 
@@ -462,6 +462,7 @@ fn wire__crate__api__loom__LoomSession_mark_read_impl(
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<LoomSession>,
             >>::sse_decode(&mut deserializer);
             let api_room_id = <String>::sse_decode(&mut deserializer);
+            let api_private = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
@@ -483,9 +484,12 @@ fn wire__crate__api__loom__LoomSession_mark_read_impl(
                             }
                         }
                         let api_that_guard = api_that_guard.unwrap();
-                        let output_ok =
-                            crate::api::loom::LoomSession::mark_read(&*api_that_guard, api_room_id)
-                                .await?;
+                        let output_ok = crate::api::loom::LoomSession::mark_read(
+                            &*api_that_guard,
+                            api_room_id,
+                            api_private,
+                        )
+                        .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -1406,6 +1410,68 @@ fn wire__crate__api__loom__LoomSession_send_text_impl(
                             &*api_that_guard,
                             api_room_id,
                             api_body,
+                        )
+                        .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__loom__LoomSession_send_typing_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "LoomSession_send_typing",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<LoomSession>,
+            >>::sse_decode(&mut deserializer);
+            let api_room_id = <String>::sse_decode(&mut deserializer);
+            let api_typing = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok = crate::api::loom::LoomSession::send_typing(
+                            &*api_that_guard,
+                            api_room_id,
+                            api_typing,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -3429,58 +3495,61 @@ fn pde_ffi_dispatcher_primary_impl(
         }
         23 => wire__crate__api__loom__LoomSession_send_text_impl(port, ptr, rust_vec_len, data_len),
         24 => {
+            wire__crate__api__loom__LoomSession_send_typing_impl(port, ptr, rust_vec_len, data_len)
+        }
+        25 => {
             wire__crate__api__loom__LoomSession_set_archived_impl(port, ptr, rust_vec_len, data_len)
         }
-        25 => wire__crate__api__loom__LoomSession_set_favourite_impl(
+        26 => wire__crate__api__loom__LoomSession_set_favourite_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        26 => wire__crate__api__loom__LoomSession_set_low_priority_impl(
+        27 => wire__crate__api__loom__LoomSession_set_low_priority_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        27 => wire__crate__api__loom__LoomSession_set_muted_impl(port, ptr, rust_vec_len, data_len),
-        28 => wire__crate__api__loom__LoomSession_set_people_links_impl(
+        28 => wire__crate__api__loom__LoomSession_set_muted_impl(port, ptr, rust_vec_len, data_len),
+        29 => wire__crate__api__loom__LoomSession_set_people_links_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        29 => {
+        30 => {
             wire__crate__api__loom__LoomSession_set_pusher_impl(port, ptr, rust_vec_len, data_len)
         }
-        30 => {
+        31 => {
             wire__crate__api__loom__LoomSession_start_sync_impl(port, ptr, rust_vec_len, data_len)
         }
-        31 => wire__crate__api__loom__LoomSession_timeline_impl(port, ptr, rust_vec_len, data_len),
-        32 => wire__crate__api__loom__LoomSession_timeline_action_impl(
+        32 => wire__crate__api__loom__LoomSession_timeline_impl(port, ptr, rust_vec_len, data_len),
+        33 => wire__crate__api__loom__LoomSession_timeline_action_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        33 => wire__crate__api__loom__LoomSession_typing_impl(port, ptr, rust_vec_len, data_len),
-        35 => wire__crate__api__loom__LoomSession_verification_action_impl(
+        34 => wire__crate__api__loom__LoomSession_typing_impl(port, ptr, rust_vec_len, data_len),
+        36 => wire__crate__api__loom__LoomSession_verification_action_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        36 => wire__crate__api__loom__LoomSession_verification_state_impl(
+        37 => wire__crate__api__loom__LoomSession_verification_state_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        37 => wire__crate__api__loom__beeper_login_impl(port, ptr, rust_vec_len, data_len),
-        38 => wire__crate__api__loom__beeper_request_code_impl(port, ptr, rust_vec_len, data_len),
-        39 => wire__crate__api__loom__discover_login_impl(port, ptr, rust_vec_len, data_len),
-        41 => wire__crate__api__loom__password_login_impl(port, ptr, rust_vec_len, data_len),
-        42 => wire__crate__api__loom__restore_session_impl(port, ptr, rust_vec_len, data_len),
+        38 => wire__crate__api__loom__beeper_login_impl(port, ptr, rust_vec_len, data_len),
+        39 => wire__crate__api__loom__beeper_request_code_impl(port, ptr, rust_vec_len, data_len),
+        40 => wire__crate__api__loom__discover_login_impl(port, ptr, rust_vec_len, data_len),
+        42 => wire__crate__api__loom__password_login_impl(port, ptr, rust_vec_len, data_len),
+        43 => wire__crate__api__loom__restore_session_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -3495,8 +3564,8 @@ fn pde_ffi_dispatcher_sync_impl(
     match func_id {
         4 => wire__crate__api__loom__LoomSession_fill_progress_impl(ptr, rust_vec_len, data_len),
         6 => wire__crate__api__loom__LoomSession_history_progress_impl(ptr, rust_vec_len, data_len),
-        34 => wire__crate__api__loom__LoomSession_user_id_impl(ptr, rust_vec_len, data_len),
-        40 => wire__crate__api__loom__init_app_impl(ptr, rust_vec_len, data_len),
+        35 => wire__crate__api__loom__LoomSession_user_id_impl(ptr, rust_vec_len, data_len),
+        41 => wire__crate__api__loom__init_app_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }

@@ -182,6 +182,8 @@ class PeopleBook {
           sender: null,
           senderName: null,
           senderAvatar: null,
+          kind: "text",
+          edited: false,
         ),
       ));
     }
