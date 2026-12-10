@@ -5,6 +5,7 @@ import "dart:async";
 import "dart:io";
 import "dart:math" as math;
 
+import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:file_selector/file_selector.dart" show openFile;
 import "package:flutter/gestures.dart" show PointerDeviceKind;
 import "package:flutter/services.dart";
@@ -16,6 +17,7 @@ import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:image_picker/image_picker.dart";
 import "package:path_provider/path_provider.dart";
 import "package:record/record.dart";
+import "package:riverpod_annotation/experimental/scope.dart";
 
 import "ago.dart";
 import "attach_panel.dart";
@@ -39,6 +41,8 @@ import "saved_identity.dart"
 import "select_text.dart";
 import "shared_media.dart";
 import "shell.dart" show isWide;
+import "src/features/conversation/application/members.dart";
+import "src/features/conversation/application/timeline_row.dart";
 import "src/features/conversation/presentation/message_text.dart";
 import "src/shared/browser_menu.dart";
 import "style.dart";
@@ -111,12 +115,14 @@ class _ConversationState extends ConsumerState<Conversation> {
   /// the room's people once loaded.
   final _mentionQuery = ValueNotifier<String?>(null);
   final _mentionPick = ValueNotifier<int>(0);
-  final _people = <String, Future<List<Typer>>>{};
-  final _peopleNow = <String, List<Typer>>{};
 
   /// The picker's people for the query being typed, if it shows.
   List<Typer> get _mentionRows => switch (_mentionQuery.value) {
-    final q? => mentionMatches(_peopleNow[route.roomId] ?? const [], q),
+    final q? => mentionMatches(
+      ref.read(roomMembersProvider(widget.session, route.roomId)).value?.unlockView ??
+          const [],
+      q,
+    ),
     null => const [],
   };
 
@@ -138,13 +144,6 @@ class _ConversationState extends ConsumerState<Conversation> {
     }
     return KeyEventResult.handled;
   }
-
-  Future<List<Typer>> peopleIn(String roomId) => _people.putIfAbsent(
-    roomId,
-    () => widget.session
-        .mentionCandidates(roomId: roomId)
-        .then((p) => _peopleNow[roomId] = p, onError: (Object _) => <Typer>[]),
-  );
 
   /// Up to five people whose name, a word of it, or user ID starts with [q].
   List<Typer> mentionMatches(List<Typer> people, String q) {
@@ -462,7 +461,7 @@ class _ConversationState extends ConsumerState<Conversation> {
     final key = (e.roomId, e.id);
     final row = _rows[key]!;
     final start = scroll.offset;
-    if (_flash != null) setState(() => _flash = null);
+    _view.flash(null);
     for (
       var i = 0;
       i < 200 && row.currentContext == null && _rows.containsKey(key);
@@ -491,12 +490,16 @@ class _ConversationState extends ConsumerState<Conversation> {
       duration: motion(target),
     );
     if (!mounted || seq != _jumpSeq || !target.mounted) return;
-    setState(() => _flash = key);
+    _view.flash(key);
     await Future<void>.delayed(const Duration(milliseconds: 1200));
-    if (mounted && seq == _jumpSeq) setState(() => _flash = null);
+    if (mounted && seq == _jumpSeq) _view.flash(null);
   }
 
-  (String, String)? expanded;
+  /// The open time, the jump flash and what was hidden here (#291).
+  TimelineView get _view => ref.read(
+    timelineViewProvider(widget.session, widget.person.id).notifier,
+  );
+
   String? error;
   final recorder = AudioRecorder();
   bool recording = false;
@@ -548,15 +551,12 @@ class _ConversationState extends ConsumerState<Conversation> {
     final p = scroll.position;
     if ((p.pixels - p.minScrollExtent).abs() > .5) scroll.jumpTo(p.minScrollExtent);
   }
-  (String, String)? _flash;
   Map<(String, String), GlobalKey> _rows = {};
 
   /// The original's face beside each reply's pill, where its thread
   /// line starts.
   final _pillFaces = <(String, String), GlobalKey>{};
 
-  /// Each row's last widget and the inputs it was built from (#100).
-  final _rowCache = <(String, String), (Object, Widget)>{};
 
   /// The timeline's width, from its last layout.
   double _pane = 0;
@@ -576,8 +576,6 @@ class _ConversationState extends ConsumerState<Conversation> {
   /// Newest event per room this device sent a read receipt for.
   final _readUpTo = <String, String>{};
 
-  /// Hidden here at once; the core drops them from later snapshots.
-  final _hidden = <(String, String)>{};
   void insert(String value) {
     final selection = draft.selection;
     final start = selection.isValid ? selection.start : draft.text.length;
@@ -1075,15 +1073,13 @@ class _ConversationState extends ConsumerState<Conversation> {
       case MessageAction.reply:
         startReply(e);
       case MessageAction.hide:
-        setState(() => _hidden.add((e.roomId, e.id)));
+        _view.hide((e.roomId, e.id));
         try {
           await widget.session.hideForMe(roomId: e.roomId, itemId: e.id);
         } on Object {
           if (mounted) {
-            setState(() {
-              _hidden.remove((e.roomId, e.id));
-              error = "Could not delete this message for you.";
-            });
+            _view.hide((e.roomId, e.id), hidden: false);
+            setState(() => error = "Could not delete this message for you.");
           }
         }
       case MessageAction.selectLong:
@@ -1140,7 +1136,12 @@ class _ConversationState extends ConsumerState<Conversation> {
                   .value
                   ?.unlock ??
               const <Event>[])
-        if (_viewable(e.media) && !_hidden.contains((e.roomId, e.id))) e,
+        if (_viewable(e.media) &&
+            !ref
+                .read(timelineViewProvider(widget.session, p.id))
+                .hidden
+                .contains((e.roomId, e.id)))
+          e,
     ];
     // Groups name and show the actual sender, as their bubbles do.
     final rooms = ref.read(roomListProvider(widget.session)).value?.unlock;
@@ -1235,9 +1236,12 @@ class _ConversationState extends ConsumerState<Conversation> {
       onAction: (a) => unawaited(attachAction(a)),
     );
     final s = ref.watch(mergedConversationProvider(widget.session, p.id));
+    final hidden = ref.watch(
+      timelineViewProvider(widget.session, p.id).select((v) => v.hidden),
+    );
     final list = [
       for (final Event e in s.value?.unlock ?? const <Event>[])
-        if (!_hidden.contains((e.roomId, e.id))) e,
+        if (!hidden.contains((e.roomId, e.id))) e,
     ];
     final newest = list.lastOrNull?.id;
     if (newest != seen) {
@@ -1265,47 +1269,11 @@ class _ConversationState extends ConsumerState<Conversation> {
     final group = p.routes.any((r) => rooms[r.roomId]?.isDirect == false);
     final direct = p.routes.every((r) => rooms[r.roomId]?.isDirect == true);
     _markRead(list);
-    final facesAt = seenAt(list);
-    // Readers' names and photos come from the room's members (#34), in DMs
-    // too: bridge bots and service accounts send receipts, and a DM would
-    // otherwise name each of them after the person ("Seen by Parker and
-    // Parker", Eli 12-08). Once the members are known, only they count.
-    for (final key in facesAt.keys.toList()) {
-      final people = _peopleNow[key.$1];
-      if (people == null) {
-        if (!_people.containsKey(key.$1)) {
-          unawaited(
-            peopleIn(key.$1).then((_) {
-              if (mounted) setState(() {});
-            }),
-          );
-        }
-        continue;
-      }
-      final readers = facesAt[key]!
-        ..retainWhere((r) => people.any((p) => p.userId == r.userId));
-      if (readers.isEmpty) facesAt.remove(key);
-    }
-    final lastRead = list
-        .where((e) => facesAt.containsKey((e.roomId, e.id)))
-        .lastOrNull;
-    ({bool expanded, bool delivery, TapbackEntry? retry}) footer(Event e, List<TapbackEntry> taps) {
-      final key = (e.roomId, e.id);
-      final open = expanded == key;
-      final readers = facesAt[key]?.isNotEmpty ?? false;
-      final delivery = e.delivery != Delivery.received && !open &&
-          (e.delivery == Delivery.queued || e.delivery == Delivery.failed ||
-              (readers && (group || e == lastRead)));
-      final retry = taps.where((t) => t.mine &&
-          (t.step?.step == "failed" || (t.step?.retry ?? false))).firstOrNull;
-      return (expanded: open, delivery: delivery, retry: retry);
-    }
     _rows = {
       for (final e in list)
         if (e.delivery != Delivery.system)
           (e.roomId, e.id): _rows[(e.roomId, e.id)] ?? GlobalKey(),
     };
-    _rowCache.removeWhere((k, _) => !_rows.containsKey(k));
     final unread = firstUnreadIndex(list, unreadAtOpen);
     firstUnread = unread == null
         ? null
@@ -1313,23 +1281,6 @@ class _ConversationState extends ConsumerState<Conversation> {
     if (unread != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _checkUnread());
     }
-    final originals = {
-      for (final (i, e) in list.indexed)
-        if (e.eventId != null && e.delivery != Delivery.system)
-          (e.roomId, e.eventId): i,
-    };
-    // The line runs in the face column, which only incoming group
-    // bubbles have; a reply to yours starts at a ring across from it.
-    final lines = nearbyReplyLines(
-      list,
-      gutter: (e) =>
-          e.delivery == Delivery.received &&
-          rooms[e.roomId]?.isDirect == false,
-      ringed: (e) =>
-          e.delivery != Delivery.received &&
-          e.delivery != Delivery.system &&
-          rooms[e.roomId]?.isDirect == false,
-    );
     // Header per the mocks: 64 dp, 40 dp avatar with its badge, name, and a
     // status line ("Active on X · 2m", from their latest message here).
     final heard = list.where((e) => e.delivery == Delivery.received).lastOrNull;
@@ -1348,15 +1299,12 @@ class _ConversationState extends ConsumerState<Conversation> {
     // The mocks' second line (stock2, msgstates2): who is in a group, else
     // where a DM lives, with when they were last active when known.
     final inGroup = rooms[route.roomId]?.isDirect == false;
-    if (inGroup && !_people.containsKey(route.roomId)) {
-      unawaited(
-        peopleIn(route.roomId).then((_) {
-          if (mounted) setState(() {});
-        }),
-      );
-    }
     final members = [
-      for (final m in _peopleNow[route.roomId] ?? const <Typer>[])
+      for (final m
+          in ref
+                  .watch(roomMembersProvider(widget.session, route.roomId))
+                  .value ??
+              const IListConst<Typer>([]))
         if (m.userId != widget.session.userId()) m.name,
     ];
     return Scaffold(
@@ -1508,357 +1456,26 @@ class _ConversationState extends ConsumerState<Conversation> {
                         // never moves what is on screen.
                         final split = _splitAt(list);
                         Widget row(BuildContext c, int i) {
-                              final e = list[i];
-                              final prev = i > 0 ? list[i - 1] : null;
-                              if (e.delivery == Delivery.system) {
-                                return Center(
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(8),
-                                    child: Text(
-                                      e.body,
-                                      style: type(
-                                        13,
-                                        FontWeight.w400,
-                                        muted(c),
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              }
-                              final own = e.delivery != Delivery.received;
-                              final key = (e.roomId, e.id);
-                              final original = originals[(e.roomId, e.reply?.eventId)];
-                              // Who wrote what (stock2 5-7, Beeper): the
-                              // name above the first bubble of a run, the
-                              // face beside its last.
-                              final next = i + 1 < list.length
-                                  ? list[i + 1]
-                                  : null;
-                              final face = !own && rooms[e.roomId]?.isDirect == false;
-                              final firstInRun = !_sameRun(prev, e);
-                              final joinsNext = _sameRun(e, next);
-                              final taps = tapbacksOf(e);
-                              final below = footer(e, taps);
-                              // Identity still groups names and faces across a footer;
-                              // only the two edges on either side of it untuck.
-                              final above = firstInRun ? null : footer(prev!, tapbacksOf(prev));
-                              final corners = _corners(
-                                own: own,
-                                first: above == null || above.expanded || above.delivery ||
-                                    above.retry != null || taps.isNotEmpty,
-                                last: !joinsNext || below.expanded || below.delivery ||
-                                    below.retry != null || next!.reactions.isNotEmpty,
-                              );
-                              final read =
-                                  annotations?.readTime(e.roomId, e.id) ??
-                                  e.readAt;
-                              final tapped = below.expanded;
-                              final status = read != null
-                                  ? "Read"
-                                  : switch (e.delivery) {
-                                      Delivery.received => "Received",
-                                      Delivery.queued => "Sending…",
-                                      Delivery.failed => "Not sent",
-                                      Delivery.delivered => "Delivered",
-                                      Delivery.read => "Read",
-                                      _ => "Sent",
-                                    };
-                              // Everything the row draws from. While it is
-                              // unchanged the row's old widget is returned,
-                              // so a new snapshot or page doesn't rebuild
-                              // every row on screen (#100).
-                              final inputs = (
-                                e, prev, next, below, above, lines[i],
-                                original == null ? null : original == i - 1,
-                                facesAt[key]?.map((r) => "${r.userId}@${r.ts}").join(","),
-                                read, face, group, _flash == key,
-                                Theme.of(c), MediaQuery.sizeOf(c).width, _pane,
-                                dayLabel(e.time, DateTime.now()), p.routes.length,
-                                rooms[e.roomId]?.reactions,
-                              );
-                              if (_rowCache[key] case (final was, final w) when was == inputs) {
-                                return w;
-                              }
-                              // The cached row resolves sizes, themes and
-                              // routes through its own element: the list
-                              // slot that first built it can be gone by the
-                              // time a reused row rebuilds (Eli 12-08:
-                              // "Couldn't show this message" on most rows).
-                              final built = Builder(builder: (c) => Padding(
-                                key: _rows[key],
-                                // Runs sit 2 dp apart, runs 8 dp.
-                                padding: EdgeInsets.only(
-                                  top: prev == null
-                                      ? 0
-                                      : firstInRun
-                                      ? 8
-                                      : 2,
+                          final e = list[i];
+                          if (e.delivery == Delivery.system) {
+                            return Center(
+                              child: Padding(
+                                padding: const EdgeInsets.all(8),
+                                child: Text(
+                                  e.body,
+                                  style: type(13, FontWeight.w400, muted(c)),
                                 ),
-                                child: ThreadLine(
-                                  into: lines[i].into,
-                                  onward: lines[i].onward,
-                                  hook: lines[i].hook,
-                                  ring: own,
-                                  // Your reply's pill face starts the line:
-                                  // a loop if the thread carries on past it,
-                                  // else the end hook (threadsend1).
-                                  from: own &&
-                                          !lines[i].into &&
-                                          (lines[i].onward ||
-                                              e.reply != null &&
-                                                  rooms[e.roomId]?.isDirect ==
-                                                      false)
-                                      ? _pillFaces[key] ??= GlobalKey()
-                                      : null,
-                                  x: 14,
-                                  reach: 16,
-                                  gap: prev == null
-                                      ? 0
-                                      : firstInRun
-                                      ? 8
-                                      : 2,
-                                  buildRow: (bubbleKey) => AnimatedContainer(
-                                    duration: const Duration(milliseconds: 300),
-                                    decoration: BoxDecoration(
-                                      color: _flash == key
-                                          ? Theme.of(c).colorScheme.primary
-                                                .withValues(alpha: .16)
-                                          : Colors.transparent,
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                                    child: Column(
-                                      crossAxisAlignment: own
-                                          ? CrossAxisAlignment.end
-                                          : CrossAxisAlignment.start,
-                                      children: [
-                                        if (p.routes.length > 1 &&
-                                            (prev == null ||
-                                                prev.roomId != e.roomId))
-                                          _Bookend(
-                                            network: networkOf(e.roomId),
-                                          ),
-                                        // Quiet day dividers (stock2, 3), only where
-                                        // the calendar day changes.
-                                        if (prev == null ||
-                                            !DateUtils.isSameDay(
-                                              prev.time,
-                                              e.time,
-                                            ))
-                                          _DayDivider(
-                                            dayLabel(e.time, DateTime.now()),
-                                          ),
-                                        // The thread line is the only reply
-                                        // marker (Eli 12-09): the original
-                                        // sits above as Beeper's pill, on its
-                                        // sender's side, only when no line
-                                        // reaches it from there.
-                                        // A photo's quote keeps its pill: a
-                                        // bare thumbnail clipped its caption
-                                        // (Eli 12-09).
-                                        if (e.reply case final q?
-                                            when !lines[i].joined ||
-                                                q.media != null)
-                                          _quotePill(
-                                            c,
-                                            q,
-                                            i,
-                                            original,
-                                            list,
-                                            face: rooms[e.roomId]?.isDirect ==
-                                                    false
-                                                ? _pillFaces[key] ??=
-                                                      GlobalKey()
-                                                : null,
-                                          ),
-                                        // A 1:1 header already says who it is.
-                                        // With tapbacks the name shares their
-                                        // row instead (Eli 12-09, Beeper).
-                                        if (face && firstInRun && taps.isEmpty)
-                                          _SenderName(e),
-                                        _withFace(
-                                          session: widget.session,
-                                          face: face,
-                                          shown: !joinsNext,
-                                          e: e,
-                                          child: SwipeToReply(
-                                            own: own,
-                                            onReply: () => startReply(e),
-                                            child: Builder(
-                                              builder: (bubble) => _HoverActions(
-                                                own: own,
-                                                onReact:
-                                                    rooms[e.roomId]?.reactions ==
-                                                        false
-                                                    ? null
-                                                    : (at) => openEmoji(e, at: at),
-                                                onReply: () => startReply(e),
-                                                onMore: () => react(e, bubble),
-                                                child: GestureDetector(
-                                                  // A finger's hold; a mouse's
-                                                  // press-and-drag selects text.
-                                                  supportedDevices: const {
-                                                    PointerDeviceKind.touch,
-                                                    PointerDeviceKind.stylus,
-                                                    PointerDeviceKind.invertedStylus,
-                                                    PointerDeviceKind.unknown,
-                                                  },
-                                                  onLongPress: () =>
-                                                      react(e, bubble),
-                                                  child: GestureDetector(
-                                                  onTap: () => _tapBubble(e),
-                                                  // Loom's menu, not the browser's too.
-                                                  onSecondaryTapDown: (_) =>
-                                                      skipBrowserMenu(),
-                                                  onSecondaryTap: () =>
-                                                      react(e, bubble),
-                                                  child: Stack(
-                                                    clipBehavior: Clip.none,
-                                                    children: [
-                                                      // Room above the corner for
-                                                      // the tapbacks (#5): the tail's
-                                                      // small dot meets the bubble.
-                                                      Padding(
-                                                        padding: taps.isEmpty
-                                                            ? EdgeInsets.zero
-                                                            : EdgeInsets.only(
-                                                                top: face && firstInRun ? 0 : 29,
-                                                                left: own
-                                                                    ? 10
-                                                                    : 0,
-                                                                right: own
-                                                                    ? 0
-                                                                    : 10,
-                                                              ),
-                                                        child: _nameBeside(face && firstInRun && taps.isNotEmpty ? e : null, taps.length, _linked(e, own, ClipRRect(
-                                                          key: bubbleKey,
-                                                          borderRadius: corners,
-                                                          child: Container(
-                                                            constraints: BoxConstraints(
-                                                              maxWidth: _bubbleMax(c),
-                                                            ),
-                                                            padding: _isTile(e)
-                                                                ? EdgeInsets
-                                                                      .zero
-                                                                : bubblePadding,
-                                                            decoration: BoxDecoration(
-                                                              color:
-                                                                  e.delivery ==
-                                                                          Delivery
-                                                                              .failed ||
-                                                                      _isTile(e)
-                                                                  ? null
-                                                                  : own
-                                                                  ? _sent(c)
-                                                                  : _received(
-                                                                      c,
-                                                                    ),
-                                                              border:
-                                                                  e.delivery ==
-                                                                      Delivery
-                                                                          .failed
-                                                                  ? Border.all(
-                                                                      color: Theme.of(
-                                                                        c,
-                                                                      ).colorScheme.error,
-                                                                      width:
-                                                                          1.5,
-                                                                    )
-                                                                  : null,
-                                                              borderRadius: corners,
-                                                            ),
-                                                            child: _content(
-                                                              c,
-                                                              e,
-                                                              own,
-                                                              quote: !lines[i]
-                                                                      .joined ||
-                                                                  e.reply?.media !=
-                                                                      null,
-                                                              onMenu: () =>
-                                                                  react(e, bubble),
-                                                            ),
-                                                          ),
-                                                        ))),
-                                                      ),
-                                                      if (taps.isNotEmpty)
-                                                        Positioned(
-                                                          top: 0,
-                                                          left: own ? 0 : null,
-                                                          right: own ? null : 0,
-                                                          child: Tapbacks(
-                                                            entries: taps,
-                                                            own: own,
-                                                            label: (k) =>
-                                                                _reactions[k] ??
-                                                                k,
-                                                            onToggle: (k) =>
-                                                                unawaited(
-                                                                  toggleTapback(
-                                                                    e,
-                                                                    k,
-                                                                  ),
-                                                                ),
-                                                          ),
-                                                        ),
-                                                    ],
-                                                  ),
-                                                ),
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                        if (below.retry case final bad?) TapbackRetry(
-                                          bad: bad,
-                                          onRetry: (k) =>
-                                              unawaited(retryTapback(e, k)),
-                                        ),
-                                        if (below.delivery)
-                                          DeliveryLine(
-                                            event: e,
-                                            readers: facesAt[key] ?? const [],
-                                            names: (id) =>
-                                                _name(list, e.roomId, id, direct: direct),
-                                            face: (id, size) => _SenderFace(
-                                              session: widget.session,
-                                              name: _name(list, e.roomId, id, direct: direct),
-                                              avatar: _member(e.roomId, id)?.avatar,
-                                              size: size,
-                                            ),
-                                          ),
-                                        if (tapped)
-                                          Padding(
-                                            padding: const EdgeInsets.fromLTRB(
-                                              15,
-                                              3,
-                                              15,
-                                              0,
-                                            ),
-                                            child: _stamp(
-                                              status,
-                                              e.delivery == Delivery.read &&
-                                                      read == null
-                                                  ? ""
-                                                  : clock(read ?? e.time),
-                                              tapped
-                                                  ? p.routes
-                                                        .firstWhere(
-                                                          (r) =>
-                                                              r.roomId ==
-                                                              e.roomId,
-                                                        )
-                                                        .network
-                                                        .label
-                                                  : null,
-                                            ),
-                                          ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ));
-                              _rowCache[key] = (inputs, built);
-                              return built;
+                              ),
+                            );
+                          }
+                          final key = (e.roomId, e.id);
+                          return ProviderScope(
+                            key: ValueKey(key),
+                            overrides: [
+                              currentRowKeyProvider.overrideWithValue(key),
+                            ],
+                            child: const _TimelineRow(),
+                          );
                         }
                         const edge = EdgeInsets.symmetric(horizontal: 16);
                         return RepaintBoundary(
@@ -1870,7 +1487,10 @@ class _ConversationState extends ConsumerState<Conversation> {
                             // Bubbles size to the pane, not the window.
                             child: LayoutBuilder(builder: (_, box) {
                               _pane = box.maxWidth;
-                              return CustomScrollView(
+                              return _Screen(
+                              state: this,
+                              pane: box.maxWidth,
+                              child: CustomScrollView(
                               controller: scroll,
                               reverse: true,
                               physics: const BouncingScrollPhysics(),
@@ -1929,7 +1549,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                                 ),
                                 const SliverToBoxAdapter(child: SizedBox(height: 8)),
                               ],
-                            );
+                            ));
                             }),
                           ),
                         );
@@ -2089,10 +1709,21 @@ class _ConversationState extends ConsumerState<Conversation> {
               valueListenable: _mentionQuery,
               builder: (c, query, _) {
                 if (query == null) return const SizedBox.shrink();
-                return FutureBuilder(
-                  future: peopleIn(route.roomId),
-                  builder: (c, people) {
-                    final matches = mentionMatches(people.data ?? [], query);
+                return Consumer(
+                  builder: (c, ref, _) {
+                    final matches = mentionMatches(
+                      ref
+                              .watch(
+                                roomMembersProvider(
+                                  widget.session,
+                                  route.roomId,
+                                ),
+                              )
+                              .value
+                              ?.unlockView ??
+                          const [],
+                      query,
+                    );
                     if (matches.isEmpty) return const SizedBox.shrink();
                     return Align(
                       alignment: AlignmentDirectional.centerStart,
@@ -2586,6 +2217,304 @@ class _ConversationState extends ConsumerState<Conversation> {
     );
   }
 
+  /// One message row (#291), drawn from its [TimelineRow]: the row
+  /// rebuilds only when that changes, not with the rest of the chat.
+  Widget _row(BuildContext c, TimelineRow r) {
+    final e = r.event;
+    final prev = r.prev;
+    final next = r.next;
+    final own = e.delivery != Delivery.received;
+    final key = (e.roomId, e.id);
+    // Who wrote what (stock2 5-7, Beeper): the name above the first bubble
+    // of a run, the face beside its last.
+    final face = !own && r.groupRoom;
+    final firstInRun = !_sameRun(prev, e);
+    final joinsNext = _sameRun(e, next);
+    final taps = tapbacksOf(e);
+    final below = r.below;
+    // Identity still groups names and faces across a footer; only the two
+    // edges on either side of it untuck.
+    final above = firstInRun ? null : r.above;
+    final names = {for (final x in r.readers) x.receipt.userId: x};
+    final read = r.read;
+    final tapped = below.expanded;
+    final corners = _corners(
+      own: own,
+      first: above == null || above.expanded || above.delivery ||
+          above.retry != null || taps.isNotEmpty,
+      last: !joinsNext || below.expanded || below.delivery ||
+          below.retry != null || next!.reactions.isNotEmpty,
+    );
+    final status = read != null
+        ? "Read"
+        : switch (e.delivery) {
+            Delivery.received => "Received",
+            Delivery.queued => "Sending…",
+            Delivery.failed => "Not sent",
+            Delivery.delivered => "Delivered",
+            Delivery.read => "Read",
+            _ => "Sent",
+          };
+    return Padding(
+      key: _rows[key],
+      // Runs sit 2 dp apart, runs 8 dp.
+      padding: EdgeInsets.only(
+        top: prev == null
+            ? 0
+            : firstInRun
+            ? 8
+            : 2,
+      ),
+      child: ThreadLine(
+        into: r.line.into,
+        onward: r.line.onward,
+        hook: r.line.hook,
+        ring: own,
+        // Your reply's pill face starts the line:
+        // a loop if the thread carries on past it,
+        // else the end hook (threadsend1).
+        from: own &&
+                !r.line.into &&
+                (r.line.onward ||
+                    e.reply != null &&
+                        r.groupRoom)
+            ? _pillFaces[key] ??= GlobalKey()
+            : null,
+        x: 14,
+        reach: 16,
+        gap: prev == null
+            ? 0
+            : firstInRun
+            ? 8
+            : 2,
+        buildRow: (bubbleKey) => AnimatedContainer(
+          duration: const Duration(milliseconds: 300),
+          decoration: BoxDecoration(
+            color: r.flash
+                ? Theme.of(c).colorScheme.primary
+                      .withValues(alpha: .16)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Column(
+            crossAxisAlignment: own
+                ? CrossAxisAlignment.end
+                : CrossAxisAlignment.start,
+            children: [
+              if (r.merged &&
+                  (prev == null ||
+                      prev.roomId != e.roomId))
+                _Bookend(
+                  network: r.network,
+                ),
+              // Quiet day dividers (stock2, 3), only where
+              // the calendar day changes.
+              if (prev == null ||
+                  !DateUtils.isSameDay(
+                    prev.time,
+                    e.time,
+                  ))
+                _DayDivider(
+                  dayLabel(e.time, DateTime.now()),
+                ),
+              // The thread line is the only reply
+              // marker (Eli 12-09): the original
+              // sits above as Beeper's pill, on its
+              // sender's side, only when no line
+              // reaches it from there.
+              // A photo's quote keeps its pill: a
+              // bare thumbnail clipped its caption
+              // (Eli 12-09).
+              if (e.reply case final q?
+                  when !r.line.joined ||
+                      q.media != null)
+                _quotePill(c, q, r,
+                  face: r.groupRoom
+                      ? _pillFaces[key] ??=
+                            GlobalKey()
+                      : null,
+                ),
+              // A 1:1 header already says who it is.
+              // With tapbacks the name shares their
+              // row instead (Eli 12-09, Beeper).
+              if (face && firstInRun && taps.isEmpty)
+                _SenderName(e),
+              _withFace(
+                session: widget.session,
+                face: face,
+                shown: !joinsNext,
+                e: e,
+                child: SwipeToReply(
+                  own: own,
+                  onReply: () => startReply(e),
+                  child: Builder(
+                    builder: (bubble) => _HoverActions(
+                      own: own,
+                      onReact:
+                          r.reactions ==
+                              false
+                          ? null
+                          : (at) => openEmoji(e, at: at),
+                      onReply: () => startReply(e),
+                      onMore: () => react(e, bubble),
+                      child: GestureDetector(
+                        // A finger's hold; a mouse's
+                        // press-and-drag selects text.
+                        supportedDevices: const {
+                          PointerDeviceKind.touch,
+                          PointerDeviceKind.stylus,
+                          PointerDeviceKind.invertedStylus,
+                          PointerDeviceKind.unknown,
+                        },
+                        onLongPress: () =>
+                            react(e, bubble),
+                        child: GestureDetector(
+                        onTap: () => _tapBubble(e),
+                        // Loom's menu, not the browser's too.
+                        onSecondaryTapDown: (_) =>
+                            skipBrowserMenu(),
+                        onSecondaryTap: () =>
+                            react(e, bubble),
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            // Room above the corner for
+                            // the tapbacks (#5): the tail's
+                            // small dot meets the bubble.
+                            Padding(
+                              padding: taps.isEmpty
+                                  ? EdgeInsets.zero
+                                  : EdgeInsets.only(
+                                      top: face && firstInRun ? 0 : 29,
+                                      left: own
+                                          ? 10
+                                          : 0,
+                                      right: own
+                                          ? 0
+                                          : 10,
+                                    ),
+                              child: _nameBeside(face && firstInRun && taps.isNotEmpty ? e : null, taps.length, _linked(e, own, ClipRRect(
+                                key: bubbleKey,
+                                borderRadius: corners,
+                                child: Container(
+                                  constraints: BoxConstraints(
+                                    maxWidth: _bubbleMax(c),
+                                  ),
+                                  padding: _isTile(e)
+                                      ? EdgeInsets
+                                            .zero
+                                      : bubblePadding,
+                                  decoration: BoxDecoration(
+                                    color:
+                                        e.delivery ==
+                                                Delivery
+                                                    .failed ||
+                                            _isTile(e)
+                                        ? null
+                                        : own
+                                        ? _sent(c)
+                                        : _received(
+                                            c,
+                                          ),
+                                    border:
+                                        e.delivery ==
+                                            Delivery
+                                                .failed
+                                        ? Border.all(
+                                            color: Theme.of(
+                                              c,
+                                            ).colorScheme.error,
+                                            width:
+                                                1.5,
+                                          )
+                                        : null,
+                                    borderRadius: corners,
+                                  ),
+                                  child: _content(
+                                    c,
+                                    e,
+                                    own,
+                                    quote: !r.line
+                                            .joined ||
+                                        e.reply?.media !=
+                                            null,
+                                    onMenu: () =>
+                                        react(e, bubble),
+                                  ),
+                                ),
+                              ))),
+                            ),
+                            if (taps.isNotEmpty)
+                              Positioned(
+                                top: 0,
+                                left: own ? 0 : null,
+                                right: own ? null : 0,
+                                child: Tapbacks(
+                                  entries: taps,
+                                  own: own,
+                                  label: (k) =>
+                                      _reactions[k] ??
+                                      k,
+                                  onToggle: (k) =>
+                                      unawaited(
+                                        toggleTapback(
+                                          e,
+                                          k,
+                                        ),
+                                      ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (below.retry case final bad?) TapbackRetry(
+                bad: bad,
+                onRetry: (k) =>
+                    unawaited(retryTapback(e, k)),
+              ),
+              if (below.delivery)
+                DeliveryLine(
+                  event: e,
+                  readers: [for (final x in r.readers) x.receipt],
+                  names: (id) => names[id]?.name ?? id,
+                  face: (id, size) => _SenderFace(
+                    session: widget.session,
+                    name: names[id]?.name ?? id,
+                    avatar: names[id]?.avatar,
+                    size: size,
+                  ),
+                ),
+              if (tapped)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    15,
+                    3,
+                    15,
+                    0,
+                  ),
+                  child: _stamp(
+                    status,
+                    e.delivery == Delivery.read &&
+                            read == null
+                        ? ""
+                        : clock(read ?? e.time),
+                    tapped
+                        ? r.network.label
+                        : null,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   /// A text message with a web link gets its preview card (#172).
   Widget _linked(Event e, bool own, Widget bubble) {
     final link = e.media == null && e.geo == null &&
@@ -2611,11 +2540,10 @@ class _ConversationState extends ConsumerState<Conversation> {
   Widget _quotePill(
     BuildContext c,
     ReplyQuote q,
-    int i,
-    int? original,
-    List<Event> list, {
+    TimelineRow r, {
     GlobalKey? face,
   }) {
+    final original = r.original;
     final mine = q.sender == widget.session.userId();
     final name =
         q.senderName ?? (q.sender ?? "").split(":").first.replaceFirst("@", "");
@@ -2632,9 +2560,7 @@ class _ConversationState extends ConsumerState<Conversation> {
             session: widget.session,
             onTap: original == null
                 ? null
-                : () => unawaited(
-                    jumpToEvent(list[original], older: original < i),
-                  ),
+                : () => unawaited(jumpToEvent(original, older: r.originalOlder)),
           ),
         ),
     );
@@ -2659,7 +2585,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                 key: face,
                 session: widget.session,
                 name: name,
-                avatar: original == null ? null : list[original].senderAvatar,
+                avatar: original?.senderAvatar,
                 size: 18,
               ),
             ),
@@ -2722,11 +2648,7 @@ class _ConversationState extends ConsumerState<Conversation> {
             media: media,
             radius: 20,
             // Toggles like a text bubble's tap.
-            onTap: () => setState(
-              () => expanded = expanded == (e.roomId, e.id)
-                  ? null
-                  : (e.roomId, e.id),
-            ),
+            onTap: () => _view.toggle((e.roomId, e.id)),
             onOpen: _viewable(media) ? () => unawaited(openLightbox(e)) : null,
           ),
           // The caption is its own ordinary bubble under the tile.
@@ -2789,7 +2711,7 @@ class _ConversationState extends ConsumerState<Conversation> {
       return;
     }
     final key = (e.roomId, e.id);
-    setState(() => expanded = expanded == key ? null : key);
+    _view.toggle(key);
   }
 
   /// Re-sends with the original transaction ID; never a second copy.
@@ -2838,26 +2760,6 @@ class _ConversationState extends ConsumerState<Conversation> {
       );
     }
   }
-
-  /// A reader from the room's members, once loaded (#34).
-  Typer? _member(String roomId, String userId) =>
-      _peopleNow[roomId]?.where((p) => p.userId == userId).firstOrNull;
-
-  /// A reader's name: their room member name, else the name on their
-  /// messages here, else in a DM the person's, else the ID's localpart. A
-  /// group's own name is never a reader's (#34).
-  String _name(
-    List<Event> list,
-    String roomId,
-    String userId, {
-    required bool direct,
-  }) =>
-      _member(roomId, userId)?.name ??
-      list.reversed
-          .where((e) => e.sender == userId && e.senderName != null)
-          .firstOrNull
-          ?.senderName ??
-      (direct ? widget.person.name : userId.split(":").first.replaceFirst("@", ""));
 
   /// Sends the picked photos (the caption rides on the first), or the file
   /// or voice draft, through the core's send queue. Bytes come from the
@@ -2969,9 +2871,6 @@ class _ConversationState extends ConsumerState<Conversation> {
       ..add(DiagnosticsProperty<MenuController>("emojiMenu", emojiMenu))
       ..add(DiagnosticsProperty<MenuController>("attachMenu", attachMenu))
       ..add(DiagnosticsProperty<ScrollController>("scroll", scroll))
-      ..add(
-        DiagnosticsProperty<(String, String)?>("expanded", expanded),
-      )
       ..add(StringProperty("error", error))
       ..add(DiagnosticsProperty<AudioRecorder>("recorder", recorder))
       ..add(DiagnosticsProperty<bool>("recording", recording))
@@ -4091,5 +3990,47 @@ class _MentionMenu extends StatelessWidget {
       ..add(IterableProperty<Typer>("people", people))
       ..add(IntProperty("highlight", highlight))
       ..add(ObjectFlagProperty<ValueChanged<Typer>>.has("onPick", onPick));
+  }
+}
+
+/// The chat a timeline row belongs to, and the pane width its bubbles size
+/// to: a row rebuilds with its data or a new width, not with the screen.
+class _Screen extends InheritedWidget {
+  const new({required this.state, required this.pane, required super.child});
+  final _ConversationState state;
+  final double pane;
+
+  static _ConversationState of(BuildContext c) =>
+      c.dependOnInheritedWidgetOfExactType<_Screen>()!.state;
+
+  @override
+  bool updateShouldNotify(_Screen old) => pane != old.pane;
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(DiagnosticsProperty<_ConversationState>("state", state))
+      ..add(DoubleProperty("pane", pane));
+  }
+}
+
+/// One message row under its own [ProviderScope] (#291), watching only its
+/// [TimelineRow].
+@Dependencies([currentRowKey])
+class _TimelineRow extends ConsumerWidget {
+  const new();
+
+  @override
+  Widget build(BuildContext c, WidgetRef ref) {
+    final screen = _Screen.of(c);
+    final key = ref.watch(currentRowKeyProvider);
+    final row = ref.watch(
+      timelineRowsProvider(
+        screen.widget.session,
+        screen.widget.person.id,
+      ).select((rows) => rows[key]),
+    );
+    return row == null ? const SizedBox.shrink() : screen._row(c, row);
   }
 }

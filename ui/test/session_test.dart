@@ -161,6 +161,28 @@ class _BotReads extends MockLoom {
   ]);
 }
 
+/// Studio radio, where someone who hasn't written reads your message and
+/// the room's members arrive only after the chat opens.
+class _LateMembers extends MockLoom {
+  final members = Completer<List<Typer>>();
+
+  @override
+  Future<List<Typer>> mentionCandidates({required String roomId}) =>
+      members.future;
+
+  @override
+  Stream<List<TimelineEntry>> timeline({required String roomId}) => Stream.value([
+    TimelineEntry(
+      id: "mine", sender: userId(), body: "Who's in?", isOwn: true, kind: "text",
+      ts: BigInt.from(DateTime(2026, 12, 9, 22).millisecondsSinceEpoch),
+      delivery: "sent", edited: false, reactions: const {}, myReactions: const [],
+      reactionStates: const {}, reactionBridge: const {}, tapbacks: const {},
+      readBy: const ["@ava:example.org"],
+      readReceipts: const [ReadReceipt(userId: "@ava:example.org")],
+    ),
+  ]);
+}
+
 /// Theo's DM with a long history that new messages keep arriving in.
 class _Growing extends MockLoom {
   final _more = StreamController<List<TimelineEntry>>.broadcast();
@@ -436,6 +458,26 @@ void main() {
     ));
     await tester.pumpAndSettle();
     check(find.text("Seen by ${dm.name}")).findsOne();
+  });
+  // #291: a reader first shows by their ID, then by name once the room's
+  // members load. The old row cache kept the ID-named row.
+  testWidgets("Seen by names update once the members load", (tester) async {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel("com.llfbandit.record/messages"), (_) async => null,
+    );
+    final s = _LateMembers();
+    final studio = s.book.contacts.firstWhere((p) => p.id == "studio");
+    await tester.pumpWidget(ProviderScope(
+      overrides: [...previewOverrides(s)],
+      child: MaterialApp(
+        home: Conversation(session: s, person: studio, tick: () {}),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    check(find.text("Seen by ava")).findsOne();
+    s.members.complete(const [Typer(userId: "@ava:example.org", name: "Ava Stone")]);
+    await tester.pumpAndSettle();
+    check(find.text("Seen by Ava Stone")).findsOne();
   });
   // Eli 12-08: most of Homelab showed "Couldn't show this message". Rows
   // that arrived after the chat opened were cached with the newer-rows
