@@ -49,7 +49,9 @@ const _actions = [
 
 /// Called from `main` in both the app and UnifiedPush's background start.
 /// [onAction] runs a notification action; see [notificationAction].
-Future<void> initPush(void Function(NotificationResponse) onAction) async {
+Future<void> initPush(
+  void Function(NotificationResponse) onAction,
+) async {
   if (!pushSupported) return;
   _ready =
       (await _notes.initialize(
@@ -132,26 +134,47 @@ Future<void> _onMessage(Uint8List content) async {
   final roomId = n["room_id"] as String?;
   final eventId = n["event_id"] as String?;
   if (roomId == null || eventId == null) return;
+  final prefs = await SharedPreferences.getInstance();
+  // The app and the background start each keep their own copy.
+  await prefs.reload();
+  final seen = notified(prefs.getStringList(_seenKey) ?? [], eventId);
+  if (seen == null) return;
+  await prefs.setStringList(_seenKey, seen);
   final session = await LiveSession.restore();
   if (session == null) return;
-  final preview = await session
-      .resolveNotification(roomId: roomId, eventId: eventId)
-      .catchError((Object _) => const rust.PushPreview.notFound());
+  // A push can beat the event to this device; one retry covers that.
+  rust.PushPreview preview = const rust.PushPreview.notFound();
+  for (final wait in const [Duration.zero, Duration(seconds: 3)]) {
+    await Future<void>.delayed(wait);
+    preview = await session
+        .resolveNotification(roomId: roomId, eventId: eventId)
+        .catchError((Object e) {
+          trace("push $eventId: $e");
+          return const rust.PushPreview.notFound();
+        });
+    if (preview is! rust.PushPreview_NotFound) break;
+  }
   switch (preview) {
+    // An undecryptable message is still a Message, titled by its room.
     case rust.PushPreview_Message():
       await _showMessage(session, roomId, preview);
-    // Unknown or undecryptable: still tell the user something arrived.
+    // A bare "Loom: New message" named no room and replaced the room's
+    // own notification, so an event that can't be fetched shows nothing.
     case rust.PushPreview_NotFound():
-      await _notes.show(
-        id: _id(roomId),
-        title: "Loom",
-        body: "New message",
-        notificationDetails: NotificationDetails(android: _details()),
-        payload: roomId,
-      );
+      trace("push $eventId: not found, not shown");
     case rust.PushPreview_Filtered() || rust.PushPreview_Redacted():
   }
 }
+
+const _seenKey = "push.seen";
+
+/// The event IDs notified so far with [eventId] added, or null when it was
+/// already among them: a pusher left behind by an old endpoint, or a
+/// redelivery, pushes the same event again. Keeps the newest 50.
+List<String>? notified(List<String> seen, String eventId) =>
+    seen.contains(eventId)
+    ? null
+    : [...seen.skip(seen.length >= 50 ? seen.length - 49 : 0), eventId];
 
 /// A notification's title and text, on Android and the web: a DM is titled
 /// by its sender, a group by the room with the sender before the message.

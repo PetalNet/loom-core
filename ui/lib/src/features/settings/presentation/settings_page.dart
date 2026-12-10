@@ -26,15 +26,16 @@ class SettingsPage extends ConsumerWidget {
           children: [
             SettingsGroup("Account", [
               SettingsRow(
-                !preview ? session.userId().split(":").first : "Avery Lane",
+                !preview
+                    ? session.userId().split(":").first
+                    : "Avery Lane",
                 detail: session.userId(),
                 leading: AccountPhoto(session: session, size: 36),
               ),
               SettingsRow(
                 "Device verification",
                 detail: "Device, key backup and recovery",
-                onTap: () =>
-                    c.openPage<void>(VerificationPage(session: session)),
+                onTap: () => c.openPage<void>(VerificationPage(session: session)),
               ),
               if (preview)
                 SettingsRow(
@@ -90,14 +91,20 @@ class SettingsPage extends ConsumerWidget {
                     const _TestNotice(),
                 ],
             ]),
-            SettingsGroup(!preview ? "Networks" : "Preview networks", [
-              for (final n in !preview ? [Network.matrix] : Network.values)
-                SettingsRow(
-                  n.label,
-                  leading: Mark(n, size: 28),
-                  onTap: () => c.openPage<void>(NetworkPage(n)),
-                ),
-            ]),
+            SettingsGroup(
+              !preview ? "Networks" : "Preview networks",
+              [
+                for (final n
+                    in !preview
+                        ? [Network.matrix]
+                        : Network.values)
+                  SettingsRow(
+                    n.label,
+                    leading: Mark(n, size: 28),
+                    onTap: () => c.openPage<void>(NetworkPage(n)),
+                  ),
+              ],
+            ),
             SettingsGroup("About", [
               SettingsRow("Version", detail: buildLabel),
               SettingsRow(

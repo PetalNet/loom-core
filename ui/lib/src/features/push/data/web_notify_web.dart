@@ -45,7 +45,11 @@ String? showNotice({
   try {
     final n = web.Notification(
       title,
-      web.NotificationOptions(body: body, tag: tag, icon: "icons/Icon-192.png"),
+      web.NotificationOptions(
+        body: body,
+        tag: tag,
+        icon: "icons/Icon-192.png",
+      ),
     );
     (_open[room] ??= []).add(n);
     n.onclose = (web.Event _) {
