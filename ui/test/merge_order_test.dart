@@ -23,6 +23,8 @@ void main() {
     sender: null,
     senderName: null,
     senderAvatar: null,
+    kind: "text",
+    edited: false,
   );
 
   // Eli 12-08: one reader counts once under a message, with their newest
@@ -48,6 +50,8 @@ void main() {
       sender: null,
       senderName: null,
       senderAvatar: null,
+      kind: "text",
+      edited: false,
     );
     final unthreaded = ReadReceipt(userId: "@parker:x", ts: BigInt.from(1));
     final main = ReadReceipt(userId: "@parker:x", ts: BigInt.from(2));
@@ -125,5 +129,31 @@ void main() {
     final third = events([entry("1"), entry("2"), entry("3")]);
     check(third[1].reactions).isEmpty();
     check(third[2].readers).isEmpty();
+  });
+
+  // #233, #234: the core's kind and edited flag reach the event, and an
+  // edit arriving later replaces the event the last snapshot built.
+  test("an emote keeps its kind, and an edit marks it edited", () {
+    TimelineEntry emote({required bool edited}) => TimelineEntry(
+      id: "1",
+      sender: "@b:x",
+      body: "waves",
+      ts: BigInt.from(1),
+      isOwn: false,
+      kind: "emote",
+      edited: edited,
+      reactions: {},
+      myReactions: [],
+      reactionStates: {},
+      reactionBridge: {},
+      tapbacks: {},
+      readBy: [],
+      readReceipts: [],
+    );
+    final events = RoomEvents("@me:x", "!r");
+    final before = events([emote(edited: false)]).single;
+    check(before.kind).equals("emote");
+    check(before.edited).isFalse();
+    check(events([emote(edited: true)]).single.edited).isTrue();
   });
 }

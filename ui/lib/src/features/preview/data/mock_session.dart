@@ -75,6 +75,8 @@ class MockLoom implements LoomSession, EventAnnotations {
           sender: null,
           senderName: null,
           senderAvatar: null,
+          kind: "text",
+          edited: false,
         ),
       ];
     }
@@ -338,6 +340,8 @@ class MockLoom implements LoomSession, EventAnnotations {
           sender: null,
           senderName: null,
           senderAvatar: null,
+          kind: "text",
+          edited: false,
         ),
     ]);
     // A video, so the preview demos playback in the lightbox (lightbox2).
@@ -370,6 +374,8 @@ class MockLoom implements LoomSession, EventAnnotations {
       sender: null,
       senderName: null,
       senderAvatar: null,
+      kind: "text",
+      edited: false,
     ));
     // A shared article, so the preview demos the link card (#172).
     _events["june"]!.insert(_events["june"]!.length - 1, (
@@ -392,6 +398,8 @@ class MockLoom implements LoomSession, EventAnnotations {
       sender: null,
       senderName: null,
       senderAvatar: null,
+      kind: "text",
+      edited: false,
     ));
     final prior = [
       (0, 535, false, "Did you see the listening room is open again?"),
@@ -427,6 +435,8 @@ class MockLoom implements LoomSession, EventAnnotations {
           sender: null,
           senderName: null,
           senderAvatar: null,
+          kind: "text",
+          edited: false,
         ),
       ),
     );
@@ -486,6 +496,8 @@ class MockLoom implements LoomSession, EventAnnotations {
           sender: who == null ? null : "@$who:example.org",
           senderName: name,
           senderAvatar: face,
+          kind: "text",
+          edited: false,
         ),
     ]);
     final last = _events["weekenders"]!.removeLast();
@@ -509,6 +521,8 @@ class MockLoom implements LoomSession, EventAnnotations {
       sender: "@theo:example.org",
       senderName: "Theo Ellis",
       senderAvatar: "grass",
+      kind: "text",
+      edited: false,
     ));
     // A received location, so the preview shows the incoming card too.
     _events["ines"]!.insert(7, (
@@ -531,6 +545,8 @@ class MockLoom implements LoomSession, EventAnnotations {
       sender: null,
       senderName: null,
       senderAvatar: null,
+      kind: "text",
+      edited: false,
     ));
   }
 
@@ -572,7 +588,12 @@ class MockLoom implements LoomSession, EventAnnotations {
   /// this account's tapbacks with their receipt step.
   static const _tapbackDemo =
       <String, (Map<String, List<String>>, Map<String, Tapback>)>{
-        "ines-p0": ({"❤️": [_ines]}, {}),
+        "ines-p0": (
+          {
+            "❤️": [_ines],
+          },
+          {},
+        ),
         "ines-p1": (
           {
             "👍": [_me],
@@ -580,9 +601,24 @@ class MockLoom implements LoomSession, EventAnnotations {
           },
           {"👍": Tapback(step: "seen", retry: false)},
         ),
-        "ines-p2": ({"‼️": [_me]}, {"‼️": Tapback(step: "sending", retry: false)}),
-        "ines-p3": ({"❓": [_me]}, {"❓": Tapback(step: "delivered", retry: false)}),
-        "ines-p5": ({"👎": [_me]}, {"👎": Tapback(step: "failed", retry: false)}),
+        "ines-p2": (
+          {
+            "‼️": [_me],
+          },
+          {"‼️": Tapback(step: "sending", retry: false)},
+        ),
+        "ines-p3": (
+          {
+            "❓": [_me],
+          },
+          {"❓": Tapback(step: "delivered", retry: false)},
+        ),
+        "ines-p5": (
+          {
+            "👎": [_me],
+          },
+          {"👎": Tapback(step: "failed", retry: false)},
+        ),
         "ines-p6": (
           {
             "❤️": [_ines],
@@ -591,7 +627,9 @@ class MockLoom implements LoomSession, EventAnnotations {
           {"👍": Tapback(step: "sent", retry: false)},
         ),
         "ines-p8": (
-          {"❤️": [_me]},
+          {
+            "❤️": [_me],
+          },
           {"❤️": Tapback(step: "sent", reason: "Bridge busy", retry: true)},
         ),
       };
@@ -702,7 +740,10 @@ class MockLoom implements LoomSession, EventAnnotations {
     };
     for (final e in _events[contact.id] ?? const <Event>[]) {
       if (e.sender case final id? when e.delivery == Delivery.received) {
-        people.putIfAbsent(id, () => Typer(userId: id, name: e.senderName ?? id));
+        people.putIfAbsent(
+          id,
+          () => Typer(userId: id, name: e.senderName ?? id),
+        );
       }
     }
     return people.values.toList()..sort((a, b) => a.name.compareTo(b.name));
@@ -897,7 +938,12 @@ class MockLoom implements LoomSession, EventAnnotations {
   @override
   Stream<InAppNotice> get notices => const Stream.empty();
   @override
-  Future<void> markRead({required String roomId}) async {
+  Future<void> sendTyping({
+    required String roomId,
+    required bool typing,
+  }) async {}
+  @override
+  Future<void> markRead({required String roomId, bool private = false}) async {
     for (final p in _people) {
       if (p.routes.any((r) => r.roomId == roomId)) _unread[p.id] = 0;
     }
@@ -946,6 +992,7 @@ class MockLoom implements LoomSession, EventAnnotations {
     int? durationMs,
   }) async =>
       throw UnsupportedError("Media sending is unavailable in preview.");
+
   /// Previews for the demo articles; anything else has none.
   @override
   Future<LinkPreview?> linkPreview({
@@ -959,7 +1006,8 @@ class MockLoom implements LoomSession, EventAnnotations {
       url: Uri.parse(url.split("?").first),
       removed: [...uri.queryParameters.keys],
       lookalike: null,
-      title: "Google Messages for web could get a new UI, RCS group "
+      title:
+          "Google Messages for web could get a new UI, RCS group "
           "controls, and mentions",
       siteName: "Android Authority",
       image: Uint8List.fromList(await mediaBytes(source: "launch")),
@@ -1006,6 +1054,8 @@ class MockLoom implements LoomSession, EventAnnotations {
         sender: e.sender,
         senderName: e.senderName,
         senderAvatar: e.senderAvatar,
+        kind: "text",
+        edited: false,
       );
     }
     _updates.add(null);
@@ -1054,6 +1104,8 @@ class MockLoom implements LoomSession, EventAnnotations {
       sender: null,
       senderName: null,
       senderAvatar: null,
+      kind: "text",
+      edited: false,
     ));
     _updates.add(null);
   }

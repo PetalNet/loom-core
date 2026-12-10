@@ -29,6 +29,8 @@ void main() {
             sender: null,
             senderName: null,
             senderAvatar: null,
+            kind: "text",
+            edited: false,
           ),
       ], gutter: (e) => e.delivery == Delivery.received,
           ringed: (e) => e.delivery == Delivery.sent);

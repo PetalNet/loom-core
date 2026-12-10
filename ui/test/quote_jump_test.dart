@@ -37,6 +37,8 @@ void main() {
     sender: "@sender:example.org",
     senderName: null,
     senderAvatar: null,
+    kind: "text",
+    edited: false,
     readers: [],
     reactions: {},
     myReactions: {},

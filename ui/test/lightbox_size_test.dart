@@ -93,6 +93,8 @@ Future<Size> _shown(
     sender: "@a:x",
     senderName: null,
     senderAvatar: null,
+    kind: "text",
+    edited: false,
     readers: [],
     reactions: {},
     myReactions: {},

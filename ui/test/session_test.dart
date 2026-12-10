@@ -677,7 +677,7 @@ void main() {
       body: "Photo", time: DateTime(2026, 12, 6), delivery: Delivery.received,
       readAt: null, reactions: {}, media: null, reply: null, readers: [],
       rejected: null, myReactions: {}, tapbacks: {}, geo: null, html: null, sender: null,
-      senderName: null, senderAvatar: null,
+      senderName: null, senderAvatar: null, kind: "text", edited: false,
     ));
     await tester.pumpWidget(ProviderScope(
       overrides: [

@@ -289,7 +289,7 @@ async fn run() -> Result<()> {
                 }
                 if args.iter().any(|a| a == "--read") {
                     tokio::time::sleep(Duration::from_secs(3)).await;
-                    println!("[read] {:?}", c.mark_read(&room).await);
+                    println!("[read] {:?}", c.mark_read(&room, false).await);
                 }
                 if let Some(dir) = flag("--media") {
                     tokio::time::sleep(Duration::from_secs(5)).await;

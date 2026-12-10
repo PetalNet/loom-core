@@ -74,8 +74,9 @@ abstract class LoomSession implements RustOpaqueInterface {
   /// A pending request from another of this account's devices.
   Future<String?> incomingVerification();
 
-  /// Read receipt on the newest event plus clearing "marked unread".
-  Future<bool> markRead({required String roomId});
+  /// Fully-read marker and read receipt (private when `private`) on the
+  /// newest event, plus clearing "marked unread".
+  Future<bool> markRead({required String roomId, required bool private});
 
   Future<void> markUnread({required String roomId});
 
@@ -136,6 +137,9 @@ abstract class LoomSession implements RustOpaqueInterface {
   });
 
   Future<void> sendText({required String roomId, required String body});
+
+  /// Starts or stops this account's typing notice in the room (#249).
+  Future<void> sendTyping({required String roomId, required bool typing});
 
   /// Beeper's Archive (`com.beeper.inbox.done`); new activity brings it back.
   Future<void> setArchived({required String roomId, required bool on_});

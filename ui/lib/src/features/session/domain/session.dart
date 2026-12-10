@@ -74,8 +74,13 @@ abstract interface class LoomSession {
   /// This account's avatar, a source for [mediaBytes].
   Future<String?> ownAvatar();
 
-  /// Read receipt on the room's newest event; clears its unread count.
-  Future<void> markRead({required String roomId});
+  /// Marks the room read up to its newest event: the fully-read marker
+  /// and a read receipt, private when [private] (#250). Clears its unread
+  /// count.
+  Future<void> markRead({required String roomId, bool private = false});
+
+  /// Starts or stops this account's typing notice in the room (#249).
+  Future<void> sendTyping({required String roomId, required bool typing});
 
   /// Chat-row long-press (stock1, 4). Pin is the `m.favourite` tag, Low is
   /// `m.lowpriority`, Mute is the room's push rule, and Mark unread sets
@@ -286,6 +291,13 @@ typedef Event = ({
   String? sender,
   String? senderName,
   String? senderAvatar,
+
+  /// The core's kind: "text", "notice", "emote", "image", "file", "state",
+  /// "redacted", "utd" and so on; emotes and notices draw differently (#233).
+  String kind,
+
+  /// Whether the sender edited it since sending (#234).
+  bool edited,
 });
 typedef ThreadRow = ({
   Contact contact,

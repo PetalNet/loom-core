@@ -24,6 +24,8 @@ void main() {
     sender: null,
     senderName: null,
     senderAvatar: null,
+    kind: "text",
+    edited: false,
   );
 
   // #28: the SDK counts only others' messages, so your own replies and room
