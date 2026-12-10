@@ -373,11 +373,11 @@ class _ConversationState extends ConsumerState<Conversation> {
       if (!ids.contains(r.id) || r.unread == BigInt.zero) continue;
       unreadAtOpen += r.unread.toInt();
     }
-    if (!(ref
-            .read(timelineProvider(widget.session, route.roomId))
-            .value
-            ?.isNotEmpty ??
-        false)) {
+    // Nothing to show yet: a new room's create and join events are hidden,
+    // so page back until history shows or the start is reached (#330).
+    if (ref
+        .read(timelineListProvider(widget.session, widget.person.id))
+        .isEmpty) {
       unawaited(older());
     }
     scroll.addListener(() {
@@ -1422,6 +1422,15 @@ class _ConversationState extends ConsumerState<Conversation> {
                                   "Loom will retry when the connection is back.",
                                 )
                               : const KnotLoader();
+                        }
+                        // Loaded back to the room's start with nothing to
+                        // show (#330, Eli 12-10).
+                        if (list.isEmpty && atStart && !paging) {
+                          return const EmptyState(
+                            Symbols.chat_bubble_rounded,
+                            "No messages yet",
+                            "Send a message to start the chat.",
+                          );
                         }
                         // J2 overlays history. Reserve only the normal inset
                         // below the newest message, not a row for the button.

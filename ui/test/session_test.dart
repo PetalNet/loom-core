@@ -183,6 +183,13 @@ class _LateMembers extends MockLoom {
   ]);
 }
 
+/// A chat with no messages at all, back to its start.
+class _EmptyChat extends MockLoom {
+  @override
+  Stream<List<TimelineEntry>> timeline({required String roomId}) =>
+      Stream.value(const []);
+}
+
 /// Theo's DM with a long history that new messages keep arriving in.
 class _Growing extends MockLoom {
   final _more = StreamController<List<TimelineEntry>>.broadcast();
@@ -504,6 +511,20 @@ void main() {
       find.textContaining("Received", findRichText: true).last,
     );
     check(time.left).isGreaterOrEqual(bubble.left);
+  });
+  // #330: a chat with nothing in it says so instead of looking blank.
+  testWidgets("an empty chat says no messages yet", (tester) async {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel("com.llfbandit.record/messages"), (_) async => null,
+    );
+    final s = _EmptyChat();
+    final dm = s.book.contacts.firstWhere((p) => p.id == "theo");
+    await tester.pumpWidget(ProviderScope(
+      overrides: [...previewOverrides(s)],
+      child: MaterialApp(home: Conversation(session: s, person: dm, tick: () {})),
+    ));
+    await tester.pumpAndSettle();
+    check(find.text("No messages yet")).findsOne();
   });
   // Eli 12-08: most of Homelab showed "Couldn't show this message". Rows
   // that arrived after the chat opened were cached with the newer-rows
