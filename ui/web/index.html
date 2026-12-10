@@ -217,6 +217,29 @@
           get() { return real.get.call(this) > 1.001 ? layout() : own.get.call(this); },
         });
       }
+      // Flutter redraws on every resize event, even when what it reads is
+      // unchanged, and a pinch fires one per step. Zoomed in, that frame is
+      // scale² the pixels, so pinching back out stalled on each step. Pass
+      // Flutter's listeners only the events that change what they read.
+      const seen = () => [visualViewport.scale, Math.round(visualViewport.width),
+        Math.round(visualViewport.height)].join();
+      const listen = visualViewport.addEventListener.bind(visualViewport);
+      const unlisten = visualViewport.removeEventListener.bind(visualViewport);
+      const filtered = new WeakMap();
+      visualViewport.addEventListener = (type, fn, options) => {
+        if (type !== "resize" || typeof fn !== "function") return listen(type, fn, options);
+        let last = seen();
+        const only = (e) => {
+          const now = seen();
+          if (now === last) return;
+          last = now;
+          fn.call(visualViewport, e);
+        };
+        filtered.set(fn, only);
+        listen(type, only, options);
+      };
+      visualViewport.removeEventListener = (type, fn, options) =>
+        unlisten(type, (type === "resize" && filtered.get(fn)) || fn, options);
     }
   </script>
   <script src="flutter_bootstrap.js" async></script>
