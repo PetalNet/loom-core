@@ -17,9 +17,9 @@ import "../../../../conversation.dart";
 import "../../../../photo.dart";
 import "../../../../providers.dart";
 import "../../../../style.dart";
-import "../../../../web_notify.dart";
 import "../../../components/history_progress.dart";
 import "../../people/presentation/directory_page.dart";
+import "../../push/data/web_notify.dart";
 import "../../settings/presentation/open_settings.dart";
 import "chat_menu.dart";
 

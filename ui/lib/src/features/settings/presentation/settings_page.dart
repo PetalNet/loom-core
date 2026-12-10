@@ -4,9 +4,9 @@ import "package:hooks_riverpod/hooks_riverpod.dart";
 import "../../../../build_info.dart";
 import "../../../../providers.dart";
 import "../../../../style.dart";
-import "../../../../web_notify.dart";
 import "../../../components/photo.dart";
 import "../../auth/presentation/login_page.dart";
+import "../../push/data/web_notify.dart";
 import "../../verification/presentation/verification_page.dart";
 
 class SettingsPage extends ConsumerWidget {

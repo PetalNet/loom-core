@@ -2,9 +2,9 @@ import "dart:async";
 
 import "package:riverpod_annotation/riverpod_annotation.dart";
 
-import "../../../../push.dart";
 import "../../../shared/debug.dart";
 import "../../../shared/provider_utils.dart";
+import "../../push/application/push.dart";
 import "../data/live_session.dart";
 import "../domain/session.dart";
 
