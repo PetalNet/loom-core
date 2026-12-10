@@ -105,6 +105,13 @@ class Inbox extends HookConsumerWidget {
           in ref.watch(roomListProvider(session)).value ?? <RoomSummary>[])
         r.id: r,
     };
+    // Rows the first sync left without a preview stay loading until this
+    // fill reaches their room (#330); more rooms make it go round again.
+    final roomCount = rooms.length;
+    useEffect(() {
+      if (roomCount > 0) unawaited(session.fillPreviews());
+      return null;
+    }, [session, roomCount]);
     final data = s.value?.unlock ?? <ThreadRow>[];
     final visible = data
         .where(

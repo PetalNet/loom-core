@@ -51,13 +51,11 @@ class LiveSession implements LoomSession, DeviceVerification {
   // The app and UnifiedPush callbacks restore concurrently; FRB may only
   // initialise once. A failed fetch must not poison every subsequent login.
   static Future<void>? _initializing;
-  static Future<void> get _init =>
-      _initializing ??= initLoomBridge().catchError(
-        (Object e, StackTrace stack) {
-          _initializing = null;
-          Error.throwWithStackTrace(e, stack);
-        },
-      );
+  static Future<void> get _init => _initializing ??= initLoomBridge()
+      .catchError((Object e, StackTrace stack) {
+        _initializing = null;
+        Error.throwWithStackTrace(e, stack);
+      });
 
   static Future<rust.LoomSession?> _restoreHandle() async {
     await _init;
@@ -131,13 +129,10 @@ class LiveSession implements LoomSession, DeviceVerification {
   }
 
   @override
-  Future<bool> paginateBack({
-    required String roomId,
-    required int count,
-  }) => ready.then((h) => h.paginateBack(roomId: roomId, count: count));
+  Future<bool> paginateBack({required String roomId, required int count}) =>
+      ready.then((h) => h.paginateBack(roomId: roomId, count: count));
   @override
-  Future<void> fillPreview({required String roomId}) =>
-      ready.then((h) => h.fillPreview(roomId: roomId));
+  Future<void> fillPreviews() => ready.then((h) => h.fillPreviews());
   @override
   Future<void> sendText({required String roomId, required String body}) =>
       ready.then((h) => h.sendText(roomId: roomId, body: body));
@@ -227,10 +222,8 @@ class LiveSession implements LoomSession, DeviceVerification {
   Future<void> setFavourite({required String roomId, required bool on}) =>
       ready.then((h) => h.setFavourite(roomId: roomId, on_: on));
   @override
-  Future<void> setLowPriority({
-    required String roomId,
-    required bool on,
-  }) => ready.then((h) => h.setLowPriority(roomId: roomId, on_: on));
+  Future<void> setLowPriority({required String roomId, required bool on}) =>
+      ready.then((h) => h.setLowPriority(roomId: roomId, on_: on));
   @override
   Future<void> setArchived({required String roomId, required bool on}) =>
       ready.then((h) => h.setArchived(roomId: roomId, on_: on));
@@ -264,10 +257,8 @@ class LiveSession implements LoomSession, DeviceVerification {
   Future<void> setPeopleLinks(String json) =>
       ready.then((h) => h.setPeopleLinks(json: json));
   @override
-  Future<void> hideForMe({
-    required String roomId,
-    required String itemId,
-  }) => ready.then((h) => h.hideForMe(roomId: roomId, itemId: itemId));
+  Future<void> hideForMe({required String roomId, required String itemId}) =>
+      ready.then((h) => h.hideForMe(roomId: roomId, itemId: itemId));
   @override
   Future<void> retry({required String roomId, required String itemId}) =>
       _act(roomId, itemId, const rust.TimelineAction.retry());
@@ -336,15 +327,13 @@ class LiveSession implements LoomSession, DeviceVerification {
 
   /// Registers this device's UnifiedPush endpoint as a Matrix HTTP pusher;
   /// a null gateway removes it.
-  Future<void> setPusher({
-    required String pushkey,
-    String? gateway,
-  }) async => await (await ready).setPusher(
-    appId: "dev.petalnet.loom",
-    pushkey: pushkey,
-    gateway: gateway,
-    deviceName: kIsWeb ? "Loom (web)" : "Loom",
-  );
+  Future<void> setPusher({required String pushkey, String? gateway}) async =>
+      await (await ready).setPusher(
+        appId: "dev.petalnet.loom",
+        pushkey: pushkey,
+        gateway: gateway,
+        deviceName: kIsWeb ? "Loom (web)" : "Loom",
+      );
 
   /// Messages to notify about while the app is open (#95). The core
   /// subscribes once per session; every listener shares it.

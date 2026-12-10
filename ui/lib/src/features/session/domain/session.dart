@@ -30,9 +30,10 @@ abstract interface class LoomSession {
   Stream<List<TimelineEntry>> timeline({required String roomId});
   Future<bool> paginateBack({required String roomId, required int count});
 
-  /// Fetches the newest events of a room the inbox has no preview or time
-  /// for yet, so its row fills in without being opened.
-  Future<void> fillPreview({required String roomId});
+  /// Fetches the newest events of every room the inbox has no preview or
+  /// time for yet, so its row fills in without being opened. A call during
+  /// a fill makes it go round again for rooms that arrived since.
+  Future<void> fillPreviews();
   Future<void> sendText({required String roomId, required String body});
 
   /// Shares a location as m.location; [geoUri] is an RFC 5870 `geo:` URI

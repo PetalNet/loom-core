@@ -914,7 +914,7 @@ class MockLoom implements LoomSession, EventAnnotations {
     required int count,
   }) async => true;
   @override
-  Future<void> fillPreview({required String roomId}) async {}
+  Future<void> fillPreviews() async {}
   @override
   Future<void> recover({required String recoveryKey}) async =>
       throw UnsupportedError("Recovery is unavailable in preview.");

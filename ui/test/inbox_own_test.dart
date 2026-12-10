@@ -129,6 +129,7 @@ void main() {
     check(find.text("Remy Diaz")).findsOne();
     check(find.text("We saved you a seat.", findRichText: true)).findsNothing();
     check(skeleton).findsOne();
+    check(session.fills, because: "the inbox starts the fill").isGreaterThan(0);
     double y(Finder f) => t.getCenter(f).dy;
     check(
       (y(skeleton) - y(find.text("Nora James"))).abs(),
@@ -142,6 +143,10 @@ void main() {
 final class _Empty extends MockLoom {
   new(this.settled);
   final Map<String, bool> settled;
+  int fills = 0;
+
+  @override
+  Future<void> fillPreviews() async => fills++;
 
   @override
   Stream<List<RoomSummary>> rooms() => super.rooms().map(
