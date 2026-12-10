@@ -125,7 +125,7 @@ void main() {
 
     rows[1].close(); // Another widget still needs this request.
     rows[0].close();
-    await t.pump();
+    await t.pump(Duration.zero);
     check(session.cancellations).deepEquals(["photo0"]);
     check(session.loads.containsKey("photo48")).isFalse();
 
