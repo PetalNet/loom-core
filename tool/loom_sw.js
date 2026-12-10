@@ -58,6 +58,8 @@ self.addEventListener("activate", (event) => {
     }
     // Earlier releases stored link previews; none should answer again.
     for (const name of keep) {
+      // open() would create a release cache cleared since, left empty.
+      if (!(await caches.has(name))) continue;
       const cache = await caches.open(name);
       for (const req of await cache.keys()) {
         if (new URL(req.url).pathname.startsWith("/_preview/")) await cache.delete(req);
