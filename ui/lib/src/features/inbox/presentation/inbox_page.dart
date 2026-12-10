@@ -368,7 +368,7 @@ class Inbox extends HookConsumerWidget {
                                   roomId: r.latest.roomId,
                                   contactName: r.contact.name,
                                   time: r.latest.time,
-                                  preview: r.latest.body,
+                                  preview: _preview(r, rooms),
                                   unread: unread,
                                   delivery: r.latest.delivery,
                                   failed: failed.value == r.contact.id,
@@ -515,9 +515,13 @@ class Inbox extends HookConsumerWidget {
                       session: session,
                       row: r,
                       unread: unread,
-                      preview: server == null
-                          ? r.latest.body
-                          : "$server · ${r.latest.body}",
+                      preview: _preview(r, rooms).whenData(
+                        (body) => server == null
+                            ? body
+                            : body.isEmpty
+                            ? server
+                            : "$server · $body",
+                      ),
                       query: query.value,
                       failed: failed.value == r.contact.id,
                       onTap: () => pick(r),
@@ -635,6 +639,15 @@ TextSpan _hits(String text, String q, TextStyle style, Color hit) {
   return TextSpan(style: style, children: spans);
 }
 
+/// A row's preview as the core knows it: loading until the room's newest
+/// message has been looked for, then its text, which is empty in a chat
+/// with no messages (#330).
+AsyncValue<String> _preview(ThreadRow r, Map<String, RoomSummary> rooms) =>
+    r.latest.body.trim().isEmpty &&
+        !(rooms[r.latest.roomId]?.previewSettled ?? true)
+    ? const AsyncLoading()
+    : AsyncData(r.latest.body);
+
 /// One chat in the inbox list. It keeps its own pressed state, so pressing a
 /// row rebuilds that row, not the whole inbox (#287).
 class _InboxRow extends HookWidget {
@@ -652,7 +665,7 @@ class _InboxRow extends HookWidget {
   final LoomSession session;
   final ThreadRow row;
   final int unread;
-  final String preview;
+  final AsyncValue<String> preview;
   final String query;
   final bool failed;
   final VoidCallback onTap;
@@ -723,7 +736,7 @@ class _InboxRow extends HookWidget {
       ..add(DiagnosticsProperty<LoomSession>("session", session))
       ..add(DiagnosticsProperty<ThreadRow>("row", row))
       ..add(IntProperty("unread", unread))
-      ..add(StringProperty("preview", preview))
+      ..add(DiagnosticsProperty<AsyncValue<String>>("preview", preview))
       ..add(StringProperty("query", query))
       ..add(FlagProperty("failed", value: failed, ifTrue: "failed"))
       ..add(ObjectFlagProperty<VoidCallback>.has("onTap", onTap))
@@ -756,7 +769,10 @@ class _RowText extends ConsumerWidget {
   /// The name shown until the room has its own.
   final String contactName;
   final DateTime time;
-  final String preview;
+
+  /// Loading while the core still looks for the room's newest message;
+  /// then its text, empty in a chat with no messages yet (#330).
+  final AsyncValue<String> preview;
   final int unread;
 
   /// The latest message's state: yours lead with "You:" and a tick, two
@@ -776,7 +792,8 @@ class _RowText extends ConsumerWidget {
     final cs = Theme.of(c).colorScheme;
     final bold = unread > 0;
     final own = delivery != Delivery.received && delivery != Delivery.system;
-    final shown = own ? "You: $preview" : preview;
+    final text = preview.value ?? "";
+    final shown = own ? "You: $text" : text;
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -835,7 +852,7 @@ class _RowText extends ConsumerWidget {
         else
           Row(
             children: [
-              if (own && preview.trim().isNotEmpty) ...[
+              if (own && text.trim().isNotEmpty) ...[
                 Icon(
                   delivery == Delivery.read
                       ? Symbols.done_all_rounded
@@ -849,8 +866,9 @@ class _RowText extends ConsumerWidget {
                 const SizedBox(width: 4),
               ],
               Expanded(
-                // A row still filling its preview gets a skeleton line.
-                child: preview.trim().isEmpty
+                // A row still filling its preview gets a skeleton line; a
+                // chat with no messages leaves the line empty (Eli, #330).
+                child: preview.isLoading
                     ? Align(
                         alignment: Alignment.centerLeft,
                         child: Container(
@@ -903,7 +921,7 @@ class _RowText extends ConsumerWidget {
       ..add(StringProperty("roomId", roomId))
       ..add(StringProperty("contactName", contactName))
       ..add(DiagnosticsProperty<DateTime>("time", time))
-      ..add(StringProperty("preview", preview))
+      ..add(DiagnosticsProperty<AsyncValue<String>>("preview", preview))
       ..add(IntProperty("unread", unread))
       ..add(EnumProperty<Delivery>("delivery", delivery))
       ..add(StringProperty("query", query))

@@ -121,6 +121,11 @@ pub struct RoomSummary {
     pub last_sender: Option<String>,
     pub last_message: Option<String>,
     pub last_ts: Option<u64>,
+    /// The core is done looking for `last_message`: the room has one, or
+    /// [`LoomClient::fill_preview`] has fetched (or given up on) its newest
+    /// events. False while a room without one is still being filled, so the
+    /// inbox can tell "loading" from "no messages yet" (#330).
+    pub preview_settled: bool,
     /// Someone other than this account (and not a bridge bot) has a read
     /// receipt on `last_message`, which is this account's own.
     pub last_read: bool,
@@ -722,6 +727,7 @@ impl LoomClient {
         let mut changes = self.changes.subscribe();
         let mut notable = client.room_info_notable_update_receiver();
         let stale = self.stale.clone();
+        let fill = self.fill.clone();
         self.spawn(async move {
             use matrix_sdk_base::RoomInfoNotableUpdateReasons as R;
             let started = Instant::now();
@@ -771,7 +777,7 @@ impl LoomClient {
                         listening.insert(room.room_id().to_owned());
                     }
                     let id = room.room_id();
-                    let row = match rows.get(id) {
+                    let mut row = match rows.get(id) {
                         Some(row) if !all && !touched.contains(id) => row.clone(),
                         _ => {
                             let row = summarize(&room, &accounts).await;
@@ -779,6 +785,9 @@ impl LoomClient {
                             row
                         }
                     };
+                    // A fill that failed or timed out touches no room, so
+                    // this is read on every pass, not cached with the row.
+                    row.preview_settled |= fill.lock().unwrap().tried(id);
                     out.push(row);
                 }
                 rows.retain(|id, _| out.iter().any(|r| r.id == id.as_str()));
@@ -913,6 +922,10 @@ impl LoomClient {
                 fill.failed_at
                     .insert(room.room_id().to_owned(), Instant::now());
             }
+        }
+        if !matches!(&res, Ok(Ok(_))) {
+            // The room list stops showing this room as loading (#330).
+            self.changes.send_modify(|n| *n += 1);
         }
         let events = match res {
             Ok(Ok(events)) => events,
@@ -2219,6 +2232,12 @@ struct FillState {
 }
 
 impl FillState {
+    /// A fill of this room has finished at least once, found a message or
+    /// not, or failed.
+    fn tried(&self, id: &matrix_sdk::ruma::RoomId) -> bool {
+        self.completed.contains(id) || self.failed_at.contains_key(id)
+    }
+
     fn can_fetch(&self, id: &matrix_sdk::ruma::RoomId) -> bool {
         !self.pending.contains_key(id)
             && !self.completed.contains(id)
@@ -2490,6 +2509,7 @@ async fn summarize(room: &matrix_sdk::Room, accounts: &serde_json::Value) -> Roo
             None if solo => NOTES_TO_SELF.to_owned(),
             None => present.or(former).unwrap_or(name),
         },
+        preview_settled: last_message.is_some() || local_bridge.is_some(),
         last_sender,
         last_message,
         last_ts,
@@ -3655,6 +3675,73 @@ mod tests {
         )
         .await;
         assert_eq!(fast.last_message.as_deref(), Some("hi"));
+    }
+
+    /// #330: a room with no messages is "loading" only until its fill ends,
+    /// whether the fill finds nothing or fails; then the inbox leaves its
+    /// preview line empty instead of a skeleton.
+    #[cfg(not(target_family = "wasm"))]
+    #[tokio::test]
+    async fn an_empty_room_settles_its_preview_once_filled() {
+        use matrix_sdk::{ruma::room_id, test_utils::mocks::MatrixMockServer};
+        use wiremock::{
+            Mock, ResponseTemplate,
+            matchers::{method, path_regex},
+        };
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        server
+            .sync_joined_room(&client, room_id!("!empty:loom.test"))
+            .await;
+        server
+            .sync_joined_room(&client, room_id!("!broken:loom.test"))
+            .await;
+        Mock::given(method("GET"))
+            .and(path_regex("/rooms/[^/]*empty[^/]*/messages$"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!({"start": "t0", "chunk": [], "state": []})),
+            )
+            .mount(server.server())
+            .await;
+        Mock::given(method("GET"))
+            .and(path_regex("/rooms/[^/]*broken[^/]*/messages$"))
+            .respond_with(ResponseTemplate::new(500))
+            .mount(server.server())
+            .await;
+        let loom = super::LoomClient::new(client, std::env::temp_dir());
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        loom.subscribe_rooms(move |rooms| {
+            let _ = tx.send(rooms);
+        })
+        .await
+        .unwrap();
+        let mut next = async || {
+            let rows = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
+                .await
+                .unwrap()
+                .unwrap();
+            let mut v: Vec<_> = rows
+                .iter()
+                .map(|r| (r.id.clone(), r.last_message.clone(), r.preview_settled))
+                .collect();
+            v.sort();
+            v
+        };
+        let unsettled = [
+            ("!broken:loom.test".to_owned(), None, false),
+            ("!empty:loom.test".to_owned(), None, false),
+        ];
+        assert_eq!(next().await, unsettled);
+        loom.fill_previews().await;
+        let settled = [
+            ("!broken:loom.test".to_owned(), None, true),
+            ("!empty:loom.test".to_owned(), None, true),
+        ];
+        let mut last = next().await;
+        while last != settled {
+            last = next().await;
+        }
     }
 
     #[cfg(not(target_family = "wasm"))]

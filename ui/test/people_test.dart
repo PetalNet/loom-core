@@ -118,6 +118,7 @@ class _Rooms extends MockLoom {
     id: id,
     name: id,
     unread: BigInt.zero,
+    previewSettled: true,
     lastRead: false,
     encrypted: true,
     network: "matrix",

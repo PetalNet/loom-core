@@ -29,7 +29,7 @@
 
 use crate::api::loom::*;
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, ReadBytesExt, WriteBytesExt};
-use flutter_rust_bridge::for_generated::{Lifetimeable, Lockable, transform_result_dco};
+use flutter_rust_bridge::for_generated::{transform_result_dco, Lifetimeable, Lockable};
 use flutter_rust_bridge::{Handler, IntoIntoDart};
 
 // Section: boilerplate
@@ -3128,6 +3128,7 @@ impl SseDecode for crate::api::loom::RoomSummary {
         let mut var_lastSender = <Option<String>>::sse_decode(deserializer);
         let mut var_lastMessage = <Option<String>>::sse_decode(deserializer);
         let mut var_lastTs = <Option<u64>>::sse_decode(deserializer);
+        let mut var_previewSettled = <bool>::sse_decode(deserializer);
         let mut var_lastRead = <bool>::sse_decode(deserializer);
         let mut var_unread = <u64>::sse_decode(deserializer);
         let mut var_encrypted = <bool>::sse_decode(deserializer);
@@ -3155,6 +3156,7 @@ impl SseDecode for crate::api::loom::RoomSummary {
             last_sender: var_lastSender,
             last_message: var_lastMessage,
             last_ts: var_lastTs,
+            preview_settled: var_previewSettled,
             last_read: var_lastRead,
             unread: var_unread,
             encrypted: var_encrypted,
@@ -3808,6 +3810,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::loom::RoomSummary {
             self.last_sender.into_into_dart().into_dart(),
             self.last_message.into_into_dart().into_dart(),
             self.last_ts.into_into_dart().into_dart(),
+            self.preview_settled.into_into_dart().into_dart(),
             self.last_read.into_into_dart().into_dart(),
             self.unread.into_into_dart().into_dart(),
             self.encrypted.into_into_dart().into_dart(),
@@ -4520,6 +4523,7 @@ impl SseEncode for crate::api::loom::RoomSummary {
         <Option<String>>::sse_encode(self.last_sender, serializer);
         <Option<String>>::sse_encode(self.last_message, serializer);
         <Option<u64>>::sse_encode(self.last_ts, serializer);
+        <bool>::sse_encode(self.preview_settled, serializer);
         <bool>::sse_encode(self.last_read, serializer);
         <u64>::sse_encode(self.unread, serializer);
         <bool>::sse_encode(self.encrypted, serializer);
@@ -4733,7 +4737,7 @@ mod io {
     use flutter_rust_bridge::for_generated::byteorder::{
         NativeEndian, ReadBytesExt, WriteBytesExt,
     };
-    use flutter_rust_bridge::for_generated::{Lifetimeable, Lockable, transform_result_dco};
+    use flutter_rust_bridge::for_generated::{transform_result_dco, Lifetimeable, Lockable};
     use flutter_rust_bridge::{Handler, IntoIntoDart};
 
     // Section: boilerplate
@@ -4772,7 +4776,7 @@ mod web {
     };
     use flutter_rust_bridge::for_generated::wasm_bindgen;
     use flutter_rust_bridge::for_generated::wasm_bindgen::prelude::*;
-    use flutter_rust_bridge::for_generated::{Lifetimeable, Lockable, transform_result_dco};
+    use flutter_rust_bridge::for_generated::{transform_result_dco, Lifetimeable, Lockable};
     use flutter_rust_bridge::{Handler, IntoIntoDart};
 
     // Section: boilerplate

@@ -48,6 +48,7 @@ Map<String, Object?> _room(RoomSummary r) => {
   "sender": r.lastSender,
   "body": r.lastMessage,
   "ts": r.lastTs?.toInt(),
+  "ps": r.previewSettled,
   "read": r.lastRead,
   "unread": r.unread.toInt(),
   "e2ee": r.encrypted,
@@ -82,6 +83,8 @@ RoomSummary _roomFrom(Map<String, Object?> m) => RoomSummary(
     final int t => BigInt.from(t),
     _ => null,
   },
+  // Caches from before #330 lack it; the live list corrects it.
+  previewSettled: m["ps"] as bool? ?? true,
   lastRead: m["read"] == true,
   unread: BigInt.from(m["unread"]! as int),
   encrypted: m["e2ee"]! as bool,
