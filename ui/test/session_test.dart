@@ -10,7 +10,6 @@ import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:loom_ui_shell/ago.dart";
 import "package:loom_ui_shell/conversation.dart";
 import "package:loom_ui_shell/location.dart";
-import "package:loom_ui_shell/main.dart" show LoomApp;
 import "package:loom_ui_shell/message_parts.dart";
 import "package:loom_ui_shell/mock.dart";
 import "package:loom_ui_shell/onboarding.dart";
@@ -18,6 +17,7 @@ import "package:loom_ui_shell/photo.dart";
 import "package:loom_ui_shell/preview.dart";
 import "package:loom_ui_shell/providers.dart";
 import "package:loom_ui_shell/select_text.dart";
+import "package:loom_ui_shell/src/app/app.dart" show LoomApp;
 import "package:loom_ui_shell/style.dart";
 import "package:shared_preferences/shared_preferences.dart";
 
