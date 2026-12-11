@@ -45,6 +45,7 @@ import "src/features/conversation/application/derived.dart";
 import "src/features/conversation/application/members.dart";
 import "src/features/conversation/application/timeline_row.dart";
 import "src/features/conversation/presentation/message_text.dart";
+import "src/features/conversation/presentation/reply_arcs.dart";
 import "src/shared/browser_menu.dart";
 import "src/shared/console.dart";
 import "style.dart";
@@ -566,11 +567,6 @@ class _ConversationState extends ConsumerState<Conversation> {
     if ((p.pixels - p.minScrollExtent).abs() > .5) scroll.jumpTo(p.minScrollExtent);
   }
   Map<(String, String), GlobalKey> _rows = {};
-
-  /// The original's face beside each reply's pill, where its thread
-  /// line starts.
-  final _pillFaces = <(String, String), GlobalKey>{};
-
 
   /// The timeline's width, from its last layout.
   double _pane = 0;
@@ -2261,71 +2257,51 @@ class _ConversationState extends ConsumerState<Conversation> {
             ? 8
             : 2,
       ),
-      child: ThreadLine(
-        into: r.line.into,
-        onward: r.line.onward,
-        hook: r.line.hook,
-        ring: own,
-        loop: r.loop,
-        // Your reply's pill face starts the line (threadsend1).
-        from: own &&
-                !r.line.into &&
-                (r.line.onward ||
-                    e.reply != null &&
-                        r.groupRoom)
-            ? _pillFaces[key] ??= GlobalKey()
-            : null,
-        x: 14,
-        reach: 16,
-        gap: prev == null
-            ? 0
-            : firstInRun
-            ? 8
-            : 2,
-        buildRow: (bubbleKey) => AnimatedContainer(
-          duration: const Duration(milliseconds: 300),
-          decoration: BoxDecoration(
-            color: r.flash
-                ? Theme.of(c).colorScheme.primary
-                      .withValues(alpha: .16)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Column(
-            crossAxisAlignment: own
-                ? CrossAxisAlignment.end
-                : CrossAxisAlignment.start,
-            children: [
-              if (r.merged &&
-                  (prev == null ||
-                      prev.roomId != e.roomId))
-                _Bookend(
-                  network: r.network,
-                ),
-              // Quiet day dividers (stock2, 3), only where
-              // the calendar day changes.
-              if (prev == null ||
-                  !DateUtils.isSameDay(
-                    prev.time,
-                    e.time,
-                  ))
-                _DayDivider(
-                  dayLabel(e.time, DateTime.now()),
-                ),
-              // A preview repeats the target only when it isn't right above.
-              if (e.reply case final q? when !r.originalAbove)
-                _quotePill(c, q, r,
-                  face: r.groupRoom
-                      ? _pillFaces[key] ??=
-                            GlobalKey()
-                      : null,
-                ),
-              // A 1:1 header already says who it is.
-              // With tapbacks the name shares their
-              // row instead (Eli 12-09, Beeper).
-              if (face && firstInRun && taps.isEmpty)
-                _SenderName(e),
-              _withFace(
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 300),
+        decoration: BoxDecoration(
+          color: r.flash
+              ? Theme.of(c).colorScheme.primary
+                    .withValues(alpha: .16)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(
+          crossAxisAlignment: own
+              ? CrossAxisAlignment.end
+              : CrossAxisAlignment.start,
+          children: [
+            if (r.merged &&
+                (prev == null ||
+                    prev.roomId != e.roomId))
+              _Bookend(
+                network: r.network,
+              ),
+            // Quiet day dividers (stock2, 3), only where
+            // the calendar day changes.
+            if (prev == null ||
+                !DateUtils.isSameDay(
+                  prev.time,
+                  e.time,
+                ))
+              _DayDivider(
+                dayLabel(e.time, DateTime.now()),
+              ),
+            if (r.reply?.preview case final q?)
+              _quotePill(c, q, r.reply?.target, group: r.groupRoom, own: own),
+            // A 1:1 header already says who it is.
+            // With tapbacks the name shares their
+            // row instead (Eli 12-09, Beeper).
+            if (face && firstInRun && taps.isEmpty)
+              _SenderName(e),
+            replyArcs(
+              c,
+              own: own,
+              upper: r.reply?.upper ?? false,
+              lower: r.reply?.lower ?? false,
+              leftInset: r.groupRoom ? 35 : 0,
+              alignment: own ? Alignment.centerRight : Alignment.centerLeft,
+              child: _withFace(
                 session: widget.session,
                 face: face,
                 shown: !joinsNext,
@@ -2380,7 +2356,6 @@ class _ConversationState extends ConsumerState<Conversation> {
                                           : 10,
                                     ),
                               child: _nameBeside(face && firstInRun && taps.isNotEmpty ? e : null, taps.length, _linked(e, own, ClipRRect(
-                                key: bubbleKey,
                                 borderRadius: corners,
                                 child: Container(
                                   constraints: BoxConstraints(
@@ -2454,46 +2429,46 @@ class _ConversationState extends ConsumerState<Conversation> {
                   ),
                 ),
               ),
-              if (below.retry case final bad?) TapbackRetry(
-                bad: bad,
-                onRetry: (k) =>
-                    unawaited(retryTapback(e, k)),
+            ),
+            if (below.retry case final bad?) TapbackRetry(
+              bad: bad,
+              onRetry: (k) =>
+                  unawaited(retryTapback(e, k)),
+            ),
+            if (below.delivery)
+              DeliveryLine(
+                event: e,
+                readers: [for (final x in r.readers) x.receipt],
+                names: (id) => names[id]?.name ?? id,
+                face: (id, size) => _SenderFace(
+                  session: widget.session,
+                  name: names[id]?.name ?? id,
+                  avatar: names[id]?.avatar,
+                  size: size,
+                ),
               ),
-              if (below.delivery)
-                DeliveryLine(
-                  event: e,
-                  readers: [for (final x in r.readers) x.receipt],
-                  names: (id) => names[id]?.name ?? id,
-                  face: (id, size) => _SenderFace(
-                    session: widget.session,
-                    name: names[id]?.name ?? id,
-                    avatar: names[id]?.avatar,
-                    size: size,
-                  ),
+            if (tapped)
+              // Under a group bubble it starts where the bubble does,
+              // past the 36 dp face column.
+              Padding(
+                padding: EdgeInsetsDirectional.fromSTEB(
+                  face ? 51 : 15,
+                  3,
+                  15,
+                  0,
                 ),
-              if (tapped)
-                // Under a group bubble it starts where the bubble does,
-                // past the 36 dp face column and clear of the thread line.
-                Padding(
-                  padding: EdgeInsetsDirectional.fromSTEB(
-                    face ? 51 : 15,
-                    3,
-                    15,
-                    0,
-                  ),
-                  child: _stamp(
-                    status,
-                    e.delivery == Delivery.read &&
-                            read == null
-                        ? ""
-                        : clock(read ?? e.time),
-                    tapped
-                        ? r.network.label
-                        : null,
-                  ),
+                child: _stamp(
+                  status,
+                  e.delivery == Delivery.read &&
+                          read == null
+                      ? ""
+                      : clock(read ?? e.time),
+                  tapped
+                      ? r.network.label
+                      : null,
                 ),
-            ],
-          ),
+              ),
+          ],
         ),
       ),
     );
@@ -2516,67 +2491,66 @@ class _ConversationState extends ConsumerState<Conversation> {
     );
   }
 
-  /// Bubble body: the quoted reply, then media or text. A failed message is
-  /// an outline, so its text takes the error colour.
   /// The original a reply answers, above it on the original's side: yours
   /// at the end, theirs at the start beside the face column, as wide as a
   /// bubble may be. Tapping it jumps to the original when it is loaded.
   Widget _quotePill(
     BuildContext c,
     ReplyQuote q,
-    TimelineRow r, {
-    GlobalKey? face,
+    RowReply? target, {
+    required bool group,
+    required bool own,
   }) {
-    final original = r.original;
-    final mine = q.sender == widget.session.userId();
+    final mine = target == null
+        ? q.sender == widget.session.userId()
+        : target.original.delivery != Delivery.received;
     final name =
         q.senderName ?? (q.sender ?? "").split(":").first.replaceFirst("@", "");
-    final pill = Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: _bubbleMax(c),
-          ),
-          child: ReplyQuoteView(
-            quote: q,
-            name: mine ? null : name,
-            hue: nameHue(q.sender ?? q.senderName ?? ""),
-            session: widget.session,
-            onTap: original == null
-                ? null
-                : () => unawaited(jumpToEvent(original, older: r.originalOlder)),
-          ),
-        ),
-    );
-    if (mine) {
-      return Align(alignment: AlignmentDirectional.centerEnd, child: pill);
-    }
-    if (face == null) {
-      return Align(alignment: AlignmentDirectional.centerStart, child: pill);
-    }
-    // In a group the original's small face stands in the face column
-    // beside the pill, where the thread line starts (threads4, Beeper).
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        SizedBox(
-          width: 36,
-          child: Padding(
-            padding: const EdgeInsetsDirectional.only(start: 5, bottom: 13),
-            child: Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: _SenderFace(
-                key: face,
-                session: widget.session,
-                name: name,
-                avatar: original?.senderAvatar,
-                size: 18,
+    final side = mine ? Alignment.centerRight : Alignment.centerLeft;
+    return replyArcs(
+      c,
+      own: own,
+      lower: mine == own,
+      leftInset: group && mine ? 35 : 0,
+      child: SizedBox(
+        width: double.infinity,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          child: Align(
+            alignment: side,
+            heightFactor: .8,
+            child: Transform.scale(
+              scale: .8,
+              alignment: side,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  if (group && !mine)
+                    _SenderFace(
+                      session: widget.session,
+                      name: name,
+                      avatar: target?.original.senderAvatar,
+                      size: 30,
+                    ),
+                  Flexible(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: _bubbleMax(c)),
+                      child: ReplyQuoteView(
+                        quote: q,
+                        session: widget.session,
+                        onTap: target == null ? null : () => unawaited(
+                          jumpToEvent(target.original, older: target.older),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
         ),
-        Flexible(child: pill),
-      ],
+      ),
     );
   }
 

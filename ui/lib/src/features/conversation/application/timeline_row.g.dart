@@ -131,7 +131,7 @@ final class TimelineRowsProvider
   }
 }
 
-String _$timelineRowsHash() => r'9abbe6ed6754cb6d5cea73d09b80bd083f077caa';
+String _$timelineRowsHash() => r'c0533c63bf8f0cd5bff894f26000de1245af520d';
 
 /// Every row of a person's merged timeline, by key (#291). It combines the
 /// snapshot's derived maps with the view state, so opening a bubble's time
