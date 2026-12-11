@@ -2250,10 +2250,14 @@ class _ConversationState extends ConsumerState<Conversation> {
         into: r.line.into,
         onward: r.line.onward,
         hook: r.line.hook,
-        ring: own,
+        // The line runs on each bubble's empty
+        // side (OpenBubbles, Parker 12-11).
+        mine: own,
+        aboveMine: prev != null &&
+            prev.delivery != Delivery.received,
         // Your reply's pill face starts the line:
         // a loop if the thread carries on past it,
-        // else the end hook (threadsend1).
+        // else the end stub (threadsend1).
         from: own &&
                 !r.line.into &&
                 (r.line.onward ||
@@ -2262,7 +2266,9 @@ class _ConversationState extends ConsumerState<Conversation> {
             ? _pillFaces[key] ??= GlobalKey()
             : null,
         x: 14,
-        reach: 16,
+        // Face column, widest bubble, and room
+        // for the stub.
+        span: 36 + _bubbleMax(c) + 40,
         gap: prev == null
             ? 0
             : firstInRun

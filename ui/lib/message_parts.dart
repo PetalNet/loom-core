@@ -589,12 +589,11 @@ typedef ReplyLine = ({bool into, bool onward, bool hook, bool joined});
 /// its hooked bubbles, never at a row it only passes behind. When two
 /// unrelated spans compete for the lane, keep the first completed span;
 /// the other reply keeps its quote pill. A span joins bubbles that sit
-/// beside the gutter ([gutter]) and your bubbles on the far side
-/// ([ringed]). The line loops where it passes your bubbles (threadcont),
-/// runs straight past replies on its own side, and hooks into the newest
-/// reply (threadsend1).
+/// beside the gutter ([gutter]) and your bubbles ([ringed]); [ThreadLine]
+/// draws it beside each on its empty side.
 /// The line is the only reply marker (Eli 12-09), so a reply keeps its
-/// pill only when no line reaches it, or when it quotes a photo further up.
+/// pill only when no line reaches it; one quoting a photo further up keeps
+/// its pill and gets no line.
 List<ReplyLine> nearbyReplyLines(
   List<Event> events, {
   required bool Function(Event) gutter,
@@ -622,6 +621,9 @@ List<ReplyLine> nearbyReplyLines(
         continue;
       }
       if (!gutter(events[a]) && !(ringed?.call(events[a]) ?? false)) break;
+      // A reply to a photo further up keeps its quote pill (Eli 12-09), which
+      // marks it already and sits where the line would run.
+      if (event.reply?.media != null && a < b - 1) break;
       if (a <= end && (a < start || !lines[a].hook)) break;
       if (a > end) start = a;
       end = b;
@@ -640,39 +642,46 @@ List<ReplyLine> nearbyReplyLines(
   return lines;
 }
 
-/// The Chats thread line (locked 00:39): a 2.75 dp gutter stroke in the
-/// mocks' muted tone (outline at 60%) joining a quoted reply to its original. [into]
-/// means the line enters from the item above, [onward] that it leaves
-/// below. Where it starts it curves in from the bubble; where it ends it
-/// hooks toward it; where it carries on past a [ring], one of your bubbles
-/// on the far side, it loops once (threadcont), and past a reply on its
-/// own side it runs straight. Your newest
-/// reply ends it in threadsend1's hook. [x] is the stroke's position from
-/// the start edge, [reach] how far the curve reaches toward the bubble, and
-/// [gap] the spacing above this item that the line has to bridge.
+/// The Chats thread line: a 2.75 dp stroke in the mocks' muted tone
+/// (outline at 60%) joining a quoted reply to its original, placed as
+/// OpenBubbles places it (Parker 12-11): in the empty space opposite each
+/// bubble, left of yours and right of others', so it switches sides, in the
+/// gap between rows, where the sender changes. It meets each bubble it
+/// joins with a horizontal stub at the bubble's middle, through rounded
+/// corners (radius half the bubble's height, at most 30). Where it carries
+/// on past a bubble it joins, it loops out to it (#318); past any other row
+/// it runs straight. [into] means the line enters from the row above,
+/// [onward] that it leaves below; [mine] that this row's bubble is yours
+/// and [aboveMine] that the row above's was. [x] is the stroke's inset from
+/// its edge, and [gap] the spacing above this row that the line bridges.
 class ThreadLine extends HookWidget {
   const new({
     required this.into,
     required this.onward,
     required this.hook,
     required this.x,
-    required this.reach,
     required this.gap,
     required this.buildRow,
-    this.ring = false,
+    this.mine = false,
+    this.aboveMine = false,
+    this.span = double.infinity,
     this.from,
     super.key,
   });
+
+  /// How far from its side a bubble can reach, face column included: the
+  /// lanes sit just past it, not at the edges of a wide window.
+  final double span;
   final bool into;
   final bool onward;
   final bool hook;
-  final bool ring;
+  final bool mine;
+  final bool aboveMine;
 
-  /// Where a looped line starts instead of at its loop: the original's
-  /// face beside the reply's pill, as in the threadcont mock and Beeper.
+  /// Where the line starts instead of at the bubble: the original's face
+  /// beside your reply's pill, as in the threadsend1 mock and Beeper.
   final GlobalKey? from;
   final double x;
-  final double reach;
   final double gap;
   final Widget Function(Key bubbleKey) buildRow;
 
@@ -683,23 +692,24 @@ class ThreadLine extends HookWidget {
       ..add(DiagnosticsProperty<bool>("into", into))
       ..add(DiagnosticsProperty<bool>("onward", onward))
       ..add(DiagnosticsProperty<bool>("hook", hook))
-      ..add(DiagnosticsProperty<bool>("ring", ring))
+      ..add(DiagnosticsProperty<bool>("mine", mine))
+      ..add(DiagnosticsProperty<bool>("aboveMine", aboveMine))
       ..add(DiagnosticsProperty<GlobalKey?>("from", from))
       ..add(ObjectFlagProperty<Widget Function(Key)>.has("buildRow", buildRow))
       ..add(DoubleProperty("x", x))
-      ..add(DoubleProperty("reach", reach))
+      ..add(DoubleProperty("span", span))
       ..add(DoubleProperty("gap", gap));
   }
 
   @override
   Widget build(BuildContext c) {
     final key = useMemoized(GlobalKey.new);
-    final center = useMemoized(() => () {
+    final bubble = useMemoized(() => () {
       final anchor = key.currentContext;
-      final bubble = anchor is RenderObjectElement && anchor.mounted ? anchor.renderObject : null;
+      final box = anchor is RenderObjectElement && anchor.mounted ? anchor.renderObject : null;
       final row = c.findRenderObject();
-      if (bubble is! RenderBox || !bubble.attached || !bubble.hasSize || row is! RenderBox || !row.attached) return null;
-      return bubble.localToGlobal(bubble.size.center(Offset.zero), ancestor: row).dy;
+      if (box is! RenderBox || !box.attached || !box.hasSize || row is! RenderBox || !row.attached) return null;
+      return box.localToGlobal(Offset.zero, ancestor: row) & box.size;
     });
     final start = useMemoized(() => () {
       final face = from?.currentContext?.findRenderObject();
@@ -708,17 +718,18 @@ class ThreadLine extends HookWidget {
       return face.localToGlobal(face.size.bottomCenter(Offset.zero), ancestor: row).dy;
     }, [from]);
     return CustomPaint(
-    painter: !into && !onward && !(ring && from != null)
+    painter: !into && !onward && !(mine && from != null)
         ? null
         : _ThreadPainter(
             into: into,
             onward: onward,
             hook: hook,
-            ring: ring,
+            mine: mine,
+            aboveMine: aboveMine,
             start: from == null ? null : start,
-            bubbleCenter: hook || ring ? center : null,
+            bubble: hook || from != null ? bubble : null,
             x: x,
-            reach: reach,
+            span: span,
             gap: gap,
             // The mocks' line: the outline tone at 60% (threadcont fades the
             // whole layer to .6), flattened onto the background so the
@@ -739,11 +750,12 @@ class _ThreadPainter extends CustomPainter {
     required this.into,
     required this.onward,
     required this.hook,
-    required this.ring,
+    required this.mine,
+    required this.aboveMine,
     required this.start,
-    required this.bubbleCenter,
+    required this.bubble,
     required this.x,
-    required this.reach,
+    required this.span,
     required this.gap,
     required this.color,
     required this.rtl,
@@ -751,21 +763,39 @@ class _ThreadPainter extends CustomPainter {
   final bool into;
   final bool onward;
   final bool hook;
-  final bool ring;
+  final bool mine;
+  final bool aboveMine;
   final double? Function()? start;
   final bool rtl;
-  final double? Function()? bubbleCenter;
+  final Rect? Function()? bubble;
   final double x;
-  final double reach;
+  final double span;
   final double gap;
   final Color color;
 
+  /// The line's x beside a bubble that is yours or not: the start edge for
+  /// yours (right-aligned), the end edge for others'.
+  double _lane(Size size, bool yours) => yours != rtl
+      ? math.max(x, size.width - span)
+      : math.min(size.width - x, span);
+
   @override
   void paint(Canvas canvas, Size size) {
-    final px = rtl ? size.width - x : x;
-    final dir = rtl ? -1.0 : 1.0;
-    final mid = bubbleCenter?.call() ?? size.height / 2;
-    final r = math.min<double>(16, math.min(mid, size.height - mid));
+    final h = size.height;
+    final px = _lane(size, mine);
+    // Toward the bubble.
+    final dir = px < size.width / 2 ? 1.0 : -1.0;
+    final box = bubble?.call();
+    final mid = box?.center.dy ?? h / 2;
+    // The stub stops just short of the bubble's facing edge.
+    final edge = box == null
+        ? px + dir * 16
+        : dir > 0
+        ? box.left - 4
+        : box.right + 4;
+    final reach = (edge - px) * dir;
+    // OpenBubbles' corner: half the bubble's height, at most 30.
+    final corner = math.min<double>(30, (box?.height ?? 32) / 2);
     final paint = Paint()
       ..color = color
       ..strokeWidth = 2.75
@@ -773,73 +803,67 @@ class _ThreadPainter extends CustomPainter {
       ..strokeJoin = StrokeJoin.round
       ..style = PaintingStyle.stroke;
     final path = Path();
-    // threadcont's loop, at y the bubble's centre: the run stops 8 above
-    // it, curls 10 toward the bubble and carries on from 3 below.
-    void loop() => path
+    // A quarter circle from the end of a straight run, turning the corner
+    // at (cx, cy).
+    void turn(double cx, double cy, double ex, double ey) =>
+        path.conicTo(cx, cy, ex, ey, math.sqrt1_2);
+
+    double top;
+    if (into) {
+      final above = _lane(size, aboveMine);
+      path.moveTo(above, -gap);
+      top = -gap;
+      if (above != px) {
+        // The sender changed: cross over in the gap above this row.
+        final cy = -gap / 2;
+        final r = math.min(gap / 2, (px - above).abs() / 2);
+        final s = px > above ? 1.0 : -1.0;
+        path.lineTo(above, cy - r);
+        turn(above, cy, above + s * r, cy);
+        path.lineTo(px - s * r, cy);
+        turn(px, cy, px, cy + r);
+        top = cy + r;
+      }
+    } else if (start?.call() case final face?) {
+      // From the face beside your reply's pill.
+      top = math.min(face + 4, mid - 3);
+      path.moveTo(px, top);
+    } else {
+      // The line starts at this bubble: a stub out of it, then down.
+      final r = math.max<double>(0, math.min(corner, math.min(reach, h - mid)));
+      path
+        ..moveTo(px + dir * math.max(reach, r), mid)
+        ..lineTo(px + dir * r, mid);
+      turn(px, mid, px, mid + r);
+      path.lineTo(px, h);
+      canvas.drawPath(path, paint);
+      return;
+    }
+    if (!hook && start == null) {
+      // Past a row that isn't in the thread: straight on.
+      path.lineTo(px, h);
+      canvas.drawPath(path, paint);
+      return;
+    }
+    if (!onward) {
+      // Ends at the reply: round into a stub to its middle.
+      final r = math.max<double>(0, math.min(corner, math.min(reach, mid - top)));
+      path.lineTo(px, mid - r);
+      turn(px, mid, px + dir * r, mid);
+      path.lineTo(px + dir * math.max(reach, r), mid);
+      canvas.drawPath(path, paint);
+      return;
+    }
+    // Carries on past a bubble it joins: threadcont's loop beside it (#318),
+    // the run stopping 8 above its middle, curling 10 toward it and carrying
+    // on from 3 below, with one stub from the curl to the bubble.
+    path
+      ..lineTo(px, mid - 8)
       ..cubicTo(px, mid + 4, px + dir * 10, mid + 6, px + dir * 10, mid - 1)
       ..cubicTo(px + dir * 10, mid - 8, px - dir, mid - 6, px, mid + 3)
-      ..lineTo(px, size.height);
-    if (into && onward && ring) {
-      // The line carries on past one of your bubbles, across the way: it
-      // loops there. Past a reply on its own side it runs straight (Parker
-      // 12-10, "Y"), never a hook off a straight run.
-      path
-        ..moveTo(px, -gap)
-        ..lineTo(px, mid - 8);
-      loop();
-      canvas.drawPath(path, paint);
-      return;
-    }
-    if (ring && (hook || !into && !onward)) {
-      // One of your bubbles across the way, ported from the locked thread
-      // mocks (Parker 12-03 00:39), where y is the bubble's centre: the
-      // run stops 8 above it, then the line loops once and carries on
-      // (threadcont), or hooks into it when it's the newest (threadsend1).
-      final top = start?.call();
-      if (into) {
-        path
-          ..moveTo(px, -gap)
-          ..lineTo(px, mid - 8);
-      } else if (top != null) {
-        // From the face beside your reply's pill.
-        path.moveTo(px, top + 4 < mid - 8 ? top + 4 : mid - 8);
-        if (top + 4 < mid - 8) path.lineTo(px, mid - 8);
-      } else if (onward) {
-        // Your message starts the thread: the line reaches up to it with
-        // the same hook, turned over (selfreply).
-        path
-          ..moveTo(px + dir * 13, mid)
-          ..cubicTo(px + dir * 3, mid, px, mid + 2, px, mid + 8)
-          ..lineTo(px, size.height);
-        canvas.drawPath(path, paint);
-        return;
-      } else {
-        return;
-      }
-      if (onward) {
-        loop();
-      } else {
-        path.cubicTo(px, mid - 2, px + dir * 3, mid, px + dir * 13, mid);
-      }
-      canvas.drawPath(path, paint);
-      return;
-    }
-    if (into) {
-      path.moveTo(px, -gap);
-    } else {
-      // Starts at the original: curve in from beside its bubble.
-      path
-        ..moveTo(px + dir * reach, mid)
-        ..quadraticBezierTo(px, mid, px, mid + r);
-    }
-    if (onward) {
-      path.lineTo(px, size.height);
-    } else {
-      // Ends at the reply: hook toward its bubble.
-      path
-        ..lineTo(px, mid - r)
-        ..quadraticBezierTo(px, mid, px + dir * reach, mid);
-    }
+      ..lineTo(px, h)
+      ..moveTo(px + dir * 10, mid - 1)
+      ..lineTo(px + dir * math.max(reach, 10), mid - 1);
     canvas.drawPath(path, paint);
   }
 
@@ -848,11 +872,12 @@ class _ThreadPainter extends CustomPainter {
       o.into != into ||
       o.onward != onward ||
       o.hook != hook ||
-      o.ring != ring ||
+      o.mine != mine ||
+      o.aboveMine != aboveMine ||
       o.start != start ||
-      o.bubbleCenter != bubbleCenter ||
+      o.bubble != bubble ||
       o.x != x ||
-      o.reach != reach ||
+      o.span != span ||
       o.gap != gap ||
       o.color != color ||
       o.rtl != rtl;
