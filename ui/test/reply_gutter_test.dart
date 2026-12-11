@@ -74,7 +74,6 @@ void main() {
             onward: line.onward,
             hook: line.hook,
             x: 14,
-            reach: 18,
             gap: 2,
             buildRow: (key) => TextField(key: key),
           ),

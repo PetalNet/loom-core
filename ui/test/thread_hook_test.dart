@@ -17,7 +17,6 @@ void main() {
             onward: onward,
             hook: !onward,
             x: 14,
-            reach: 18,
             gap: 2,
             buildRow: (key) => ClipRRect(key: key, child: const TextField()),
           ),
@@ -44,8 +43,7 @@ void main() {
                 onward: false,
                 hook: true,
                 x: 14,
-                reach: 18,
-                gap: 2,
+                    gap: 2,
                 buildRow: (key) => Padding(
                   padding: const EdgeInsets.only(top: 60),
                   child: SizedBox(
