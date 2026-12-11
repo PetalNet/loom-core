@@ -167,13 +167,13 @@ IMap<RowKey, ReplyPlacement> replyPlacements(
       if (e.delivery != Delivery.system)
         (e.roomId, e.id): () {
           final root = threads[i];
-          final previousInThread =
-              root != null &&
+          // Loom hides the preview only if the actual reply target is above.
+          final targetAbove =
+              e.reply != null &&
               i > 0 &&
               list[i - 1].roomId == e.roomId &&
               list[i - 1].delivery != Delivery.system &&
-              (list[i - 1].eventId == root.eventId ||
-                  threads[i - 1]?.eventId == root.eventId);
+              list[i - 1].eventId == e.reply?.eventId;
           final next = i + 1 < list.length ? list[i + 1] : null;
           final threadBelow = next == null ? null : threads[i + 1];
           final lower =
@@ -185,7 +185,7 @@ IMap<RowKey, ReplyPlacement> replyPlacements(
               threadBelow.eventId == (root?.eventId ?? e.eventId);
           final original = originals[(e.roomId, root?.eventId)];
           return (
-            preview: root != null && i > 0 && !previousInThread ? root : null,
+            preview: targetAbove ? null : root,
             target: original == null
                 ? null
                 : (original: list[original], older: original < i),

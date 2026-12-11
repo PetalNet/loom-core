@@ -118,6 +118,30 @@ void main() {
     });
   }
 
+  testWidgets("quote visibility follows the actual target, not the thread", (
+    t,
+  ) async {
+    await show(t, [
+      event("original"),
+      event("first reply", reply: reply.reply),
+      reply,
+      event(
+        "reply to reply",
+        reply: const ReplyQuote(eventId: "reply", body: "reply"),
+      ),
+    ]);
+    await t.pumpAndSettle();
+
+    final preview = find.text("quoted text");
+    check(preview).findsOne();
+    check(t.getBottomLeft(preview).dy).isLessThan(
+      t.getTopLeft(find.text("reply", findRichText: true)).dy,
+    );
+    check(t.getTopLeft(preview).dy).isGreaterThan(
+      t.getBottomLeft(find.text("first reply", findRichText: true)).dy,
+    );
+  });
+
   testWidgets("retapping a quote renews its flash, then fades in place", (
     t,
   ) async {
