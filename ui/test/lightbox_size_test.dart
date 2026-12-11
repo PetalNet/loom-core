@@ -3,6 +3,7 @@ import "dart:typed_data";
 import "dart:ui" as ui;
 
 import "package:checks/checks.dart";
+import "package:flutter/foundation.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:loom_ui_shell/lightbox.dart";
@@ -69,21 +70,23 @@ Future<Size> _shown(
   int w,
   int h, {
   double dpr = 1,
+  Size viewport = const Size(1200, 900),
+  bool multiple = false,
 }) async {
   t.view.devicePixelRatio = dpr;
-  t.view.physicalSize = Size(1200 * dpr, 900 * dpr);
+  t.view.physicalSize = viewport * dpr;
   addTearDown(t.view.reset);
-  final Event e = (
-    id: "p",
+  Event photo(String id) => (
+    id: id,
     roomId: "!r:x",
-    eventId: "p",
+    eventId: id,
     body: "shot.png",
     time: DateTime(2026),
     delivery: Delivery.received,
     readAt: null,
     // The lightbox caches bytes by source, so each image needs its own.
     media: MediaInfo(
-      source: "p$w×$h@$dpr",
+      source: "$id$w×$h@$dpr",
       filename: "shot.png",
       mimetype: "image/png",
       width: w,
@@ -109,7 +112,7 @@ Future<Size> _shown(
         child: MaterialApp(
           home: Lightbox(
             session: _Bytes(png),
-            items: [e],
+            items: [photo("p"), if (multiple) photo("q")],
             initial: 0,
             sender: (_) => "A",
             avatar: (_) => const SizedBox(),
@@ -132,6 +135,9 @@ Future<Size> _shown(
 }
 
 void main() {
+  // Leave room for all four buttons even with the test runner's Ahem font.
+  const androidViewport = Size(540, 800);
+
   test("a PNG's declared density becomes its scale", () async {
     final retina = await _png(4, 4, dpi: 144);
     check(declaredScale(retina)).equals(2);
@@ -163,7 +169,7 @@ void main() {
     final png = await t.runAsync(() => _png(300, 900));
     final size = await _shown(t, png!, 300, 900);
     check(size.width).equals(300);
-  });
+  }, variant: const TargetPlatformVariant({TargetPlatform.iOS}));
 
   testWidgets("a large image still shrinks to fit", (t) async {
     final png = await t.runAsync(() => _png(2400, 1800));
@@ -171,4 +177,64 @@ void main() {
     check(size.width).isLessOrEqual(1200);
     check(size.height).isLessOrEqual(900);
   });
+
+  testWidgets("Android fits a portrait screenshot without cropping", (t) async {
+    final png = await t.runAsync(() => _png(360, 800));
+    check(
+      await _shown(t, png!, 360, 800, dpr: 3, viewport: androidViewport),
+    ).equals(const Size(360, 800));
+  }, variant: const TargetPlatformVariant({TargetPlatform.android}));
+
+  testWidgets("one Android tap hides all photo controls and one shows them", (
+    t,
+  ) async {
+    final png = await t.runAsync(() => _png(360, 760));
+    final size = await _shown(
+      t,
+      png!,
+      360,
+      760,
+      dpr: 3,
+      viewport: androidViewport,
+      multiple: true,
+    );
+    final photo = find.byType(Image).first;
+    final controls = [
+      find.byTooltip("Close"),
+      find.byType(ListView),
+      for (final label in ["Reply", "React", "Share", "Save"]) find.text(label),
+    ];
+    for (final control in controls) {
+      expect(control.hitTestable(), findsOneWidget);
+    }
+
+    await t.tap(photo);
+    await t.pump(const Duration(milliseconds: 350));
+    await t.pumpAndSettle();
+    for (final control in controls) {
+      expect(control.hitTestable(), findsNothing);
+    }
+    check(t.getRect(photo).size).equals(size);
+
+    await t.tap(photo);
+    await t.pump(const Duration(milliseconds: 350));
+    await t.pumpAndSettle();
+    for (final control in controls) {
+      expect(control.hitTestable(), findsOneWidget);
+    }
+
+    // The single-tap recognizer must not consume double-tap zoom.
+    Future<void> doubleTapPhoto() async {
+      await t.tap(photo);
+      await t.pump(const Duration(milliseconds: 60));
+      await t.tap(photo);
+      await t.pumpAndSettle();
+    }
+
+    await doubleTapPhoto();
+    expect(find.text("2.5×"), findsOneWidget);
+    await doubleTapPhoto();
+    expect(find.text("2.5×"), findsNothing);
+    expect(find.byTooltip("Close").hitTestable(), findsOneWidget);
+  }, variant: const TargetPlatformVariant({TargetPlatform.android}));
 }

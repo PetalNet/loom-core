@@ -19,9 +19,8 @@ import "../data/video_source.dart";
 /// sender and time up top, swipe between the chat's photos, a thumbnail
 /// strip, and Reply, React, Share and Save in the reaction-bar pill.
 /// Pinch or double-tap zooms; the chrome hides and a minimap and the zoom
-/// level show. Very tall images fit the width and scroll, panoramas fit the
-/// height and pan. Swipe up (or Info in the menu) opens the Info sheet
-/// (lbinfo).
+/// level show. On Android, tap a photo to toggle the controls. Swipe up
+/// (or Info in the menu) opens the Info sheet (lbinfo).
 class Lightbox extends HookWidget {
   const new({
     required this.session,
@@ -92,6 +91,7 @@ class Lightbox extends HookWidget {
     final pager = usePageController(initialPage: initial);
     final scale = useState<double>(1);
     final view = useState<Rect?>(null);
+    final hidePhotoControls = useState(false);
     // What Save, Share or Copy did, in place of the subtitle for a few
     // seconds (no snackbars, Eli).
     final notice = useState<String?>(null);
@@ -103,9 +103,13 @@ class Lightbox extends HookWidget {
     void say(String text) {
       if (c.mounted) notice.value = text;
     }
+
     final e = items[page.value];
     final media = e.media!;
     final zoomed = scale.value > 1.02;
+    final android = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+    final controlsHidden =
+        zoomed || (hidePhotoControls.value && !_isVideo(media));
     final now = DateTime.now();
     final w = media.width ?? 0;
     final h = media.height ?? 0;
@@ -119,6 +123,7 @@ class Lightbox extends HookWidget {
     ].join(" · ");
     void close() => Navigator.pop(c);
     void info() => unawaited(_info(c, e, say));
+    void toggleControls() => hidePhotoControls.value = !hidePhotoControls.value;
     void act(ValueChanged<Event> f) {
       close();
       f(e);
@@ -171,6 +176,7 @@ class Lightbox extends HookWidget {
                               key: ValueKey(items[i].id),
                               session: session,
                               media: items[i].media!,
+                              onTap: android && !zoomed ? toggleControls : null,
                               onZoom: (s, r) {
                                 scale.value = s;
                                 view.value = r;
@@ -185,10 +191,10 @@ class Lightbox extends HookWidget {
                   left: 0,
                   right: 0,
                   child: AnimatedOpacity(
-                    opacity: zoomed ? 0 : 1,
+                    opacity: controlsHidden ? 0 : 1,
                     duration: c.motion,
                     child: IgnorePointer(
-                      ignoring: zoomed,
+                      ignoring: controlsHidden,
                       child: ColoredBox(
                         color: Colors.black.withValues(alpha: .6),
                         child: SizedBox(
@@ -283,10 +289,10 @@ class Lightbox extends HookWidget {
                   right: 0,
                   bottom: 16,
                   child: AnimatedOpacity(
-                    opacity: zoomed ? 0 : 1,
+                    opacity: controlsHidden ? 0 : 1,
                     duration: c.motion,
                     child: IgnorePointer(
-                      ignoring: zoomed,
+                      ignoring: controlsHidden,
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -640,11 +646,13 @@ class _Photo extends HookConsumerWidget {
   const new({
     required this.session,
     required this.media,
+    required this.onTap,
     required this.onZoom,
     super.key,
   });
   final LoomSession session;
   final MediaInfo media;
+  final VoidCallback? onTap;
 
   /// Zoom level and the visible part of the page, as fractions of it.
   final void Function(double scale, Rect view) onZoom;
@@ -663,6 +671,13 @@ class _Photo extends HookConsumerWidget {
     final w = media.width ?? 0;
     final h = media.height ?? 0;
     final dpr = MediaQuery.devicePixelRatioOf(c);
+    // Android portrait captures should open fitted, even when their natural
+    // size would be too small to read. Other photos keep #159's sizing.
+    final fitPortrait =
+        !kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.android &&
+        w > 0 &&
+        h > w;
     // Rebuilds only when the zoom crosses whole steps, not every frame.
     final zoom = useListenableSelector(
       ctrl,
@@ -692,29 +707,26 @@ class _Photo extends HookConsumerWidget {
         }
 
         if (bytes.value case final data?) {
-          // Pixel for pixel at 100% (#159), only ever scaled down to fit.
           // Sharp (nearest-neighbour) once a zoom passes 100%, smooth below.
           final px = imageScale(data, dpr);
           final fit = w > 0 && h > 0
-              ? math.min(
-                  1,
-                  math.min(size.width / (w / px), size.height / (h / px)),
-                )
+              ? math.min(size.width / (w / px), size.height / (h / px))
               : 1.0;
+          final openingScale = fitPortrait ? fit : math.min(1, fit);
           final image = FittedBox(
-            fit: BoxFit.scaleDown,
+            fit: fitPortrait ? BoxFit.contain : BoxFit.scaleDown,
             child: Image.memory(
               data,
               scale: px,
               gaplessPlayback: true,
-              filterQuality: fit * zoom * dpr / px > 1.001
+              filterQuality: openingScale * zoom * dpr / px > 1.001
                   ? FilterQuality.none
                   : FilterQuality.high,
             ),
           );
-          // Tall screenshots fit the width and scroll; panoramas fit the
-          // height and pan (lightbox2, "Tall or wide"). Neither is stretched.
-          if (w > 0 && h > 0 && h / w > 2.2) {
+          // Keep the scrollable tall and wide layouts for images that don't
+          // use the Android portrait fit.
+          if (!fitPortrait && w > 0 && h > 0 && h / w > 2.2) {
             return SingleChildScrollView(
               child: SizedBox(
                 width: size.width,
@@ -723,15 +735,19 @@ class _Photo extends HookConsumerWidget {
             );
           }
           if (w > 0 && h > 0 && w / h > 2.5) {
-            return SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: SizedBox(
-                height: size.height,
-                child: Center(child: image),
+            return GestureDetector(
+              onTap: onTap,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: SizedBox(
+                  height: size.height,
+                  child: Center(child: image),
+                ),
               ),
             );
           }
           return GestureDetector(
+            onTap: onTap,
             onDoubleTapDown: (d) => tap.value = d.localPosition,
             onDoubleTap: () {
               final zoomed = ctrl.value.getMaxScaleOnAxis() > 1.02;
@@ -769,7 +785,7 @@ class _Photo extends HookConsumerWidget {
               onInteractionEnd: (_) => report(),
               child: SizedBox.fromSize(
                 size: size,
-                child: Center(child: image),
+                child: fitPortrait ? image : Center(child: image),
               ),
             ),
           );
@@ -792,6 +808,7 @@ class _Photo extends HookConsumerWidget {
     properties
       ..add(DiagnosticsProperty<LoomSession>("session", session))
       ..add(DiagnosticsProperty<MediaInfo>("media", media))
+      ..add(ObjectFlagProperty<VoidCallback?>.has("onTap", onTap))
       ..add(
         ObjectFlagProperty<void Function(double, Rect)>.has("onZoom", onZoom),
       );
