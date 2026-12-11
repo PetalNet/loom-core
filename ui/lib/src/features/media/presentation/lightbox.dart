@@ -574,10 +574,7 @@ class Lightbox extends HookWidget {
               row(
                 Symbols.image_rounded,
                 size.isEmpty ? m.filename : size,
-                [
-                  if (size.isNotEmpty) m.filename,
-                  ?m.mimetype,
-                ].join(" · "),
+                [if (size.isNotEmpty) m.filename, ?m.mimetype].join(" · "),
               ),
               head("Delivery"),
               row(
@@ -637,10 +634,25 @@ double? declaredScale(Uint8List b) {
   return null;
 }
 
-/// How many logical pixels one image pixel takes at 100% (#159): a
-/// declared density wins, otherwise one image pixel is one device pixel.
-double imageScale(Uint8List b, double devicePixelRatio) =>
-    declaredScale(b) ?? devicePixelRatio;
+final _retinaHint = RegExp(r"@2x(?=\.|$)", caseSensitive: false);
+
+/// Image pixels per logical pixel at natural size (#159).
+double imageScale(
+  Uint8List b,
+  double devicePixelRatio, {
+  String? filename,
+  String? source,
+}) {
+  if (declaredScale(b) case final scale?) return scale;
+  if (_retinaHint.hasMatch(filename ?? "") ||
+      (source != null &&
+          _retinaHint.hasMatch(
+            Uri.tryParse(source)?.pathSegments.lastOrNull ?? "",
+          ))) {
+    return 2;
+  }
+  return devicePixelRatio;
+}
 
 class _Photo extends HookConsumerWidget {
   const new({
@@ -671,18 +683,6 @@ class _Photo extends HookConsumerWidget {
     final w = media.width ?? 0;
     final h = media.height ?? 0;
     final dpr = MediaQuery.devicePixelRatioOf(c);
-    // Android portrait captures should open fitted, even when their natural
-    // size would be too small to read. Other photos keep #159's sizing.
-    final fitPortrait =
-        !kIsWeb &&
-        defaultTargetPlatform == TargetPlatform.android &&
-        w > 0 &&
-        h > w;
-    // Rebuilds only when the zoom crosses whole steps, not every frame.
-    final zoom = useListenableSelector(
-      ctrl,
-      () => (ctrl.value.getMaxScaleOnAxis() * 4).round() / 4,
-    );
     return LayoutBuilder(
       builder: (c, box) {
         final size = box.biggest;
@@ -707,40 +707,52 @@ class _Photo extends HookConsumerWidget {
         }
 
         if (bytes.value case final data?) {
-          // Sharp (nearest-neighbour) once a zoom passes 100%, smooth below.
-          final px = imageScale(data, dpr);
-          final fit = w > 0 && h > 0
-              ? math.min(size.width / (w / px), size.height / (h / px))
-              : 1.0;
-          final openingScale = fitPortrait ? fit : math.min(1, fit);
-          final image = FittedBox(
-            fit: fitPortrait ? BoxFit.contain : BoxFit.scaleDown,
-            child: Image.memory(
-              data,
-              scale: px,
-              gaplessPlayback: true,
-              filterQuality: openingScale * zoom * dpr / px > 1.001
-                  ? FilterQuality.none
-                  : FilterQuality.high,
+          final px = imageScale(
+            data,
+            dpr,
+            filename: media.filename,
+            source: media.source,
+          );
+          final openingScale = math.min(
+            1,
+            math.min(
+              w > 0 ? size.width * px / w : 1.0,
+              h > 0 ? size.height * px / h : 1.0,
             ),
           );
-          // Keep the scrollable tall and wide layouts for images that don't
-          // use the Android portrait fit.
-          if (!fitPortrait && w > 0 && h > 0 && h / w > 2.2) {
-            return SingleChildScrollView(
-              child: SizedBox(
-                width: size.width,
-                child: Center(child: image),
-              ),
-            );
-          }
-          if (w > 0 && h > 0 && w / h > 2.5) {
+          final image = FittedBox(
+            fit: BoxFit.scaleDown,
+            child: ValueListenableBuilder(
+              valueListenable: ctrl,
+              builder: (_, transform, _) {
+                // After opening, keep smooth sampling until a zoom makes a
+                // source pixel larger than a physical display pixel.
+                final zoom = transform.getMaxScaleOnAxis();
+                final magnified =
+                    zoom > 1 && openingScale * zoom * dpr / px > 1;
+                return Image.memory(
+                  data,
+                  scale: px,
+                  gaplessPlayback: true,
+                  filterQuality: magnified
+                      ? FilterQuality.none
+                      : FilterQuality.high,
+                );
+              },
+            ),
+          );
+          // Keep #159's scrolling for extreme aspect ratios. Only constrain
+          // the cross axis in that layout, and never stretch the image.
+          final tall = w > 0 && h > 0 && h / w > 2.2;
+          final wide = w > 0 && h > 0 && w / h > 2.5;
+          if (tall || wide) {
             return GestureDetector(
               onTap: onTap,
               child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
+                scrollDirection: tall ? Axis.vertical : Axis.horizontal,
                 child: SizedBox(
-                  height: size.height,
+                  width: tall ? size.width : null,
+                  height: wide ? size.height : null,
                   child: Center(child: image),
                 ),
               ),
@@ -785,7 +797,7 @@ class _Photo extends HookConsumerWidget {
               onInteractionEnd: (_) => report(),
               child: SizedBox.fromSize(
                 size: size,
-                child: fitPortrait ? image : Center(child: image),
+                child: Center(child: image),
               ),
             ),
           );
@@ -818,11 +830,7 @@ class _Photo extends HookConsumerWidget {
 /// Where you are in a zoomed photo: the page in miniature, the visible part
 /// outlined.
 class _Minimap extends HookConsumerWidget {
-  const new({
-    required this.session,
-    required this.media,
-    required this.view,
-  });
+  const new({required this.session, required this.media, required this.view});
   final LoomSession session;
   final MediaInfo media;
   final Rect view;

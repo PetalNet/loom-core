@@ -72,6 +72,7 @@ Future<Size> _shown(
   double dpr = 1,
   Size viewport = const Size(1200, 900),
   bool multiple = false,
+  String filename = "shot.png",
 }) async {
   t.view.devicePixelRatio = dpr;
   t.view.physicalSize = viewport * dpr;
@@ -87,7 +88,7 @@ Future<Size> _shown(
     // The lightbox caches bytes by source, so each image needs its own.
     media: MediaInfo(
       source: "$id$w×$h@$dpr",
-      filename: "shot.png",
+      filename: filename,
       mimetype: "image/png",
       width: w,
       height: h,
@@ -149,6 +150,17 @@ void main() {
     check(imageScale(retina, 3)).equals(2);
   });
 
+  test("an @2x source hint is a fallback for missing PNG density", () async {
+    final png = await _png(4, 4);
+    check(imageScale(png, 3, source: "https://example.org/shot%402x.png?key=1"))
+        .equals(2);
+    check(
+      imageScale(png, 3, source: "https://example.org/shot.png?key=@2x.png"),
+    ).equals(3);
+    check(imageScale(await _png(4, 4, dpi: 216), 1, filename: "shot@2x.png"))
+        .equals(3);
+  });
+
   testWidgets("a small image opens at its natural size, not upscaled", (
     t,
   ) async {
@@ -159,8 +171,8 @@ void main() {
   testWidgets("a 2x screenshot on a 2x display shows at its 1x size", (
     t,
   ) async {
-    final png = await t.runAsync(() => _png(400, 300, dpi: 144));
-    check(await _shown(t, png!, 400, 300, dpr: 2)).equals(const Size(200, 150));
+    final png = await t.runAsync(() => _png(400, 800, dpi: 144));
+    check(await _shown(t, png!, 400, 800, dpr: 2)).equals(const Size(200, 400));
   });
 
   testWidgets("a tall screenshot narrower than the page is not stretched", (
@@ -171,18 +183,23 @@ void main() {
     check(size.width).equals(300);
   }, variant: const TargetPlatformVariant({TargetPlatform.iOS}));
 
-  testWidgets("a large image still shrinks to fit", (t) async {
-    final png = await t.runAsync(() => _png(2400, 1800));
-    final size = await _shown(t, png!, 2400, 1800);
-    check(size.width).isLessOrEqual(1200);
-    check(size.height).isLessOrEqual(900);
+  testWidgets("a large image shrinks only enough to fit, without cropping", (
+    t,
+  ) async {
+    final png = await t.runAsync(() => _png(1800, 1600));
+    check(await _shown(t, png!, 1800, 1600)).equals(const Size(1012.5, 900));
   });
 
-  testWidgets("Android fits a portrait screenshot without cropping", (t) async {
+  testWidgets("Android opens portrait screenshots at natural size", (t) async {
     final png = await t.runAsync(() => _png(360, 800));
-    check(
-      await _shown(t, png!, 360, 800, dpr: 3, viewport: androidViewport),
-    ).equals(const Size(360, 800));
+    check(await _shown(t, png!, 360, 800, dpr: 3, viewport: androidViewport))
+        .equals(const Size(120, 800 / 3));
+  }, variant: const TargetPlatformVariant({TargetPlatform.android}));
+
+  testWidgets("Android honors the @2x filename on a 3x screen", (t) async {
+    final png = await t.runAsync(() => _png(360, 760));
+    check(await _shown(t, png!, 360, 760, dpr: 3, filename: "shot@2x.png"))
+        .equals(const Size(180, 380));
   }, variant: const TargetPlatformVariant({TargetPlatform.android}));
 
   testWidgets("one Android tap hides all photo controls and one shows them", (
@@ -199,6 +216,7 @@ void main() {
       multiple: true,
     );
     final photo = find.byType(Image).first;
+    check(t.widget<Image>(photo).filterQuality).equals(FilterQuality.high);
     final controls = [
       find.byTooltip("Close"),
       find.byType(ListView),
@@ -233,8 +251,10 @@ void main() {
 
     await doubleTapPhoto();
     expect(find.text("2.5×"), findsOneWidget);
+    check(t.widget<Image>(photo).filterQuality).equals(FilterQuality.none);
     await doubleTapPhoto();
     expect(find.text("2.5×"), findsNothing);
+    check(t.widget<Image>(photo).filterQuality).equals(FilterQuality.high);
     expect(find.byTooltip("Close").hitTestable(), findsOneWidget);
   }, variant: const TargetPlatformVariant({TargetPlatform.android}));
 }
