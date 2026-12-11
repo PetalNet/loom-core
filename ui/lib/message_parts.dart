@@ -727,7 +727,10 @@ class ThreadLine extends HookWidget {
             ),
             rtl: Directionality.of(c) == TextDirection.rtl,
           ),
-    child: buildRow(key),
+    child: Padding(
+      padding: EdgeInsets.only(bottom: loop?.last == true ? 4 : 0),
+      child: buildRow(key),
+    ),
   );
   }
 }
