@@ -4,6 +4,7 @@ import "package:flutter/services.dart";
 import "package:flutter_checks/flutter_checks.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
+import "package:legacy_checks/legacy_checks.dart";
 import "package:loom_ui_shell/conversation.dart";
 import "package:loom_ui_shell/message_parts.dart";
 import "package:loom_ui_shell/mock.dart";
@@ -22,13 +23,14 @@ void main() {
     ReplyQuote? reply,
     String? inRoom,
     MediaInfo? media,
+    bool own = false,
   }) => (
     id: id,
     roomId: inRoom ?? room,
     eventId: id,
     body: id,
     time: DateTime(2026),
-    delivery: Delivery.received,
+    delivery: own ? Delivery.sent : Delivery.received,
     readAt: null,
     media: media,
     geo: null,
@@ -78,6 +80,65 @@ void main() {
       ),
     );
   }
+
+  testWidgets("the gutter detours only around intervening left bubbles", (
+    t,
+  ) async {
+    final inGroup = group.routes.first.roomId;
+    for (final (endpointsOwn, betweenOwn) in [
+      (false, false),
+      (true, true),
+      (true, false),
+    ]) {
+      Event message(String id, {required bool own, String? target}) => event(
+        id,
+        own: own,
+        inRoom: inGroup,
+        reply: target == null
+            ? null
+            : ReplyQuote(eventId: target, body: "preview of $target"),
+      );
+      await show(t, [
+        message("start", own: endpointsOwn),
+        message("middle A", own: betweenOwn),
+        message("middle B", own: betweenOwn),
+        message("reply", own: endpointsOwn, target: "start"),
+        message("final reply", own: endpointsOwn, target: "reply"),
+      ], who: group);
+      await t.pumpAndSettle();
+      RenderBox line(String body) => t.renderObject<RenderBox>(
+        find.ancestor(
+          of: find.text(body, findRichText: true),
+          matching: find.byType(ThreadLine),
+        ),
+      );
+      final detour = endpointsOwn && !betweenOwn;
+      for (final body in ["middle A", "middle B"]) {
+        check(line(body)).legacyMatcher(
+          (paints..something((method, args) {
+                if (method != #drawPath) return false;
+                final bounds = (args.first as Path).getBounds();
+                return detour
+                    ? bounds.left < 14 && bounds.right == 14
+                    : bounds.left == 14 && bounds.right == 14;
+              }))
+              as Matcher,
+        );
+      }
+      if (endpointsOwn) {
+        // The through line and the open hook are separate contours, not the
+        // old single lobe at a continuing outgoing reply.
+        check(line("reply")).legacyMatcher(
+          (paints..something(
+                (method, args) =>
+                    method == #drawPath &&
+                    (args.first as Path).computeMetrics().length == 2,
+              ))
+              as Matcher,
+        );
+      }
+    }
+  });
 
   // The thread line is the only reply marker (Eli 12-09): a quote shows
   // only when no line can reach the original.

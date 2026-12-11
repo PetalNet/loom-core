@@ -2,7 +2,7 @@ import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:riverpod_annotation/riverpod_annotation.dart";
 
 import "../../../../loom.dart";
-import "../../../../message_parts.dart" show ReplyLine;
+import "../../../../message_parts.dart" show ReplyLine, ReplyLoop;
 import "../../../../providers.dart";
 import "../../../../tapback.dart";
 import "derived.dart";
@@ -30,6 +30,7 @@ typedef TimelineRow = ({
   RowFooter below,
   RowFooter? above,
   ReplyLine line,
+  ReplyLoop? loop,
 
   /// The message this one replies to, when loaded, and whether it is the
   /// row right above or further up.
@@ -108,6 +109,7 @@ IMap<RowKey, TimelineRow> timelineRows(
           below: footer(e),
           above: prev == null ? null : footer(prev),
           line: reply.line,
+          loop: reply.loop,
           original: reply.original,
           originalAbove: reply.originalAbove,
           originalOlder: reply.originalOlder,

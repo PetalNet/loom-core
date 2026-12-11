@@ -1,9 +1,11 @@
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
-import "package:hooks_riverpod/hooks_riverpod.dart" show ProviderListenableSelect;
+import "package:hooks_riverpod/hooks_riverpod.dart"
+    show ProviderListenableSelect;
 import "package:riverpod_annotation/riverpod_annotation.dart";
 
 import "../../../../loom.dart";
-import "../../../../message_parts.dart" show ReplyLine, nearbyReplyLines;
+import "../../../../message_parts.dart"
+    show ReplyLine, ReplyLoop, nearbyReplyLines;
 import "../../../../providers.dart";
 import "members.dart";
 import "timeline_view.dart";
@@ -128,6 +130,7 @@ TimelineReaders timelineReaders(
 /// it replies to when loaded, right above it or further up or down.
 typedef RowReply = ({
   ReplyLine line,
+  ReplyLoop? loop,
   Event? original,
   bool originalAbove,
   bool originalOlder,
@@ -162,12 +165,41 @@ IMap<RowKey, RowReply> replyLines(
         e.delivery != Delivery.system &&
         rooms[e.roomId]?.isDirect == false,
   );
+  bool passesLeft(int i) =>
+      list[i].delivery == Delivery.received &&
+      lines[i].into &&
+      lines[i].onward &&
+      !lines[i].hook;
+  final loops = <int, ReplyLoop>{};
+  for (var i = 0; i < list.length; i++) {
+    if (!passesLeft(i)) continue;
+    final first = i;
+    final room = list[i].roomId;
+    while (i + 1 < list.length &&
+        list[i + 1].roomId == room &&
+        passesLeft(i + 1)) {
+      i++;
+    }
+    // Leave a same-side thread straight, and never detour around an endpoint.
+    if (first == 0 ||
+        i + 1 == list.length ||
+        list[first - 1].roomId != room ||
+        list[i + 1].roomId != room ||
+        list[first - 1].delivery == Delivery.received &&
+            list[i + 1].delivery == Delivery.received) {
+      continue;
+    }
+    for (var j = first; j <= i; j++) {
+      loops[j] = (first: j == first, last: j == i);
+    }
+  }
   return IMap({
     for (final (i, e) in list.indexed)
       (e.roomId, e.id): () {
         final original = originals[(e.roomId, e.reply?.eventId)];
         return (
           line: lines[i],
+          loop: loops[i],
           original: original == null ? null : list[original],
           originalAbove: original == i - 1,
           originalOlder: original != null && original < i,

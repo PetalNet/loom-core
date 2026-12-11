@@ -585,6 +585,9 @@ class _ReplyDrag extends HorizontalDragGestureRecognizer {
 /// so the line alone marks the reply and the bubble needs no quote pill.
 typedef ReplyLine = ({bool into, bool onward, bool hook, bool joined});
 
+/// The first and last rows of one detour around a clump in the gutter.
+typedef ReplyLoop = ({bool first, bool last});
+
 /// One gutter lane, in timeline order. Extend a drawn thread at any of
 /// its hooked bubbles, never at a row it only passes behind. When two
 /// unrelated spans compete for the lane, keep the first completed span;
@@ -642,9 +645,8 @@ List<ReplyLine> nearbyReplyLines(
 /// mocks' muted tone (outline at 60%) joining a quoted reply to its original. [into]
 /// means the line enters from the item above, [onward] that it leaves
 /// below. Where it starts it curves in from the bubble; where it ends it
-/// hooks toward it; at a [ring], one of your bubbles on the far side, the
-/// line loops once instead, or, when that bubble is your newest reply and
-/// nothing continues, ends in threadsend1's hook into it. [x] is the stroke's position from the start edge,
+/// hooks toward it, using the shorter far-side hook for a [ring]. The line
+/// detours only at a [loop] around a clump beside the gutter. [x] is the stroke's position from the start edge,
 /// [reach] how far the curve reaches toward the bubble, and [gap] the
 /// spacing above this item that the line has to bridge.
 class ThreadLine extends HookWidget {
@@ -657,6 +659,7 @@ class ThreadLine extends HookWidget {
     required this.gap,
     required this.buildRow,
     this.ring = false,
+    this.loop,
     this.from,
     super.key,
   });
@@ -664,9 +667,9 @@ class ThreadLine extends HookWidget {
   final bool onward;
   final bool hook;
   final bool ring;
+  final ReplyLoop? loop;
 
-  /// Where a looped line starts instead of at its loop: the original's
-  /// face beside the reply's pill, as in the threadcont mock and Beeper.
+  /// The original's face beside the reply's pill, where a line can start.
   final GlobalKey? from;
   final double x;
   final double reach;
@@ -681,6 +684,7 @@ class ThreadLine extends HookWidget {
       ..add(DiagnosticsProperty<bool>("onward", onward))
       ..add(DiagnosticsProperty<bool>("hook", hook))
       ..add(DiagnosticsProperty<bool>("ring", ring))
+      ..add(DiagnosticsProperty<ReplyLoop?>("loop", loop))
       ..add(DiagnosticsProperty<GlobalKey?>("from", from))
       ..add(ObjectFlagProperty<Widget Function(Key)>.has("buildRow", buildRow))
       ..add(DoubleProperty("x", x))
@@ -712,6 +716,7 @@ class ThreadLine extends HookWidget {
             onward: onward,
             hook: hook,
             ring: ring,
+            loop: loop,
             start: from == null ? null : start,
             bubbleCenter: hook || ring ? center : null,
             x: x,
@@ -737,6 +742,7 @@ class _ThreadPainter extends CustomPainter {
     required this.onward,
     required this.hook,
     required this.ring,
+    required this.loop,
     required this.start,
     required this.bubbleCenter,
     required this.x,
@@ -749,6 +755,7 @@ class _ThreadPainter extends CustomPainter {
   final bool onward;
   final bool hook;
   final bool ring;
+  final ReplyLoop? loop;
   final double? Function()? start;
   final bool rtl;
   final double? Function()? bubbleCenter;
@@ -770,11 +777,20 @@ class _ThreadPainter extends CustomPainter {
       ..strokeJoin = StrokeJoin.round
       ..style = PaintingStyle.stroke;
     final path = Path();
+    if (loop case final turn?) {
+      final outside = px - dir * 8;
+      path.moveTo(turn.first ? px : outside, -gap);
+      if (turn.first) path.cubicTo(px, 0, outside, 2, outside, 8);
+      path.lineTo(outside, size.height - (turn.last ? 8 : 0));
+      if (turn.last) {
+        path.cubicTo(outside, size.height - 2, px, size.height - 4, px, size.height);
+      }
+      canvas.drawPath(path, paint);
+      return;
+    }
     if (ring && (hook || !into && !onward)) {
-      // One of your bubbles across the way, ported from the locked thread
-      // mocks (Parker 12-03 00:39), where y is the bubble's centre: the
-      // run stops 8 above it, then the line loops once and carries on
-      // (threadcont), or hooks into it when it's the newest (threadsend1).
+      // One of your bubbles across the way. When the line continues, keep the
+      // run straight and branch off it with the same hook as at an endpoint.
       final top = start?.call();
       if (into) {
         path
@@ -798,12 +814,10 @@ class _ThreadPainter extends CustomPainter {
       }
       if (onward) {
         path
-          ..cubicTo(px, mid + 4, px + dir * 10, mid + 6, px + dir * 10, mid - 1)
-          ..cubicTo(px + dir * 10, mid - 8, px - dir, mid - 6, px, mid + 3)
-          ..lineTo(px, size.height);
-      } else {
-        path.cubicTo(px, mid - 2, px + dir * 3, mid, px + dir * 13, mid);
+          ..lineTo(px, size.height)
+          ..moveTo(px, mid - 8);
       }
+      path.cubicTo(px, mid - 2, px + dir * 3, mid, px + dir * 13, mid);
       canvas.drawPath(path, paint);
       return;
     }
@@ -837,6 +851,7 @@ class _ThreadPainter extends CustomPainter {
       o.onward != onward ||
       o.hook != hook ||
       o.ring != ring ||
+      o.loop != loop ||
       o.start != start ||
       o.bubbleCenter != bubbleCenter ||
       o.x != x ||

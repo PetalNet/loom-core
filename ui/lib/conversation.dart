@@ -2266,9 +2266,8 @@ class _ConversationState extends ConsumerState<Conversation> {
         onward: r.line.onward,
         hook: r.line.hook,
         ring: own,
-        // Your reply's pill face starts the line:
-        // a loop if the thread carries on past it,
-        // else the end hook (threadsend1).
+        loop: r.loop,
+        // Your reply's pill face starts the line (threadsend1).
         from: own &&
                 !r.line.into &&
                 (r.line.onward ||
