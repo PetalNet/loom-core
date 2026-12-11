@@ -2312,17 +2312,8 @@ class _ConversationState extends ConsumerState<Conversation> {
                 _DayDivider(
                   dayLabel(e.time, DateTime.now()),
                 ),
-              // The thread line is the only reply
-              // marker (Eli 12-09): the original
-              // sits above as Beeper's pill, on its
-              // sender's side, only when no line
-              // reaches it from there.
-              // A photo's quote keeps its pill: a
-              // bare thumbnail clipped its caption
-              // (Eli 12-09).
-              if (e.reply case final q?
-                  when !r.line.joined ||
-                      q.media != null)
+              // A preview repeats the target only when it isn't right above.
+              if (e.reply case final q? when !r.originalAbove)
                 _quotePill(c, q, r,
                   face: r.groupRoom
                       ? _pillFaces[key] ??=
@@ -2429,10 +2420,6 @@ class _ConversationState extends ConsumerState<Conversation> {
                                     c,
                                     e,
                                     own,
-                                    quote: !r.line
-                                            .joined ||
-                                        e.reply?.media !=
-                                            null,
                                     onMenu: () =>
                                         react(e, bubble),
                                   ),
@@ -2605,7 +2592,6 @@ class _ConversationState extends ConsumerState<Conversation> {
     Event e,
     bool own, {
     required VoidCallback onMenu,
-    bool quote = true,
   }) {
     final scheme = Theme.of(c).colorScheme;
     Widget selectable(Widget text) =>
@@ -2623,21 +2609,6 @@ class _ConversationState extends ConsumerState<Conversation> {
           : CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        // Where the thread line stands in for the quote, a reply to a photo
-        // still shows which photo.
-        if (e.reply?.media case final m? when !quote && QuoteThumb.shows(m))
-          Padding(
-            padding: const EdgeInsets.only(bottom: 6),
-            child: QuoteThumb(
-              session: widget.session,
-              media: m,
-              size: 48,
-              fallback: Text(
-                QuoteThumb.label(m),
-                style: type(13, FontWeight.w400, ink.withValues(alpha: .75)),
-              ),
-            ),
-          ),
         if (media != null && _isTile(e)) ...[
           // Its time shows on tap, under it, as for a text bubble.
           MediaView(

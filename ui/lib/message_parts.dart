@@ -581,8 +581,7 @@ class _ReplyDrag extends HorizontalDragGestureRecognizer {
   }
 }
 
-/// [joined]: the line reaches this bubble from the message it replies to,
-/// so the line alone marks the reply and the bubble needs no quote pill.
+/// [joined]: the line reaches this bubble from the message it replies to.
 typedef ReplyLine = ({bool into, bool onward, bool hook, bool joined});
 
 /// The first and last rows of one detour around a clump in the gutter.
@@ -590,12 +589,9 @@ typedef ReplyLoop = ({bool first, bool last});
 
 /// One gutter lane, in timeline order. Extend a drawn thread at any of
 /// its hooked bubbles, never at a row it only passes behind. When two
-/// unrelated spans compete for the lane, keep the first completed span;
-/// the other reply keeps its quote pill. A span joins bubbles that sit
-/// beside the gutter ([gutter]) and your bubbles on the far side
-/// ([ringed]), where the line loops as it passes or hooks into your newest
-/// reply (threadcont, threadsend1). The line is the only reply marker
-/// (Eli 12-09), so a reply keeps its pill only when no line reaches it.
+/// unrelated spans compete for the lane, keep the first completed span.
+/// A span joins bubbles beside the gutter ([gutter]) and your bubbles on
+/// the far side ([ringed]).
 List<ReplyLine> nearbyReplyLines(
   List<Event> events, {
   required bool Function(Event) gutter,
