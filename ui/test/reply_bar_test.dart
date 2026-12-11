@@ -9,7 +9,6 @@ import "package:loom_ui_shell/conversation.dart";
 import "package:loom_ui_shell/emoji_panel.dart";
 import "package:loom_ui_shell/mock.dart";
 import "package:loom_ui_shell/preview.dart";
-import "package:loom_ui_shell/src/features/conversation/presentation/message_text.dart";
 import "package:material_ui/material_ui.dart";
 
 void main() {
@@ -47,11 +46,7 @@ void main() {
     final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
     addTearDown(mouse.removePointer);
     await mouse.addPointer(location: Offset.zero);
-    final bubbleText = find.descendant(
-      of: find.byType(MessageText),
-      matching: find.text(body),
-    );
-    await mouse.moveTo(t.getCenter(bubbleText));
+    await mouse.moveTo(t.getCenter(find.text(body)));
     await t.pumpAndSettle();
     await t.tap(find.byTooltip("Reply").hitTestable().first);
     await t.pumpAndSettle();

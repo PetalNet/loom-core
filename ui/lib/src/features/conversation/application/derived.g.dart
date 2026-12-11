@@ -279,10 +279,10 @@ final class TimelineReadersFamily extends $Family
   String toString() => r'timelineReadersProvider';
 }
 
-@ProviderFor(replyTargets)
-final replyTargetsProvider = ReplyTargetsFamily._();
+@ProviderFor(replyLines)
+final replyLinesProvider = ReplyLinesFamily._();
 
-final class ReplyTargetsProvider
+final class ReplyLinesProvider
     extends
         $FunctionalProvider<
           IMap<RowKey, RowReply>,
@@ -290,23 +290,23 @@ final class ReplyTargetsProvider
           IMap<RowKey, RowReply>
         >
     with $Provider<IMap<RowKey, RowReply>> {
-  ReplyTargetsProvider._({
-    required ReplyTargetsFamily super.from,
+  ReplyLinesProvider._({
+    required ReplyLinesFamily super.from,
     required (LoomSession, String) super.argument,
   }) : super(
          retry: null,
-         name: r'replyTargetsProvider',
+         name: r'replyLinesProvider',
          isAutoDispose: true,
          dependencies: null,
          $allTransitiveDependencies: null,
        );
 
   @override
-  String debugGetCreateSourceHash() => _$replyTargetsHash();
+  String debugGetCreateSourceHash() => _$replyLinesHash();
 
   @override
   String toString() {
-    return r'replyTargetsProvider'
+    return r'replyLinesProvider'
         ''
         '$argument';
   }
@@ -320,7 +320,7 @@ final class ReplyTargetsProvider
   @override
   IMap<RowKey, RowReply> create(Ref ref) {
     final argument = this.argument as (LoomSession, String);
-    return replyTargets(ref, argument.$1, argument.$2);
+    return replyLines(ref, argument.$1, argument.$2);
   }
 
   /// {@macro riverpod.override_with_value}
@@ -333,7 +333,7 @@ final class ReplyTargetsProvider
 
   @override
   bool operator ==(Object other) {
-    return other is ReplyTargetsProvider && other.argument == argument;
+    return other is ReplyLinesProvider && other.argument == argument;
   }
 
   @override
@@ -342,26 +342,26 @@ final class ReplyTargetsProvider
   }
 }
 
-String _$replyTargetsHash() => r'1f1484c9671c8e0a256fc4392e40276de48e9d25';
+String _$replyLinesHash() => r'4f75e3250679c8a01dcb06c07deaf4251df93a68';
 
-final class ReplyTargetsFamily extends $Family
+final class ReplyLinesFamily extends $Family
     with
         $FunctionalFamilyOverride<
           IMap<RowKey, RowReply>,
           (LoomSession, String)
         > {
-  ReplyTargetsFamily._()
+  ReplyLinesFamily._()
     : super(
         retry: null,
-        name: r'replyTargetsProvider',
+        name: r'replyLinesProvider',
         dependencies: null,
         $allTransitiveDependencies: null,
         isAutoDispose: true,
       );
 
-  ReplyTargetsProvider call(LoomSession session, String personId) =>
-      ReplyTargetsProvider._(argument: (session, personId), from: this);
+  ReplyLinesProvider call(LoomSession session, String personId) =>
+      ReplyLinesProvider._(argument: (session, personId), from: this);
 
   @override
-  String toString() => r'replyTargetsProvider';
+  String toString() => r'replyLinesProvider';
 }
