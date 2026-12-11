@@ -567,11 +567,6 @@ class _ConversationState extends ConsumerState<Conversation> {
   }
   Map<(String, String), GlobalKey> _rows = {};
 
-  /// The original's face beside each reply's pill, where its thread
-  /// line starts.
-  final _pillFaces = <(String, String), GlobalKey>{};
-
-
   /// The timeline's width, from its last layout.
   double _pane = 0;
 
@@ -2232,11 +2227,6 @@ class _ConversationState extends ConsumerState<Conversation> {
     // edges on either side of it untuck.
     final above = firstInRun ? null : r.above;
     final names = {for (final x in r.readers) x.receipt.userId: x};
-    // The quote shows only where no line reaches (Eli 12-09). A photo's
-    // keeps its pill (a bare thumbnail clipped its caption), unless the
-    // photo is the row right above (Parker 12-09).
-    final quote =
-        !r.line.joined || e.reply?.media != null && !r.originalAbove;
     final read = r.read;
     final tapped = below.expanded;
     final corners = _corners(
@@ -2266,252 +2256,210 @@ class _ConversationState extends ConsumerState<Conversation> {
             ? 8
             : 2,
       ),
-      child: ThreadLine(
-        into: r.line.into,
-        onward: r.line.onward,
-        hook: r.line.hook,
-        // The line runs on each bubble's empty
-        // side (OpenBubbles, Parker 12-11).
-        mine: own,
-        aboveMine: prev != null &&
-            prev.delivery != Delivery.received,
-        // Your reply's pill face starts the line:
-        // a loop if the thread carries on past it,
-        // else the end stub (threadsend1).
-        from: own &&
-                !r.line.into &&
-                (r.line.onward ||
-                    e.reply != null &&
-                        r.groupRoom)
-            ? _pillFaces[key] ??= GlobalKey()
-            : null,
-        x: 14,
-        // Face column, widest bubble, and room
-        // for the stub.
-        span: 36 + _bubbleMax(c) + 40,
-        gap: prev == null
-            ? 0
-            : firstInRun
-            ? 8
-            : 2,
-        buildRow: (bubbleKey) => AnimatedContainer(
-          duration: const Duration(milliseconds: 300),
-          decoration: BoxDecoration(
-            color: r.flash
-                ? Theme.of(c).colorScheme.primary
-                      .withValues(alpha: .16)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Column(
-            crossAxisAlignment: own
-                ? CrossAxisAlignment.end
-                : CrossAxisAlignment.start,
-            children: [
-              if (r.merged &&
-                  (prev == null ||
-                      prev.roomId != e.roomId))
-                _Bookend(
-                  network: r.network,
-                ),
-              // Quiet day dividers (stock2, 3), only where
-              // the calendar day changes.
-              if (prev == null ||
-                  !DateUtils.isSameDay(
-                    prev.time,
-                    e.time,
-                  ))
-                _DayDivider(
-                  dayLabel(e.time, DateTime.now()),
-                ),
-              // The thread line is the only reply
-              // marker (Eli 12-09): the original
-              // sits above as Beeper's pill, on its
-              // sender's side, only when no line
-              // reaches it from there.
-              if (e.reply case final q? when quote)
-                _quotePill(c, q, r,
-                  face: r.groupRoom
-                      ? _pillFaces[key] ??=
-                            GlobalKey()
-                      : null,
-                ),
-              // A 1:1 header already says who it is.
-              // With tapbacks the name shares their
-              // row instead (Eli 12-09, Beeper).
-              if (face && firstInRun && taps.isEmpty)
-                _SenderName(e),
-              _withFace(
-                session: widget.session,
-                face: face,
-                shown: !joinsNext,
-                e: e,
-                child: SwipeToReply(
-                  own: own,
-                  onReply: () => startReply(e),
-                  child: Builder(
-                    builder: (bubble) => _HoverActions(
-                      own: own,
-                      onReact:
-                          r.reactions ==
-                              false
-                          ? null
-                          : (at) => openEmoji(e, at: at),
-                      onReply: () => startReply(e),
-                      onMore: () => react(e, bubble),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 300),
+        decoration: BoxDecoration(
+          color: r.flash
+              ? Theme.of(c).colorScheme.primary
+                    .withValues(alpha: .16)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(
+          crossAxisAlignment: own
+              ? CrossAxisAlignment.end
+              : CrossAxisAlignment.start,
+          children: [
+            if (r.merged &&
+                (prev == null ||
+                    prev.roomId != e.roomId))
+              _Bookend(
+                network: r.network,
+              ),
+            // Quiet day dividers (stock2, 3), only where
+            // the calendar day changes.
+            if (prev == null ||
+                !DateUtils.isSameDay(
+                  prev.time,
+                  e.time,
+                ))
+              _DayDivider(
+                dayLabel(e.time, DateTime.now()),
+              ),
+            if (e.reply case final q?)
+              _quotePill(c, q, r.replyTarget, face: r.groupRoom),
+            // A 1:1 header already says who it is.
+            // With tapbacks the name shares their
+            // row instead (Eli 12-09, Beeper).
+            if (face && firstInRun && taps.isEmpty)
+              _SenderName(e),
+            _withFace(
+              session: widget.session,
+              face: face,
+              shown: !joinsNext,
+              e: e,
+              child: SwipeToReply(
+                own: own,
+                onReply: () => startReply(e),
+                child: Builder(
+                  builder: (bubble) => _HoverActions(
+                    own: own,
+                    onReact:
+                        r.reactions ==
+                            false
+                        ? null
+                        : (at) => openEmoji(e, at: at),
+                    onReply: () => startReply(e),
+                    onMore: () => react(e, bubble),
+                    child: GestureDetector(
+                      // A finger's hold; a mouse's
+                      // press-and-drag selects text.
+                      supportedDevices: const {
+                        PointerDeviceKind.touch,
+                        PointerDeviceKind.stylus,
+                        PointerDeviceKind.invertedStylus,
+                        PointerDeviceKind.unknown,
+                      },
+                      onLongPress: () =>
+                          react(e, bubble),
                       child: GestureDetector(
-                        // A finger's hold; a mouse's
-                        // press-and-drag selects text.
-                        supportedDevices: const {
-                          PointerDeviceKind.touch,
-                          PointerDeviceKind.stylus,
-                          PointerDeviceKind.invertedStylus,
-                          PointerDeviceKind.unknown,
-                        },
-                        onLongPress: () =>
-                            react(e, bubble),
-                        child: GestureDetector(
-                        onTap: () => _tapBubble(e),
-                        // Loom's menu, not the browser's too.
-                        onSecondaryTapDown: (_) =>
-                            skipBrowserMenu(),
-                        onSecondaryTap: () =>
-                            react(e, bubble),
-                        child: Stack(
-                          clipBehavior: Clip.none,
-                          children: [
-                            // Room above the corner for
-                            // the tapbacks (#5): the tail's
-                            // small dot meets the bubble.
-                            Padding(
-                              padding: taps.isEmpty
-                                  ? EdgeInsets.zero
-                                  : EdgeInsets.only(
-                                      top: face && firstInRun ? 0 : 29,
-                                      left: own
-                                          ? 10
-                                          : 0,
-                                      right: own
-                                          ? 0
-                                          : 10,
-                                    ),
-                              child: _nameBeside(face && firstInRun && taps.isNotEmpty ? e : null, taps.length, _linked(e, own, ClipRRect(
-                                key: bubbleKey,
-                                borderRadius: corners,
-                                child: Container(
-                                  constraints: BoxConstraints(
-                                    maxWidth: _bubbleMax(c),
+                      onTap: () => _tapBubble(e),
+                      // Loom's menu, not the browser's too.
+                      onSecondaryTapDown: (_) =>
+                          skipBrowserMenu(),
+                      onSecondaryTap: () =>
+                          react(e, bubble),
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          // Room above the corner for
+                          // the tapbacks (#5): the tail's
+                          // small dot meets the bubble.
+                          Padding(
+                            padding: taps.isEmpty
+                                ? EdgeInsets.zero
+                                : EdgeInsets.only(
+                                    top: face && firstInRun ? 0 : 29,
+                                    left: own
+                                        ? 10
+                                        : 0,
+                                    right: own
+                                        ? 0
+                                        : 10,
                                   ),
-                                  padding: _isTile(e)
-                                      ? EdgeInsets
-                                            .zero
-                                      : bubblePadding,
-                                  decoration: BoxDecoration(
-                                    color:
-                                        e.delivery ==
-                                                Delivery
-                                                    .failed ||
-                                            _isTile(e)
-                                        ? null
-                                        : own
-                                        ? _sent(c)
-                                        : _received(
-                                            c,
-                                          ),
-                                    border:
-                                        e.delivery ==
-                                            Delivery
-                                                .failed
-                                        ? Border.all(
-                                            color: Theme.of(
-                                              c,
-                                            ).colorScheme.error,
-                                            width:
-                                                1.5,
-                                          )
-                                        : null,
-                                    borderRadius: corners,
-                                  ),
-                                  child: _content(
-                                    c,
-                                    e,
-                                    own,
-                                    // Nor a thumbnail of the photo above.
-                                    quote: quote || r.originalAbove,
-                                    onMenu: () =>
-                                        react(e, bubble),
-                                  ),
+                            child: _nameBeside(face && firstInRun && taps.isNotEmpty ? e : null, taps.length, _linked(e, own, ClipRRect(
+                              borderRadius: corners,
+                              child: Container(
+                                constraints: BoxConstraints(
+                                  maxWidth: _bubbleMax(c),
                                 ),
-                              ))),
-                            ),
-                            if (taps.isNotEmpty)
-                              Positioned(
-                                top: 0,
-                                left: own ? 0 : null,
-                                right: own ? null : 0,
-                                child: Tapbacks(
-                                  entries: taps,
-                                  own: own,
-                                  label: (k) =>
-                                      _reactions[k] ??
-                                      k,
-                                  onToggle: (k) =>
-                                      unawaited(
-                                        toggleTapback(
-                                          e,
-                                          k,
+                                padding: _isTile(e)
+                                    ? EdgeInsets
+                                          .zero
+                                    : bubblePadding,
+                                decoration: BoxDecoration(
+                                  color:
+                                      e.delivery ==
+                                              Delivery
+                                                  .failed ||
+                                          _isTile(e)
+                                      ? null
+                                      : own
+                                      ? _sent(c)
+                                      : _received(
+                                          c,
                                         ),
-                                      ),
+                                  border:
+                                      e.delivery ==
+                                          Delivery
+                                              .failed
+                                      ? Border.all(
+                                          color: Theme.of(
+                                            c,
+                                          ).colorScheme.error,
+                                          width:
+                                              1.5,
+                                        )
+                                      : null,
+                                  borderRadius: corners,
+                                ),
+                                child: _content(
+                                  c,
+                                  e,
+                                  own,
+                                  onMenu: () =>
+                                      react(e, bubble),
                                 ),
                               ),
-                          ],
-                        ),
+                            ))),
+                          ),
+                          if (taps.isNotEmpty)
+                            Positioned(
+                              top: 0,
+                              left: own ? 0 : null,
+                              right: own ? null : 0,
+                              child: Tapbacks(
+                                entries: taps,
+                                own: own,
+                                label: (k) =>
+                                    _reactions[k] ??
+                                    k,
+                                onToggle: (k) =>
+                                    unawaited(
+                                      toggleTapback(
+                                        e,
+                                        k,
+                                      ),
+                                    ),
+                              ),
+                            ),
+                        ],
                       ),
-                      ),
+                    ),
                     ),
                   ),
                 ),
               ),
-              if (below.retry case final bad?) TapbackRetry(
-                bad: bad,
-                onRetry: (k) =>
-                    unawaited(retryTapback(e, k)),
+            ),
+            if (below.retry case final bad?) TapbackRetry(
+              bad: bad,
+              onRetry: (k) =>
+                  unawaited(retryTapback(e, k)),
+            ),
+            if (below.delivery)
+              DeliveryLine(
+                event: e,
+                readers: [for (final x in r.readers) x.receipt],
+                names: (id) => names[id]?.name ?? id,
+                face: (id, size) => _SenderFace(
+                  session: widget.session,
+                  name: names[id]?.name ?? id,
+                  avatar: names[id]?.avatar,
+                  size: size,
+                ),
               ),
-              if (below.delivery)
-                DeliveryLine(
-                  event: e,
-                  readers: [for (final x in r.readers) x.receipt],
-                  names: (id) => names[id]?.name ?? id,
-                  face: (id, size) => _SenderFace(
-                    session: widget.session,
-                    name: names[id]?.name ?? id,
-                    avatar: names[id]?.avatar,
-                    size: size,
-                  ),
+            if (tapped)
+              // Under a group bubble it starts where the bubble does,
+              // past the 36 dp face column.
+              Padding(
+                padding: EdgeInsetsDirectional.fromSTEB(
+                  face ? 51 : 15,
+                  3,
+                  15,
+                  0,
                 ),
-              if (tapped)
-                // Under a group bubble it starts where the bubble does,
-                // past the 36 dp face column and clear of the thread line.
-                Padding(
-                  padding: EdgeInsetsDirectional.fromSTEB(
-                    face ? 51 : 15,
-                    3,
-                    15,
-                    0,
-                  ),
-                  child: _stamp(
-                    status,
-                    e.delivery == Delivery.read &&
-                            read == null
-                        ? ""
-                        : clock(read ?? e.time),
-                    tapped
-                        ? r.network.label
-                        : null,
-                  ),
+                child: _stamp(
+                  status,
+                  e.delivery == Delivery.read &&
+                          read == null
+                      ? ""
+                      : clock(read ?? e.time),
+                  tapped
+                      ? r.network.label
+                      : null,
                 ),
-            ],
-          ),
+              ),
+          ],
         ),
       ),
     );
@@ -2534,18 +2482,15 @@ class _ConversationState extends ConsumerState<Conversation> {
     );
   }
 
-  /// Bubble body: the quoted reply, then media or text. A failed message is
-  /// an outline, so its text takes the error colour.
   /// The original a reply answers, above it on the original's side: yours
   /// at the end, theirs at the start beside the face column, as wide as a
   /// bubble may be. Tapping it jumps to the original when it is loaded.
   Widget _quotePill(
     BuildContext c,
     ReplyQuote q,
-    TimelineRow r, {
-    GlobalKey? face,
+    RowReply? target, {
+    required bool face,
   }) {
-    final original = r.original;
     final mine = q.sender == widget.session.userId();
     final name =
         q.senderName ?? (q.sender ?? "").split(":").first.replaceFirst("@", "");
@@ -2560,20 +2505,20 @@ class _ConversationState extends ConsumerState<Conversation> {
             name: mine ? null : name,
             hue: nameHue(q.sender ?? q.senderName ?? ""),
             session: widget.session,
-            onTap: original == null
+            onTap: target == null
                 ? null
-                : () => unawaited(jumpToEvent(original, older: r.originalOlder)),
+                : () => unawaited(jumpToEvent(target.original, older: target.older)),
           ),
         ),
     );
     if (mine) {
       return Align(alignment: AlignmentDirectional.centerEnd, child: pill);
     }
-    if (face == null) {
+    if (!face) {
       return Align(alignment: AlignmentDirectional.centerStart, child: pill);
     }
     // In a group the original's small face stands in the face column
-    // beside the pill, where the thread line starts (threads4, Beeper).
+    // beside the pill (threads4, Beeper).
     return Row(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
@@ -2584,10 +2529,9 @@ class _ConversationState extends ConsumerState<Conversation> {
             child: Align(
               alignment: AlignmentDirectional.centerStart,
               child: _SenderFace(
-                key: face,
                 session: widget.session,
                 name: name,
-                avatar: original?.senderAvatar,
+                avatar: target?.original.senderAvatar,
                 size: 18,
               ),
             ),
@@ -2610,7 +2554,6 @@ class _ConversationState extends ConsumerState<Conversation> {
     Event e,
     bool own, {
     required VoidCallback onMenu,
-    bool quote = true,
   }) {
     final scheme = Theme.of(c).colorScheme;
     Widget selectable(Widget text) =>
@@ -2628,21 +2571,6 @@ class _ConversationState extends ConsumerState<Conversation> {
           : CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        // Where the thread line stands in for the quote, a reply to a photo
-        // still shows which photo.
-        if (e.reply?.media case final m? when !quote && QuoteThumb.shows(m))
-          Padding(
-            padding: const EdgeInsets.only(bottom: 6),
-            child: QuoteThumb(
-              session: widget.session,
-              media: m,
-              size: 48,
-              fallback: Text(
-                QuoteThumb.label(m),
-                style: type(13, FontWeight.w400, ink.withValues(alpha: .75)),
-              ),
-            ),
-          ),
         if (media != null && _isTile(e)) ...[
           // Its time shows on tap, under it, as for a text bubble.
           MediaView(

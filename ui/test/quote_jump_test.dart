@@ -1,5 +1,6 @@
 import "package:checks/checks.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
+import "package:flutter/material.dart";
 import "package:flutter/services.dart";
 import "package:flutter_checks/flutter_checks.dart";
 import "package:flutter_test/flutter_test.dart";
@@ -15,7 +16,6 @@ void main() {
   final session = MockLoom();
   final person = session.book.contacts.firstWhere((p) => p.id == "ines");
   final room = person.routes.first.roomId;
-  // The thread line runs in the face column, which only group chats have.
   final group = session.book.contacts.firstWhere((p) => p.id == "weekenders");
   Event event(
     String id, {
@@ -79,29 +79,38 @@ void main() {
     );
   }
 
-  // The thread line is the only reply marker (Eli 12-09): a quote shows
-  // only when no line can reach the original.
-  testWidgets("a reply the line reaches shows no quote", (t) async {
-    final inGroup = group.routes.first.roomId;
-    final groupReply = event(
-      "reply",
-      reply: const ReplyQuote(eventId: "original", body: "quoted text"),
-      inRoom: inGroup,
-    );
-    await show(t, [event("original", inRoom: inGroup), groupReply], who: group);
-    await t.pumpAndSettle();
-    check(find.text("quoted text")).findsNothing();
-    await show(t, [
-      event("original", inRoom: inGroup),
-      event("between", inRoom: inGroup),
-      groupReply,
-    ], who: group);
-    await t.pumpAndSettle();
-    check(find.text("quoted text")).findsNothing();
-    await show(t, [event("between", inRoom: inGroup), groupReply], who: group);
-    await t.pumpAndSettle();
-    check(find.text("quoted text")).findsOne();
-  });
+  for (final intervening in [0, 4, 7]) {
+    testWidgets("plain reply with $intervening intervening messages", (
+      t,
+    ) async {
+      final inGroup = group.routes.first.roomId;
+      await show(t, [
+        event("original", inRoom: inGroup),
+        for (var i = 0; i < intervening; i++)
+          event("between $i", inRoom: inGroup),
+        event(
+          "reply",
+          reply: const ReplyQuote(eventId: "original", body: "quoted text"),
+          inRoom: inGroup,
+        ),
+      ], who: group);
+      await t.pumpAndSettle();
+      final body = find.text("reply", findRichText: true);
+      final bubble = find.ancestor(of: body, matching: find.byType(ClipRRect));
+      final preview = find.text("quoted text");
+      check(bubble).findsOne();
+      check(preview).findsOne();
+      check(t.getBottomLeft(preview).dy).isLessThan(t.getTopLeft(bubble).dy);
+      check(
+        find.ancestor(
+          of: bubble,
+          matching: find.byWidgetPredicate(
+            (w) => w is CustomPaint && w.painter != null,
+          ),
+        ),
+      ).findsNothing();
+    });
+  }
 
   testWidgets("retapping a quote renews its flash, then fades in place", (
     t,
