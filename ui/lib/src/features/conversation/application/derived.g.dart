@@ -279,61 +279,72 @@ final class TimelineReadersFamily extends $Family
   String toString() => r'timelineReadersProvider';
 }
 
-@ProviderFor(replyLines)
-final replyLinesProvider = ReplyLinesFamily._();
+/// OpenBubbles' default iOS timeline, for Loom's single-part events.
+/// OpenBubbles stores the thread originator at send time. Resolve already
+/// loaded reply-to-reply relations to that same root without changing them.
 
-final class ReplyLinesProvider
+@ProviderFor(replyPlacements)
+final replyPlacementsProvider = ReplyPlacementsFamily._();
+
+/// OpenBubbles' default iOS timeline, for Loom's single-part events.
+/// OpenBubbles stores the thread originator at send time. Resolve already
+/// loaded reply-to-reply relations to that same root without changing them.
+
+final class ReplyPlacementsProvider
     extends
         $FunctionalProvider<
-          IMap<RowKey, RowReply>,
-          IMap<RowKey, RowReply>,
-          IMap<RowKey, RowReply>
+          IMap<RowKey, ReplyPlacement>,
+          IMap<RowKey, ReplyPlacement>,
+          IMap<RowKey, ReplyPlacement>
         >
-    with $Provider<IMap<RowKey, RowReply>> {
-  ReplyLinesProvider._({
-    required ReplyLinesFamily super.from,
+    with $Provider<IMap<RowKey, ReplyPlacement>> {
+  /// OpenBubbles' default iOS timeline, for Loom's single-part events.
+  /// OpenBubbles stores the thread originator at send time. Resolve already
+  /// loaded reply-to-reply relations to that same root without changing them.
+  ReplyPlacementsProvider._({
+    required ReplyPlacementsFamily super.from,
     required (LoomSession, String) super.argument,
   }) : super(
          retry: null,
-         name: r'replyLinesProvider',
+         name: r'replyPlacementsProvider',
          isAutoDispose: true,
          dependencies: null,
          $allTransitiveDependencies: null,
        );
 
   @override
-  String debugGetCreateSourceHash() => _$replyLinesHash();
+  String debugGetCreateSourceHash() => _$replyPlacementsHash();
 
   @override
   String toString() {
-    return r'replyLinesProvider'
+    return r'replyPlacementsProvider'
         ''
         '$argument';
   }
 
   @$internal
   @override
-  $ProviderElement<IMap<RowKey, RowReply>> $createElement(
+  $ProviderElement<IMap<RowKey, ReplyPlacement>> $createElement(
     $ProviderPointer pointer,
   ) => $ProviderElement(pointer);
 
   @override
-  IMap<RowKey, RowReply> create(Ref ref) {
+  IMap<RowKey, ReplyPlacement> create(Ref ref) {
     final argument = this.argument as (LoomSession, String);
-    return replyLines(ref, argument.$1, argument.$2);
+    return replyPlacements(ref, argument.$1, argument.$2);
   }
 
   /// {@macro riverpod.override_with_value}
-  Override overrideWithValue(IMap<RowKey, RowReply> value) {
+  Override overrideWithValue(IMap<RowKey, ReplyPlacement> value) {
     return $ProviderOverride(
       origin: this,
-      providerOverride: $SyncValueProvider<IMap<RowKey, RowReply>>(value),
+      providerOverride: $SyncValueProvider<IMap<RowKey, ReplyPlacement>>(value),
     );
   }
 
   @override
   bool operator ==(Object other) {
-    return other is ReplyLinesProvider && other.argument == argument;
+    return other is ReplyPlacementsProvider && other.argument == argument;
   }
 
   @override
@@ -342,26 +353,34 @@ final class ReplyLinesProvider
   }
 }
 
-String _$replyLinesHash() => r'f01b49c8125f89e191cee009bc8c6a2b6ee449b3';
+String _$replyPlacementsHash() => r'5bf45edd1ff0590443d700e907d4d8fd922a617b';
 
-final class ReplyLinesFamily extends $Family
+/// OpenBubbles' default iOS timeline, for Loom's single-part events.
+/// OpenBubbles stores the thread originator at send time. Resolve already
+/// loaded reply-to-reply relations to that same root without changing them.
+
+final class ReplyPlacementsFamily extends $Family
     with
         $FunctionalFamilyOverride<
-          IMap<RowKey, RowReply>,
+          IMap<RowKey, ReplyPlacement>,
           (LoomSession, String)
         > {
-  ReplyLinesFamily._()
+  ReplyPlacementsFamily._()
     : super(
         retry: null,
-        name: r'replyLinesProvider',
+        name: r'replyPlacementsProvider',
         dependencies: null,
         $allTransitiveDependencies: null,
         isAutoDispose: true,
       );
 
-  ReplyLinesProvider call(LoomSession session, String personId) =>
-      ReplyLinesProvider._(argument: (session, personId), from: this);
+  /// OpenBubbles' default iOS timeline, for Loom's single-part events.
+  /// OpenBubbles stores the thread originator at send time. Resolve already
+  /// loaded reply-to-reply relations to that same root without changing them.
+
+  ReplyPlacementsProvider call(LoomSession session, String personId) =>
+      ReplyPlacementsProvider._(argument: (session, personId), from: this);
 
   @override
-  String toString() => r'replyLinesProvider';
+  String toString() => r'replyPlacementsProvider';
 }
