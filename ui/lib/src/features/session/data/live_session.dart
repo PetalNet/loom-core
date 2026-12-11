@@ -319,11 +319,21 @@ class LiveSession implements LoomSession, DeviceVerification {
     required String source,
     int? width,
     int? height,
-  }) async => await (await ready).mediaBytes(
-    source: source,
-    width: width,
-    height: height,
-  );
+    Completer<void>? cancellation,
+  }) async {
+    final session = await ready;
+    if (cancellation?.isCompleted ?? false) {
+      throw StateError("media load cancelled");
+    }
+    final signal = rust.MediaCancellation.create();
+    unawaited(cancellation?.future.then((_) => signal.cancel()));
+    return await session.mediaBytes(
+      source: source,
+      width: width,
+      height: height,
+      cancellation: signal,
+    );
+  }
 
   /// Registers this device's UnifiedPush endpoint as a Matrix HTTP pusher;
   /// a null gateway removes it.

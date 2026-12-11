@@ -1,3 +1,4 @@
+import "dart:async";
 import "dart:typed_data";
 import "dart:ui" as ui;
 
@@ -58,6 +59,7 @@ class _Bytes extends MockLoom {
     required String source,
     int? width,
     int? height,
+    Completer<void>? cancellation,
   }) async => bytes;
 }
 

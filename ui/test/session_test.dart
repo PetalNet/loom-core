@@ -75,6 +75,7 @@ class _LateMedia extends MockLoom {
     required String source,
     int? width,
     int? height,
+    Completer<void>? cancellation,
   }) async {
     if (fetches++ == 0) throw StateError("not ready");
     return base64Decode(
