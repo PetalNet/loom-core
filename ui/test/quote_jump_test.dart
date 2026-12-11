@@ -4,6 +4,7 @@ import "package:flutter/services.dart";
 import "package:flutter_checks/flutter_checks.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
+import "package:legacy_checks/legacy_checks.dart";
 import "package:loom_ui_shell/conversation.dart";
 import "package:loom_ui_shell/message_parts.dart";
 import "package:loom_ui_shell/mock.dart";
@@ -15,19 +16,21 @@ void main() {
   final session = MockLoom();
   final person = session.book.contacts.firstWhere((p) => p.id == "ines");
   final room = person.routes.first.roomId;
+  // The thread line runs in the face column, which only group chats have.
   final group = session.book.contacts.firstWhere((p) => p.id == "weekenders");
   Event event(
     String id, {
     ReplyQuote? reply,
     String? inRoom,
     MediaInfo? media,
+    bool own = false,
   }) => (
     id: id,
     roomId: inRoom ?? room,
     eventId: id,
     body: id,
     time: DateTime(2026),
-    delivery: Delivery.received,
+    delivery: own ? Delivery.sent : Delivery.received,
     readAt: null,
     media: media,
     geo: null,
@@ -78,38 +81,88 @@ void main() {
     );
   }
 
-  for (final intervening in [0, 4, 7]) {
-    testWidgets("plain reply with $intervening intervening messages", (
-      t,
-    ) async {
-      final inGroup = group.routes.first.roomId;
+  testWidgets("the gutter detours only around intervening left bubbles", (
+    t,
+  ) async {
+    final inGroup = group.routes.first.roomId;
+    for (final (endpointsOwn, betweenOwn) in [
+      (false, false),
+      (true, true),
+      (true, false),
+    ]) {
+      Event message(String id, {required bool own, String? target}) => event(
+        id,
+        own: own,
+        inRoom: inGroup,
+        reply: target == null
+            ? null
+            : ReplyQuote(eventId: target, body: "preview of $target"),
+      );
       await show(t, [
-        event("original", inRoom: inGroup),
-        for (var i = 0; i < intervening; i++)
-          event("between $i", inRoom: inGroup),
-        event(
-          "reply",
-          reply: const ReplyQuote(eventId: "original", body: "quoted text"),
-          inRoom: inGroup,
-        ),
+        message("start", own: endpointsOwn),
+        message("middle A", own: betweenOwn),
+        message("middle B", own: betweenOwn),
+        message("reply", own: endpointsOwn, target: "start"),
+        message("final reply", own: endpointsOwn, target: "reply"),
       ], who: group);
       await t.pumpAndSettle();
-      final body = find.text("reply", findRichText: true);
-      final bubble = find.ancestor(of: body, matching: find.byType(ClipRRect));
-      final preview = find.text("quoted text");
-      check(bubble).findsOne();
-      check(preview).findsOne();
-      check(t.getBottomLeft(preview).dy).isLessThan(t.getTopLeft(bubble).dy);
-      check(
+      RenderBox line(String body) => t.renderObject<RenderBox>(
         find.ancestor(
-          of: bubble,
-          matching: find.byWidgetPredicate(
-            (w) => w is CustomPaint && w.painter != null,
-          ),
+          of: find.text(body, findRichText: true),
+          matching: find.byType(ThreadLine),
         ),
-      ).findsNothing();
-    });
-  }
+      );
+      final detour = endpointsOwn && !betweenOwn;
+      for (final body in ["middle A", "middle B"]) {
+        check(line(body)).legacyMatcher(
+          (paints..something((method, args) {
+                if (method != #drawPath) return false;
+                final bounds = (args.first as Path).getBounds();
+                return detour
+                    ? bounds.left < 14 && bounds.right == 14
+                    : bounds.left == 14 && bounds.right == 14;
+              }))
+              as Matcher,
+        );
+      }
+      if (endpointsOwn) {
+        // The through line and the open hook are separate contours, not the
+        // old single lobe at a continuing outgoing reply.
+        check(line("reply")).legacyMatcher(
+          (paints..something(
+                (method, args) =>
+                    method == #drawPath &&
+                    (args.first as Path).computeMetrics().length == 2,
+              ))
+              as Matcher,
+        );
+      }
+    }
+  });
+
+  testWidgets("only adjacent targets omit the quote, even with a thread line", (
+    t,
+  ) async {
+    final inGroup = group.routes.first.roomId;
+    final groupReply = event(
+      "reply",
+      reply: const ReplyQuote(eventId: "original", body: "quoted text"),
+      inRoom: inGroup,
+    );
+    await show(t, [event("original", inRoom: inGroup), groupReply], who: group);
+    await t.pumpAndSettle();
+    check(find.text("quoted text")).findsNothing();
+    await show(t, [
+      event("original", inRoom: inGroup),
+      event("between", inRoom: inGroup),
+      groupReply,
+    ], who: group);
+    await t.pumpAndSettle();
+    check(find.text("quoted text")).findsOne();
+    await show(t, [event("between", inRoom: inGroup), groupReply], who: group);
+    await t.pumpAndSettle();
+    check(find.text("quoted text")).findsOne();
+  });
 
   testWidgets("retapping a quote renews its flash, then fades in place", (
     t,

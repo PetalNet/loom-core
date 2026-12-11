@@ -4,6 +4,8 @@ import "package:hooks_riverpod/hooks_riverpod.dart"
 import "package:riverpod_annotation/riverpod_annotation.dart";
 
 import "../../../../loom.dart";
+import "../../../../message_parts.dart"
+    show ReplyLine, ReplyLoop, nearbyReplyLines;
 import "../../../../providers.dart";
 import "members.dart";
 import "timeline_view.dart";
@@ -124,24 +126,84 @@ TimelineReaders timelineReaders(
   );
 }
 
-/// The loaded original of a reply and the direction to scroll to reach it.
-typedef RowReply = ({Event original, bool older});
+/// A row's place in its reply thread: the line beside it, and the message
+/// it replies to when loaded, right above it or further up or down.
+typedef RowReply = ({
+  ReplyLine line,
+  ReplyLoop? loop,
+  Event? original,
+  bool originalAbove,
+  bool originalOlder,
+});
 
 @riverpod
-IMap<RowKey, RowReply> replyTargets(
+IMap<RowKey, RowReply> replyLines(
   Ref ref,
   LoomSession session,
   String personId,
 ) {
   final list = ref.watch(timelineListProvider(session, personId)).unlockView;
+  final rooms = {
+    for (final r
+        in ref.watch(roomListProvider(session)).value ??
+            const IListConst<RoomSummary>([]))
+      r.id: r,
+  };
   final originals = {
     for (final (i, e) in list.indexed)
       if (e.eventId != null && e.delivery != Delivery.system)
         (e.roomId, e.eventId): i,
   };
+  // The line runs in the face column, which only incoming group
+  // bubbles have; a reply to yours starts at a ring across from it.
+  final lines = nearbyReplyLines(
+    list,
+    gutter: (e) =>
+        e.delivery == Delivery.received && rooms[e.roomId]?.isDirect == false,
+    ringed: (e) =>
+        e.delivery != Delivery.received &&
+        e.delivery != Delivery.system &&
+        rooms[e.roomId]?.isDirect == false,
+  );
+  bool passesLeft(int i) =>
+      list[i].delivery == Delivery.received &&
+      lines[i].into &&
+      lines[i].onward &&
+      !lines[i].hook;
+  final loops = <int, ReplyLoop>{};
+  for (var i = 0; i < list.length; i++) {
+    if (!passesLeft(i)) continue;
+    final first = i;
+    final room = list[i].roomId;
+    while (i + 1 < list.length &&
+        list[i + 1].roomId == room &&
+        passesLeft(i + 1)) {
+      i++;
+    }
+    // Leave a same-side thread straight, and never detour around an endpoint.
+    if (first == 0 ||
+        i + 1 == list.length ||
+        list[first - 1].roomId != room ||
+        list[i + 1].roomId != room ||
+        list[first - 1].delivery == Delivery.received &&
+            list[i + 1].delivery == Delivery.received) {
+      continue;
+    }
+    for (var j = first; j <= i; j++) {
+      loops[j] = (first: j == first, last: j == i);
+    }
+  }
   return IMap({
     for (final (i, e) in list.indexed)
-      if (originals[(e.roomId, e.reply?.eventId)] case final original?)
-        (e.roomId, e.id): (original: list[original], older: original < i),
+      (e.roomId, e.id): () {
+        final original = originals[(e.roomId, e.reply?.eventId)];
+        return (
+          line: lines[i],
+          loop: loops[i],
+          original: original == null ? null : list[original],
+          originalAbove: original == i - 1,
+          originalOlder: original != null && original < i,
+        );
+      }(),
   });
 }

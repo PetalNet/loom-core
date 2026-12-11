@@ -2,6 +2,7 @@ import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:riverpod_annotation/riverpod_annotation.dart";
 
 import "../../../../loom.dart";
+import "../../../../message_parts.dart" show ReplyLine, ReplyLoop;
 import "../../../../providers.dart";
 import "../../../../tapback.dart";
 import "derived.dart";
@@ -28,7 +29,14 @@ typedef TimelineRow = ({
   Event? next,
   RowFooter below,
   RowFooter? above,
-  RowReply? replyTarget,
+  ReplyLine line,
+  ReplyLoop? loop,
+
+  /// The message this one replies to, when loaded, and whether it is the
+  /// row right above or further up.
+  Event? original,
+  bool originalAbove,
+  bool originalOlder,
   IList<RowReader> readers,
   DateTime? read,
   bool flash,
@@ -58,7 +66,7 @@ IMap<RowKey, TimelineRow> timelineRows(
   final view = ref.watch(timelineViewProvider(session, personId));
   final list = ref.watch(timelineListProvider(session, personId)).unlockView;
   final readers = ref.watch(timelineReadersProvider(session, personId));
-  final replies = ref.watch(replyTargetsProvider(session, personId));
+  final replies = ref.watch(replyLinesProvider(session, personId));
   final rooms = {
     for (final r
         in ref.watch(roomListProvider(session)).value ??
@@ -93,13 +101,18 @@ IMap<RowKey, TimelineRow> timelineRows(
       (e.roomId, e.id): () {
         final key = (e.roomId, e.id);
         final prev = i > 0 ? list[i - 1] : null;
+        final reply = replies[key]!;
         return (
           event: e,
           prev: prev,
           next: i + 1 < list.length ? list[i + 1] : null,
           below: footer(e),
           above: prev == null ? null : footer(prev),
-          replyTarget: replies[key],
+          line: reply.line,
+          loop: reply.loop,
+          original: reply.original,
+          originalAbove: reply.originalAbove,
+          originalOlder: reply.originalOlder,
           readers: readers.at[key] ?? const IListConst<RowReader>([]),
           read: annotations?.readTime(e.roomId, e.id) ?? e.readAt,
           flash: view.flash == key,
