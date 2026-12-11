@@ -1,9 +1,9 @@
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
-import "package:hooks_riverpod/hooks_riverpod.dart" show ProviderListenableSelect;
+import "package:hooks_riverpod/hooks_riverpod.dart"
+    show ProviderListenableSelect;
 import "package:riverpod_annotation/riverpod_annotation.dart";
 
 import "../../../../loom.dart";
-import "../../../../message_parts.dart" show ReplyLine, nearbyReplyLines;
 import "../../../../providers.dart";
 import "members.dart";
 import "timeline_view.dart";
@@ -124,54 +124,24 @@ TimelineReaders timelineReaders(
   );
 }
 
-/// A row's place in its reply thread: the line beside it, and the message
-/// it replies to when loaded, right above it or further up or down.
-typedef RowReply = ({
-  ReplyLine line,
-  Event? original,
-  bool originalAbove,
-  bool originalOlder,
-});
+/// The loaded original of a reply and the direction to scroll to reach it.
+typedef RowReply = ({Event original, bool older});
 
 @riverpod
-IMap<RowKey, RowReply> replyLines(
+IMap<RowKey, RowReply> replyTargets(
   Ref ref,
   LoomSession session,
   String personId,
 ) {
   final list = ref.watch(timelineListProvider(session, personId)).unlockView;
-  final rooms = {
-    for (final r
-        in ref.watch(roomListProvider(session)).value ??
-            const IListConst<RoomSummary>([]))
-      r.id: r,
-  };
   final originals = {
     for (final (i, e) in list.indexed)
       if (e.eventId != null && e.delivery != Delivery.system)
         (e.roomId, e.eventId): i,
   };
-  // The line runs in the face column, which only incoming group
-  // bubbles have; a reply to yours starts at a ring across from it.
-  final lines = nearbyReplyLines(
-    list,
-    gutter: (e) =>
-        e.delivery == Delivery.received && rooms[e.roomId]?.isDirect == false,
-    ringed: (e) =>
-        e.delivery != Delivery.received &&
-        e.delivery != Delivery.system &&
-        rooms[e.roomId]?.isDirect == false,
-  );
   return IMap({
     for (final (i, e) in list.indexed)
-      (e.roomId, e.id): () {
-        final original = originals[(e.roomId, e.reply?.eventId)];
-        return (
-          line: lines[i],
-          original: original == null ? null : list[original],
-          originalAbove: original == i - 1,
-          originalOlder: original != null && original < i,
-        );
-      }(),
+      if (originals[(e.roomId, e.reply?.eventId)] case final original?)
+        (e.roomId, e.id): (original: list[original], older: original < i),
   });
 }
