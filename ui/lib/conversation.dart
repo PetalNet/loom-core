@@ -7,7 +7,7 @@ import "dart:math" as math;
 
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:file_selector/file_selector.dart" show openFile;
-import "package:flutter/gestures.dart" show PointerDeviceKind;
+import "package:flutter/gestures.dart" show PointerDeviceKind, kDoubleTapTimeout;
 import "package:flutter/services.dart";
 import "package:flutter_hooks/flutter_hooks.dart";
 import "package:geolocator/geolocator.dart" show Geolocator;
@@ -524,6 +524,9 @@ class _ConversationState extends ConsumerState<Conversation> {
 
   /// The attach panel (stock2b, 5) in the keyboard's place.
   bool attaching = false;
+  bool get _inlineAndroidTray =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android && !isWide(context);
+  Timer? _keyboardHandoff;
   XFile? document;
   File? voice;
   bool uploading = false;
@@ -681,7 +684,15 @@ class _ConversationState extends ConsumerState<Conversation> {
   /// panel as a popover over the add button.
   void attach() {
     widget.tick();
+    _keyboardHandoff?.cancel();
     if (attaching) {
+      // A second tap should still hit the toggle before Android delivers
+      // its first IME inset. Release the space even without a soft keyboard.
+      if (_inlineAndroidTray) {
+        _keyboardHandoff = Timer(kDoubleTapTimeout, () {
+          setState(() => _keyboardHandoff = null);
+        });
+      }
       setState(() => attaching = false);
       field.requestFocus();
     } else {
@@ -856,6 +867,7 @@ class _ConversationState extends ConsumerState<Conversation> {
   @override
   void dispose() {
     _offlineSoon?.cancel();
+    _keyboardHandoff?.cancel();
     saveDraft();
     _stopPageListener();
     _stopAttachments();
@@ -1275,6 +1287,9 @@ class _ConversationState extends ConsumerState<Conversation> {
         if (m.userId != widget.session.userId()) m.name,
     ];
     return Scaffold(
+      // The inline tray already occupies the keyboard's space. Android can
+      // still report the old inset for several frames after unfocus().
+      resizeToAvoidBottomInset: !(attaching && _inlineAndroidTray),
       appBar: AppBar(
         toolbarHeight: 64,
         actions: [
@@ -2186,7 +2201,12 @@ class _ConversationState extends ConsumerState<Conversation> {
                   child: EmojiPanel(onPick: (e) => unawaited(pickEmoji(e))),
                 ),
               ),
-            if (attaching && !widePicker) attachPanel,
+            if (attaching && !widePicker)
+              attachPanel
+            else if (!widePicker && !panel && _keyboardHandoff?.isActive == true)
+              SizedBox(
+                height: math.max(0, panelHeight - MediaQuery.viewInsetsOf(c).bottom),
+              ),
           ],
         ),
       ),
