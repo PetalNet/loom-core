@@ -774,12 +774,13 @@ class _ThreadPainter extends CustomPainter {
       ..style = PaintingStyle.stroke;
     final path = Path();
     if (loop case final turn?) {
-      final outside = px - dir * 8;
+      // Leave room for the 28 dp sender avatar centered on the gutter.
+      final outside = px - dir * 17;
       path.moveTo(turn.first ? px : outside, -gap);
       if (turn.first) path.cubicTo(px, 0, outside, 2, outside, 8);
       path.lineTo(outside, size.height - (turn.last ? 8 : 0));
       if (turn.last) {
-        path.cubicTo(outside, size.height - 2, px, size.height - 4, px, size.height);
+        path.cubicTo(outside, size.height, px, size.height, px, size.height);
       }
       canvas.drawPath(path, paint);
       return;
