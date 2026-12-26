@@ -287,6 +287,18 @@ void main() {
       check(await text()).equals(("Ha\nHa", null));
     });
 
+    test("when it was refused and is with a staged file", () async {
+      final OpenBubblesNetwork before = await start();
+      code = "offline";
+      // No draft was saved before it.
+      check(await before.send(route, "One")).isFalse();
+      await MediaDrafts.save(local, room, [lease("One\nThe lease")]);
+      await saved();
+      code = null;
+      await (await start()).recoverUnsent(route);
+      check(await files()).deepEquals([("a.pdf", "One\nThe lease")]);
+    });
+
     test("and never without what else is in the bar", () async {
       final OpenBubblesNetwork before = await start();
       silent = true;

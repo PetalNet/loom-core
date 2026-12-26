@@ -486,7 +486,7 @@ class UnsentItems {
         final bool again =
             item._refused &&
             item.file == null &&
-            item._bar != barId &&
+            (barId == null || item._bar != barId) &&
             // As often as the bar has them: it may lack the second of two.
             [draft.text, ?staged.firstOrNull?.caption]
                     .map((said) => _times(said, item.text))
