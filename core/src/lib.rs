@@ -2839,7 +2839,11 @@ impl LoomClient {
                         let listening = listening
                             || match latest {
                                 Some(latest) => {
-                                    matches!(latest.listen_to_room(&id).await, Ok(true))
+                                    let heard = matches!(latest.listen_to_room(&id).await, Ok(true));
+                                    if heard {
+                                        date_invite(&room).await;
+                                    }
+                                    heard
                                 }
                                 None => false,
                             };
@@ -6247,6 +6251,18 @@ async fn from_own_bridge(
 const FILL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 const FILL_STALE: std::time::Duration = std::time::Duration::from_secs(10);
 const FILL_CONCURRENCY: usize = 8;
+
+/// Has the SDK date an invite that came before it listened to the room, as a
+/// room's first one does: it dates one only on hearing that this account's
+/// membership changed. Without a time the row would sort below every chat.
+async fn date_invite(room: &matrix_sdk::Room) {
+    use matrix_sdk_base::RoomInfoNotableUpdateReasons as R;
+    if room.state() == matrix_sdk::RoomState::Invited && (**room).latest_event().is_none() {
+        let _ = room
+            .update_and_save_room_info(|info| (info, R::MEMBERSHIP))
+            .await;
+    }
+}
 
 /// What fetching a room's preview needs, so that the room list can do it by
 /// itself.

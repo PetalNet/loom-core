@@ -487,9 +487,16 @@ impl LoomClient {
             info.mark_as_left();
             info.mark_state_partially_synced();
             info.mark_members_missing();
+            info.set_latest_event(Default::default());
             (info, RoomInfoNotableUpdateReasons::MEMBERSHIP)
         })
         .await?;
+        // The SDK dates an invite only where it has no other in memory: a
+        // later one would keep this one's time.
+        if let Some(latest) = self.client.latest_events().await {
+            latest.forget_room(room.room_id()).await;
+            let _ = latest.listen_to_room(room.room_id()).await;
+        }
         self.room_changed(room);
         let _ = matrix_sdk_common::timeout::timeout(self.forget(room), crate::GOODBYE).await;
         self.room_changed(room);
@@ -1714,6 +1721,53 @@ pub(crate) mod tests {
         sync(&server, &client, rooms).await;
         let (party, _keep) = caches.room(party()).await.unwrap();
         assert!(!party.events().await.unwrap().is_empty());
+    }
+
+    /// A later invite to a room that was declined is as new as any other: it
+    /// has the time it came at, and not the first one's.
+    #[tokio::test]
+    async fn a_second_invite_has_a_time_of_its_own() {
+        let (server, client, loom) = with_an_open("invite", PARTY).await;
+        answers(&server, "leave", 200).await;
+        answers(&server, "forget", 200).await;
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        loom.subscribe_rooms_until(Default::default(), move |rooms| tx.send(rooms).is_ok())
+            .await
+            .unwrap();
+        let mut dated = async |id: &str, since: u64| {
+            let wait = std::time::Duration::from_secs(10);
+            tokio::time::timeout(wait, async {
+                loop {
+                    let rooms = rx.recv().await.unwrap();
+                    let party = rooms.iter().find(|r| r.id == id);
+                    if party.is_some_and(|r| r.last_ts.is_some_and(|ts| ts >= since)) {
+                        break;
+                    }
+                }
+            })
+            .await
+            .expect("the invite has no time of its own");
+        };
+        let me = client.user_id().unwrap().to_string();
+        let invited = |id: &str| {
+            json!({"invite": {id: {"invite_state": {"events": [
+            {"type": "m.room.member", "state_key": me, "sender": "@mallory:else.test",
+             "content": {"membership": "invite"}}]}}}})
+        };
+        sync(&server, &client, invited(PARTY)).await;
+        dated(PARTY, 1).await;
+        loom.decline_invite(PARTY).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        let then = crate::now_ms();
+        sync(&server, &client, invited(PARTY)).await;
+        dated(PARTY, then).await;
+        // The first invite to a room comes before the SDK listens to it.
+        const NEW: &str = "!new:else.test";
+        sync(&server, &client, invited(NEW)).await;
+        let id = matrix_sdk::ruma::RoomId::parse(NEW).unwrap();
+        loom.room_changed(&client.get_room(&id).unwrap());
+        dated(NEW, then).await;
+        loom.stop().await;
     }
 
     /// Its screen stays open when sync takes the invite away, and has to be
