@@ -66,22 +66,9 @@ pub struct RoomDetails {
     /// while it is not known whether the room is encrypted.
     pub can_encrypt: bool,
     /// Who keeps `can_encrypt` from being true, when that is only because
-    /// their ID looks like a bridge's bot. As [`plain_id`] writes it.
+    /// their ID looks like a bridge's bot. As [`shown_id`](crate::pins::shown_id)
+    /// writes it.
     pub bridge_bot: Option<String>,
-}
-
-/// All of a user ID, safe to draw: whoever made it chose the characters, so
-/// any that is not visible ASCII is written as its number.
-fn plain_id(id: &str) -> String {
-    id.chars()
-        .flat_map(|c| {
-            let plain = c.is_ascii_graphic();
-            plain
-                .then_some(c)
-                .into_iter()
-                .chain((!plain).then(|| c.escape_unicode()).into_iter().flatten())
-        })
-        .collect()
 }
 
 /// A topic as plain text that is safe to draw: [`clean_text`], at most
@@ -229,7 +216,7 @@ impl LoomClient {
         } else {
             match bridge_signs(&room).await {
                 Ok(BridgeSigns::None) => details.can_encrypt = true,
-                Ok(BridgeSigns::Name(id)) => details.bridge_bot = Some(plain_id(&id)),
+                Ok(BridgeSigns::Name(id)) => details.bridge_bot = Some(crate::pins::shown_id(&id)),
                 Ok(BridgeSigns::Claim) | Err(_) => {}
             }
         }
@@ -1287,8 +1274,14 @@ pub(crate) mod tests {
         assert_eq!(blamed(vec![bot(), claims], 50).await, None);
         // Nothing in it can hide or turn round the rest.
         assert_eq!(
-            super::plain_id("@\u{202e}bridge \u{200b}é:example.org"),
-            "@\\u{202e}bridge\\u{20}\\u{200b}\\u{e9}:example.org"
+            blamed(
+                vec![with("@\u{202e}\\_bridgebot:example.org", "join", json!({}))],
+                50
+            )
+            .await
+            .as_deref(),
+            // The backslash too: else another ID could be spelled like it.
+            Some("@\\u{202e}\\u{5c}_bridgebot:example.org")
         );
     }
 
