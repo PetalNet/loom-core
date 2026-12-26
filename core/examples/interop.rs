@@ -65,6 +65,15 @@ async fn run() -> Result<()> {
     if sections.is_empty() {
         sections = SECTIONS.iter().map(|s| (*s).to_owned()).collect();
     }
+    let closed = async {
+        let raw = world.raw(String::new());
+        let refused = raw.register("stranger", &secret()).await;
+        ensure!(refused.is_err(), "anyone who reaches the server can");
+        Ok(())
+    };
+    world
+        .check("-", "a stranger cannot make an account", closed)
+        .await;
     for section in &sections {
         println!("== {section}");
         let done = match section.as_str() {
@@ -135,6 +144,8 @@ fn text(body: &str) -> Value {
 /// The server, the other client, and what has been found.
 struct World {
     url: String,
+    /// What the server makes accounts for.
+    secret: String,
     dir: PathBuf,
     http: reqwest::Client,
     mate: Mate,
@@ -154,6 +165,7 @@ impl World {
         rand::thread_rng().fill_bytes(&mut run);
         Ok(Self {
             url,
+            secret: std::env::var("INTEROP_SECRET")?,
             mate: Mate::start(&dir.join("mate"))?,
             dir,
             http: reqwest::Client::new(),
@@ -207,23 +219,26 @@ impl World {
         }
     }
 
+    fn raw(&self, id: String) -> Raw {
+        Raw {
+            http: self.http.clone(),
+            url: self.url.clone(),
+            token: String::new(),
+            id,
+        }
+    }
+
     /// A new account called `name`.
     async fn person(&self, name: &str) -> Result<Person> {
         let n = self.people.fetch_add(1, Ordering::SeqCst);
         let user = format!("{}-{}{n}", name.to_lowercase(), self.run);
         let password = secret();
-        let mut raw = Raw {
-            http: self.http.clone(),
-            url: self.url.clone(),
-            token: String::new(),
-            id: format!("@{user}:{SERVER}"),
-        };
-        let made = raw
-            .call(
-                "POST",
-                "v3/register",
-                json!({"username": user, "password": password, "auth": {"type": "m.login.dummy"},
-                       "initial_device_display_name": "raw"}),
+        let mut raw = self.raw(format!("@{user}:{SERVER}"));
+        let made = self
+            .mate
+            .ask(
+                "register",
+                json!({"server": self.url, "secret": self.secret, "user": user, "password": password}),
             )
             .await?;
         raw.token = made["access_token"].as_str().context("a token")?.to_owned();
@@ -307,6 +322,12 @@ impl Raw {
             answer["error"]
         );
         Ok(answer)
+    }
+
+    async fn register(&self, user: &str, password: &str) -> Result<Value> {
+        let body = json!({"username": user, "password": password, "auth": {"type": "m.login.dummy"},
+                          "initial_device_display_name": "raw"});
+        self.call("POST", "v3/register", body).await
     }
 
     async fn get(&self, path: &str) -> Result<Value> {

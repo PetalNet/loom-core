@@ -4,15 +4,16 @@
 name: loom-interop
 services:
   synapse:
-    image: ghcr.io/element-hq/synapse:v1.167.1
+    image: ghcr.io/element-hq/synapse:v1.167.1@sha256:7349ce7195d8154b9aa1ba683cbae695d94b8eae172819bd3b372b94f2eb0550
     environment:
       HOMESERVER: ${INTEROP_CONFIG:?use interop.sh}
       PRESENCE: "presence: { enabled: ${INTEROP_PRESENCE:-true} }"
+      SECRET: "registration_shared_secret: ${INTEROP_SECRET:?use interop.sh}"
     entrypoint:
       - sh
       - -c
       - |
-        printf '%s\n%s\n' "$$HOMESERVER" "$$PRESENCE" > /homeserver.yaml
+        printf '%s\n%s\n%s\n' "$$HOMESERVER" "$$PRESENCE" "$$SECRET" > /homeserver.yaml
         python -m synapse.app.homeserver -c /homeserver.yaml --generate-keys &&
         exec python -m synapse.app.homeserver -c /homeserver.yaml
     ports:

@@ -10,11 +10,16 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha1"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"slices"
 	"sync"
@@ -37,6 +42,7 @@ type request struct {
 	Server   string          `json:"server"`
 	User     string          `json:"user"`
 	Password string          `json:"password"`
+	Secret   string          `json:"secret"`
 	Room     string          `json:"room"`
 	Type     string          `json:"type"`
 	Content  json.RawMessage `json:"content"`
@@ -130,6 +136,45 @@ func (d *device) keep(_ context.Context, evt *event.Event) {
 		return
 	}
 	d.events[evt.ID] = raw
+}
+
+// register makes an account as Synapse's register_new_matrix_user does, with
+// the server's shared secret. The answer has its first device's token.
+func register(ctx context.Context, r *request) (map[string]any, error) {
+	ask := func(method string, body any) (map[string]any, error) {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			return nil, err
+		}
+		req, err := http.NewRequestWithContext(ctx, method, r.Server+"/_synapse/admin/v1/register", bytes.NewReader(raw))
+		if err != nil {
+			return nil, err
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		defer resp.Body.Close()
+		var answer map[string]any
+		if err = json.NewDecoder(resp.Body).Decode(&answer); err != nil {
+			return nil, err
+		}
+		if resp.StatusCode != http.StatusOK {
+			return nil, fmt.Errorf("register: %s %v", resp.Status, answer["error"])
+		}
+		return answer, nil
+	}
+	first, err := ask(http.MethodGet, nil)
+	if err != nil {
+		return nil, err
+	}
+	nonce, _ := first["nonce"].(string)
+	mac := hmac.New(sha1.New, []byte(r.Secret))
+	fmt.Fprintf(mac, "%s\x00%s\x00%s\x00notadmin", nonce, r.User, r.Password)
+	return ask(http.MethodPost, map[string]any{
+		"nonce": nonce, "username": r.User, "password": r.Password, "admin": false,
+		"mac": hex.EncodeToString(mac.Sum(nil)),
+	})
 }
 
 func login(ctx context.Context, r *request) (*device, error) {
@@ -393,6 +438,11 @@ func main() {
 			continue
 		}
 		go func() {
+			if r.Do == "register" {
+				made, err := register(ctx, r)
+				answer(r, made, err)
+				return
+			}
 			if r.Do == "login" {
 				d, err := login(ctx, r)
 				if err != nil {

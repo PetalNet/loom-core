@@ -25,8 +25,15 @@ port() {
   cat "$out/port"
 }
 
+new_secret() {
+  # Only for whoever may read this folder, and gone with `down`.
+  rm -f "$out/secret"
+  (umask 077 && node -p 'require("crypto").randomBytes(32).toString("hex")' > "$out/secret")
+}
+
 compose() {
-  INTEROP_PORT=$(port) INTEROP_CONFIG=$(cat "$here/homeserver.yaml") INTEROP_PRESENCE=$presence \
+  INTEROP_SECRET=$(cat "$out/secret" 2>/dev/null || echo none) \
+    INTEROP_PORT=$(port) INTEROP_CONFIG=$(cat "$here/homeserver.yaml") INTEROP_PRESENCE=$presence \
     docker compose -f "$here/compose.yaml" "$@"
 }
 
@@ -47,9 +54,12 @@ native_up() {
   synapse=$out/synapse/bin/python
   [ -x "$synapse" ] || { echo "no Synapse in $out/synapse, see README.md" >&2; exit 1; }
   mkdir -p "$out/data"
+  rm -f "$out/homeserver.yaml"
+  (umask 077 && : > "$out/homeserver.yaml")
   sed -e "s#/data#$out/data#" -e "s/port: 8008/port: $(port)/" -e 's/0\.0\.0\.0/127.0.0.1/' \
-    "$here/homeserver.yaml" > "$out/homeserver.yaml"
+    "$here/homeserver.yaml" >> "$out/homeserver.yaml"
   echo "presence: { enabled: $presence }" >> "$out/homeserver.yaml"
+  echo "registration_shared_secret: $(cat "$out/secret")" >> "$out/homeserver.yaml"
   "$synapse" -m synapse.app.homeserver -c "$out/homeserver.yaml" --generate-keys
   nohup "$synapse" -m synapse.app.homeserver -c "$out/homeserver.yaml" >> "$out/synapse.log" 2>&1 &
   pid=$!
@@ -66,6 +76,7 @@ native_up() {
 
 up() {
   [ "${1:-}" = --no-presence ] && presence=false
+  new_secret
   if [ -n "$native" ]; then native_up; else compose up -d --force-recreate --quiet-pull; fi
   url=http://127.0.0.1:$(port)
   for _ in $(seq 60); do
@@ -88,13 +99,14 @@ case "${1:-}" in
     shift
     (cd "$here/mate" && go build -o "$out/mate" .)
     export INTEROP_URL="http://127.0.0.1:$(port)" INTEROP_DIR="$out"
+    INTEROP_SECRET=$(cat "$out/secret") && export INTEROP_SECRET
     # INTEROP_CARGO: another way to call cargo, as from a build queue.
     ${INTEROP_CARGO:-cargo} run --locked -p loom-core --example interop -- "$@"
     ;;
   logs) logs ;;
   down)
     if [ -n "$native" ]; then native_down; else compose down --volumes --remove-orphans; fi
-    rm -rf "$out/port" "$out/data" "$out/devices" "$out/homeserver.yaml" "$out/synapse.log"
+    rm -rf "$out/port" "$out/secret" "$out/data" "$out/devices" "$out/homeserver.yaml" "$out/synapse.log"
     ;;
   *) sed -n '2,10s/^# \{0,1\}//p' "$0"; exit 2 ;;
 esac

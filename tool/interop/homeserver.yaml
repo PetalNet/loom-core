@@ -1,5 +1,6 @@
-# The throwaway homeserver of tool/interop. Open to anyone who can reach it,
-# which is this computer only: never use this for a real one.
+# The throwaway homeserver of tool/interop, for this computer only: never use
+# this for a real one. interop.sh adds the port, presence and the secret that
+# accounts are made with, a new one at each start.
 server_name: interop.test
 public_baseurl: http://127.0.0.1/
 report_stats: false
@@ -22,8 +23,7 @@ federation_domain_whitelist: []
 trusted_key_servers: []
 suppress_key_server_warning: true
 
-enable_registration: true
-enable_registration_without_verification: true
+enable_registration: false
 enable_authenticated_media: true
 url_preview_enabled: false
 max_upload_size: 50M
