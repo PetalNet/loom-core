@@ -69,7 +69,7 @@ void main() {
   });
 
   test("your replies join the line; a crossing reply keeps its quote", () {
-    // Parker's chat: you reply to yourself past one of your own messages,
+    // In a chat of two, you reply to yourself past one of your own messages,
     // then they reply to that reply and to your middle message. Your reply
     // joins the line (Eli 12-09: the line is the only reply marker) and
     // theirs carries on from it; the later one would cross your middle

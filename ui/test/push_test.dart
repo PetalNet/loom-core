@@ -41,7 +41,7 @@ void main() {
     check(stack(once, m(2)).length).equals(3);
   });
 
-  // Eli got Loom notifications twice: an old endpoint's pusher, or a
+  // Notifications came twice: an old endpoint's pusher, or a
   // redelivery, pushes the same event again.
   test("an event already notified is not notified again", () {
     final List<String> seen = notified([], r"$a")!;

@@ -69,7 +69,7 @@ void main() {
   });
 
   testWidgets("an open room listens for notifications once", (t) async {
-    // Eli got every notification twice: the room's route stacks a second
+    // Every notification came twice: the room's route stacks a second
     // home page under it, and each listened for messages to notify about.
     final session = _Listeners();
     final String room = session.book.contacts.first.routes.first.roomId;

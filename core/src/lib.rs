@@ -6704,7 +6704,7 @@ async fn bridge_accounts(client: &Client) -> serde_json::Value {
 }
 
 /// Who a room is with, for the inbox and notifications alike: the SDK alone
-/// counts bridge bots and ghosts as people ("Parker, and 2 others") and
+/// counts bridge bots and ghosts as people ("Petra, and 2 others") and
 /// misses DMs that only the bridge declares.
 struct Identity {
     name: String,
@@ -12036,7 +12036,7 @@ mod tests {
     #[cfg(not(target_family = "wasm"))]
     #[tokio::test]
     /// A room m.direct lists with more than two real people is a group, as
-    /// Beeper shows it (Parker's "Janet" room); a bridged DM whose extra
+    /// Beeper shows it; a bridged DM whose extra
     /// members are only its bot and a service relay stays a DM.
     async fn direct_rooms_with_more_people_are_groups() {
         use matrix_sdk::test_utils::mocks::MatrixMockServer;
@@ -12056,7 +12056,7 @@ mod tests {
         };
         let group = vec![
             member(&me, json!({})),
-            member("@janet:mx.test", json!({})),
+            member("@noor:mx.test", json!({})),
             member("@emre:mx.test", json!({})),
             member("@petra:mx.test", json!({})),
         ];
@@ -12084,11 +12084,11 @@ mod tests {
                 200,
                 json!({"next_batch": "s1",
                 "account_data": {"events": [{"type": "m.direct", "content": {
-                    "@janet:mx.test": ["!janet:mx.test"],
+                    "@noor:mx.test": ["!noor:mx.test"],
                     "@whatsapp_123:beeper.local": ["!wa:beeper.local"],
                     "@ines:mx.test": ["!ines:mx.test"]}}]},
                 "rooms": {"join": {
-                    "!janet:mx.test": room(group),
+                    "!noor:mx.test": room(group),
                     "!wa:beeper.local": room(bridged),
                     "!ines:mx.test": room(pair),
                 }}}),
@@ -12098,18 +12098,18 @@ mod tests {
         client.sync_once(Default::default()).await.unwrap();
         let mut direct = std::collections::HashMap::new();
         let mut partner = std::collections::HashMap::new();
-        for id in ["!janet:mx.test", "!wa:beeper.local", "!ines:mx.test"] {
+        for id in ["!noor:mx.test", "!wa:beeper.local", "!ines:mx.test"] {
             let row = super::summarize(&loom.room(id).unwrap(), &serde_json::Value::Null).await;
             direct.insert(id, row.is_direct);
             partner.insert(id, row.dm_user);
         }
-        assert_eq!(partner["!janet:mx.test"], None, "a group has no partner");
+        assert_eq!(partner["!noor:mx.test"], None, "a group has no partner");
         assert_eq!(
             partner["!wa:beeper.local"].as_deref(),
             Some("@whatsapp_123:beeper.local")
         );
         assert_eq!(partner["!ines:mx.test"].as_deref(), Some("@ines:mx.test"));
-        assert!(!direct["!janet:mx.test"], "three other people: a group");
+        assert!(!direct["!noor:mx.test"], "three other people: a group");
         assert!(
             direct["!wa:beeper.local"],
             "only a bot and a relay besides the peer: still a DM"

@@ -14,8 +14,8 @@ void main() {
   });
 
   test("a pill shows the name before a bot's status, else the localpart", () {
-    check(mentionLabel("Janet | 🟢 87% weekly left", "@janet:beeper.com"))
-        .equals("Janet");
+    check(mentionLabel("Noor | 🟢 87% weekly left", "@noor:beeper.com"))
+        .equals("Noor");
     check(mentionLabel("Ann Lee", "@annlee:y.net")).equals("Ann Lee");
     check(mentionLabel(" | away", "@sam:x.org")).equals("sam");
   });
@@ -35,9 +35,9 @@ void main() {
 
   test("pills send as links, take one character, and unknown ones drop", () {
     final draft = MentionController(pill: (_) => const SizedBox());
-    final String janet = draft.add((
-      userId: "@janet:beeper.com",
-      label: "Janet",
+    final String noor = draft.add((
+      userId: "@noor:beeper.com",
+      label: "Noor",
       avatar: null,
     ));
     final String ops = draft.add((
@@ -45,10 +45,10 @@ void main() {
       label: "[Ops] Sam",
       avatar: null,
     ));
-    check(janet.length).equals(1);
-    check(janet).not((it) => it.equals(ops));
-    check(draft.toMarkdown("hey $janet and $ops, \uE7FF bye")).equals(
-      "hey [Janet](https://matrix.to/#/@janet:beeper.com) and "
+    check(noor.length).equals(1);
+    check(noor).not((it) => it.equals(ops));
+    check(draft.toMarkdown("hey $noor and $ops, \uE7FF bye")).equals(
+      "hey [Noor](https://matrix.to/#/@noor:beeper.com) and "
       "[Ops Sam](https://matrix.to/#/@sam:x.org),  bye",
     );
     check(draft.toMarkdown("no one")).equals("no one");

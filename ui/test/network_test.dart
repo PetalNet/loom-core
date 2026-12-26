@@ -255,9 +255,9 @@ void main() {
     );
     // Newest first, as the inbox lists them.
     final List<RoomSummary> rooms = [
-      room("!janet:x", 0.9),
+      room("!noor:x", 0.9),
       room("!new:x", null),
-      room("!elisha:x", 0.1),
+      room("!ansel:x", 0.1),
       room("!notes:x", 0.2),
       room("!weather:x", 0.5),
       room("!theo:x", 0.75),
@@ -267,11 +267,11 @@ void main() {
       for (final r in rooms) r.id: r,
     });
     check(sorted.map((r) => r.latest.roomId)).deepEquals([
-      "!elisha:x",
+      "!ansel:x",
       "!notes:x",
       "!weather:x",
       "!theo:x",
-      "!janet:x",
+      "!noor:x",
       "!new:x",
     ]);
   });
