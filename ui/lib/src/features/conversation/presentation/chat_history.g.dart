@@ -89,7 +89,7 @@ final class ChatHistoryProvider
   }
 }
 
-String _$chatHistoryHash() => r'b647a61dd2cf0efd5d1560b7d05baf062f0761e1';
+String _$chatHistoryHash() => r'a09dc36be61ab1b7b51ee300b3aee9dce26fd832';
 
 /// The open chat's timeline as it scrolls: paging, jumps, the unread pill,
 /// and holding still what is being read.

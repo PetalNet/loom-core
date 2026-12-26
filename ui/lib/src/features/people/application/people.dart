@@ -26,7 +26,7 @@ Map<String, String>? sharedPhotos(Ref ref, String personId) => null;
 
 /// A room's name everywhere Loom shows one (inbox row, chat header,
 /// notification title): the name of the person or chat the inbox lists it
-/// under, so a bridged DM reads "Parker", never the SDK's computed "parker
+/// under, so a bridged DM reads "Petra", never the SDK's computed "petra
 /// and 2 others" that counts bridge bots. Null until the room list has it.
 @riverpod
 String? roomName(Ref ref, LoomSession session, String roomId) =>

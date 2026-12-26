@@ -112,8 +112,8 @@ TimelineReaders timelineReaders(
   final bool direct = person != null && groupRooms.isEmpty;
   // Readers' names and photos come from the room's members (#34), in DMs
   // too: bridge bots and service accounts send receipts, and a DM would
-  // otherwise name each of them after the person ("Seen by Parker and
-  // Parker", Eli 12-08). Once the members are known, only they count.
+  // otherwise name each of them after the person ("Seen by Petra and
+  // Petra", Eli 12-08). Once the members are known, only they count.
   final Map<(String, String), List<ReadReceipt>> facesAt = seenAt(
     list,
     groupRooms: groupRooms.unlockView,

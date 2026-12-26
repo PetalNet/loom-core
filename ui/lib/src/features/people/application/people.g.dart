@@ -112,7 +112,7 @@ final class SharedPhotosFamily extends $Family
 
 /// A room's name everywhere Loom shows one (inbox row, chat header,
 /// notification title): the name of the person or chat the inbox lists it
-/// under, so a bridged DM reads "Parker", never the SDK's computed "parker
+/// under, so a bridged DM reads "Petra", never the SDK's computed "petra
 /// and 2 others" that counts bridge bots. Null until the room list has it.
 
 @ProviderFor(roomName)
@@ -120,7 +120,7 @@ final roomNameProvider = RoomNameFamily._();
 
 /// A room's name everywhere Loom shows one (inbox row, chat header,
 /// notification title): the name of the person or chat the inbox lists it
-/// under, so a bridged DM reads "Parker", never the SDK's computed "parker
+/// under, so a bridged DM reads "Petra", never the SDK's computed "petra
 /// and 2 others" that counts bridge bots. Null until the room list has it.
 
 final class RoomNameProvider
@@ -128,7 +128,7 @@ final class RoomNameProvider
     with $Provider<String?> {
   /// A room's name everywhere Loom shows one (inbox row, chat header,
   /// notification title): the name of the person or chat the inbox lists it
-  /// under, so a bridged DM reads "Parker", never the SDK's computed "parker
+  /// under, so a bridged DM reads "Petra", never the SDK's computed "petra
   /// and 2 others" that counts bridge bots. Null until the room list has it.
   RoomNameProvider._({
     required RoomNameFamily super.from,
@@ -185,7 +185,7 @@ String _$roomNameHash() => r'ebe8c3c4baeaaab709595ee3103efef64cf05526';
 
 /// A room's name everywhere Loom shows one (inbox row, chat header,
 /// notification title): the name of the person or chat the inbox lists it
-/// under, so a bridged DM reads "Parker", never the SDK's computed "parker
+/// under, so a bridged DM reads "Petra", never the SDK's computed "petra
 /// and 2 others" that counts bridge bots. Null until the room list has it.
 
 final class RoomNameFamily extends $Family
@@ -201,7 +201,7 @@ final class RoomNameFamily extends $Family
 
   /// A room's name everywhere Loom shows one (inbox row, chat header,
   /// notification title): the name of the person or chat the inbox lists it
-  /// under, so a bridged DM reads "Parker", never the SDK's computed "parker
+  /// under, so a bridged DM reads "Petra", never the SDK's computed "petra
   /// and 2 others" that counts bridge bots. Null until the room list has it.
 
   RoomNameProvider call(LoomSession session, String roomId) =>

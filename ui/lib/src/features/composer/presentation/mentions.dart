@@ -30,7 +30,7 @@ bool roomMentionMatches(String q) {
 }
 
 /// The name a pill shows: the display name up to " | ", where bots put a
-/// status ("Janet | 🟢 87% weekly left"), else the user ID's localpart.
+/// status ("Ops bot | 🟢 87% weekly left"), else the user ID's localpart.
 String mentionLabel(String name, String userId) {
   final String short = name.split(" | ").first.trim();
   return short.isNotEmpty ? short : formatSenderId(userId);
