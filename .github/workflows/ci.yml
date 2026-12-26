@@ -129,6 +129,18 @@ jobs:
           flutter pub get --enforce-lockfile
           flutter analyze
 
+      # Generated Dart is committed. Fail when its source changed and it was
+      # not made again.
+      - name: Check generated Dart is current
+        working-directory: ui
+        run: |
+          dart run build_runner build
+          git add --intent-to-add -- lib
+          git diff --exit-code --stat -- '*.g.dart' '*.freezed.dart' || {
+            echo "::error::Run 'dart run build_runner build' in ui/ and commit what changes."
+            exit 1
+          }
+
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 60
