@@ -1996,6 +1996,85 @@ mod tests {
         loom.stop().await;
     }
 
+    /// A lost preview that cannot be fetched is asked for once more, when a
+    /// later sync says the server is there, and not over and over.
+    #[tokio::test]
+    async fn a_lost_preview_that_could_not_be_fetched_is_asked_for_once_more() {
+        use std::time::Duration;
+        use wiremock::{Mock, ResponseTemplate, matchers::path_regex};
+        for back in [true, false] {
+            let server = crate::tests::own_server().await;
+            let client = server.client_builder().build().await;
+            let loom = LoomClient::new(client.clone(), std::env::temp_dir());
+            two_unread_rooms(&server, &loom).await;
+            let mixed = "!mixed:loom.test";
+            let refused = ResponseTemplate::new(400)
+                .set_body_json(json!({"errcode": "M_UNKNOWN", "error": "no"}));
+            let failing = Mock::given(path_regex("mixed.*/messages$"))
+                .respond_with(refused)
+                .mount_as_scoped(server.server())
+                .await;
+            let (tx, mut rows) = tokio::sync::mpsc::unbounded_channel();
+            loom.subscribe_rooms(move |all| {
+                let row = all.into_iter().find(|r| r.id == mixed);
+                let _ = tx.send(row.and_then(|r| r.last_message));
+            })
+            .await
+            .unwrap();
+            let wait = Duration::from_secs(5);
+            let mut until = async |want: Option<&str>| {
+                tokio::time::timeout(wait, async {
+                    while rows.recv().await.unwrap().as_deref() != want {}
+                })
+                .await
+                .unwrap_or_else(|_| panic!("the row never said {want:?}"));
+            };
+            let asked = async || {
+                let all = server.server().received_requests().await.unwrap();
+                all.iter()
+                    .filter(|r| r.url.path().ends_with("/messages"))
+                    .count()
+            };
+            until(Some("hi")).await;
+            let body = json!({"next_batch": "two", "rooms": {"join": {mixed:
+                {"timeline": {"limited": true, "prev_batch": "gap", "events": []}}}}});
+            push(&server, &loom, body).await;
+            until(None).await;
+            tokio::time::timeout(wait, async {
+                while loom.fill.lock().unwrap().failed_at.is_empty() {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            })
+            .await
+            .unwrap();
+            assert_eq!(asked().await, 1);
+            // No sync, no other try.
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            assert_eq!(asked().await, 1);
+            if back {
+                drop(failing);
+                Mock::given(path_regex("mixed.*/messages$"))
+                    .respond_with(
+                        ResponseTemplate::new(200).set_body_json(json!({"start": "gap",
+                        "chunk": [text_event("$m3", "@friend:loom.test", 13)]})),
+                    )
+                    .mount(server.server())
+                    .await;
+                loom.note_synced();
+                until(Some("hi")).await;
+            } else {
+                for _ in 0..3 {
+                    loom.fail();
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    loom.note_synced();
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+                assert_eq!(asked().await, 2);
+            }
+            loom.stop().await;
+        }
+    }
+
     /// Waits until the SDK has none of the room's messages.
     async fn emptied(client: &matrix_sdk::Client, room: &matrix_sdk::ruma::RoomId) {
         let caches = client.event_cache().unwrap();

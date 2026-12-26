@@ -2749,13 +2749,35 @@ impl LoomClient {
         // for one soon.
         let (lose, lost) = tokio::sync::mpsc::unbounded_channel::<matrix_sdk::Room>();
         let previews = self.previews();
+        let state = self.sync_state.clone();
+        let synced_at = self.synced_at.clone();
         self.spawn_subscription(stop.clone(), async move {
             let lost = futures_util::stream::unfold(lost, |mut lost| async {
                 Some((lost.recv().await?, lost))
             });
-            let previews = &previews;
-            lost.for_each_concurrent(FILL_CONCURRENCY, |room| async move {
-                let _ = previews.fill(&room).await;
+            let slots = tokio::sync::Semaphore::new(FILL_CONCURRENCY);
+            let (previews, state, synced_at, slots) = (&previews, &state, &synced_at, &slots);
+            lost.for_each_concurrent(None, |room| async move {
+                let fill = async || {
+                    let _slot = slots.acquire().await;
+                    let _ = previews.fill(&room).await;
+                };
+                fill().await;
+                if !previews.failed(room.room_id()) {
+                    return;
+                }
+                // Once more after a sync asked for later went well, and then
+                // no more by itself. Waiting takes no other room's turn.
+                let failed = now_ms();
+                let back = |s: &String| {
+                    s == "synced" && synced_at.load(std::sync::atomic::Ordering::SeqCst) >= failed
+                };
+                if state.subscribe().wait_for(back).await.is_ok() && previews.failed(room.room_id())
+                {
+                    let id = room.room_id();
+                    previews.fill.lock().unwrap().failed_at.remove(id);
+                    fill().await;
+                }
             })
             .await;
         });
@@ -6281,6 +6303,12 @@ struct Previews {
 }
 
 impl Previews {
+    /// Whether the room's lost preview was asked for, without an answer.
+    fn failed(&self, id: &matrix_sdk::ruma::RoomId) -> bool {
+        let fill = self.fill.lock().unwrap();
+        fill.lost.contains(id) && fill.failed_at.contains_key(id)
+    }
+
     /// For a room with no previewable latest event, or whose unread count
     /// nothing here explains (see [`unread_is_old`]), fetches its newest
     /// events once so the room list gets a preview and time without the
