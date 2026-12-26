@@ -169,8 +169,9 @@ impl LoomClient {
 
     /// The chat with the bot `user_id` alone: the one this account has, an
     /// encrypted one before any other, or else a new encrypted one the bot is
-    /// invited to. An unencrypted chat that people outside it could come to
-    /// read is passed over.
+    /// invited to. A bot that left its chat, or turned it down, is invited to
+    /// that one again. An unencrypted chat that people outside it could come
+    /// to read is passed over.
     /// Unlike [`Self::start_direct_chat`] it takes up an unencrypted chat,
     /// since many bridges have no encryption and a second chat would get no
     /// answer; whoever shows it says that it is not encrypted.
@@ -205,7 +206,7 @@ impl LoomClient {
         let id = self.direct_chat(user_id, true).await?;
         ensure!(
             self.only_bot_in(&id, user_id).await?,
-            "someone else is in the chat with the bot"
+            "the bot is not in the chat, or not alone in it; try again"
         );
         Ok(id)
     }
@@ -859,6 +860,105 @@ mod tests {
 
             assert_eq!(loom.bot_chat(BOT).await.unwrap(), ROOM);
             assert!(created.lock().unwrap().is_empty(), "no second room");
+        }
+    }
+
+    /// Takes every invitation to a room, and keeps it by room. Whoever is
+    /// invited turns it down at once.
+    async fn invites(server: &MatrixMockServer) -> Arc<Mutex<Vec<(String, Value)>>> {
+        let bodies = Arc::<Mutex<Vec<(String, Value)>>>::default();
+        let seen = bodies.clone();
+        Mock::given(method("POST"))
+            .and(path_regex(r"/rooms/[^/]+/invite$"))
+            .respond_with(move |req: &Request| {
+                let room = req.url.path().split('/').rev().nth(1).unwrap().to_owned();
+                seen.lock().unwrap().push((
+                    room.replace("%21", "!").replace("%3A", ":"),
+                    req.body_json().unwrap(),
+                ));
+                ResponseTemplate::new(200).set_body_json(json!({}))
+            })
+            .mount(server.server())
+            .await;
+        bodies
+    }
+
+    /// The bot turned the invitation down, or left later: it is asked back
+    /// to the chat there is, however often that is tried.
+    #[tokio::test]
+    async fn a_bot_that_left_is_invited_again_and_gets_no_second_chat() {
+        for encrypted in [true, false] {
+            let server = MatrixMockServer::new().await;
+            if !encrypted {
+                server.mock_room_state_encryption().plain().mount().await;
+                access(&server, Some("invite"), Some("shared")).await;
+            }
+            let direct = json!({"type": "m.direct", "content": {BOT: [ROOM]}});
+            let mut state = vec![member(BOT, "leave")];
+            state.extend(encrypted.then(encryption));
+            let gone = [member(BOT, "leave")];
+            let (_, loom) = account(&server, state, &gone, vec![direct]).await;
+            let created = creates(&server).await;
+            let invited = invites(&server).await;
+
+            for tap in 1..=2 {
+                // It is not in the chat yet, so there is none to open.
+                assert!(loom.bot_chat(BOT).await.is_err());
+                assert_eq!(invited.lock().unwrap().len(), tap);
+            }
+            assert!(created.lock().unwrap().is_empty(), "no second room");
+            for (room, body) in invited.lock().unwrap().iter() {
+                assert_eq!(room, ROOM);
+                assert_eq!(body["user_id"], BOT);
+            }
+
+            // This time it stays.
+            Mock::given(method("GET"))
+                .and(path_regex(r"/rooms/[^/]+/members$"))
+                .and(move |_: &Request| invited.lock().unwrap().len() > 2)
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({"chunk": [
+                    member(BOT, "invite"), member("@example:localhost", "join"),
+                ]})))
+                .with_priority(1)
+                .mount(server.server())
+                .await;
+            assert_eq!(loom.bot_chat(BOT).await.unwrap(), ROOM);
+            assert!(created.lock().unwrap().is_empty(), "no second room");
+        }
+    }
+
+    /// A chat the bot is not asked back to: someone else is in it, people
+    /// outside it could read it, or the server does not let this account.
+    #[tokio::test]
+    async fn a_bot_is_not_invited_to_a_chat_that_is_not_its_own() {
+        let third = member("@mallory:far.test", "join");
+        for (there, rule, refused) in [
+            (vec![member(BOT, "leave"), third], "invite", false),
+            (vec![member(BOT, "leave")], "public", false),
+            (vec![member(BOT, "leave")], "invite", true),
+        ] {
+            let server = MatrixMockServer::new().await;
+            server.mock_room_state_encryption().plain().mount().await;
+            access(&server, Some(rule), Some("shared")).await;
+            let direct = json!({"type": "m.direct", "content": {BOT: [ROOM]}});
+            let (_, loom) = account(&server, there.clone(), &there, vec![direct]).await;
+            let created = creates(&server).await;
+            if refused {
+                Mock::given(method("POST"))
+                    .and(path_regex(r"/rooms/[^/]+/invite$"))
+                    .respond_with(
+                        ResponseTemplate::new(403)
+                            .set_body_json(json!({"errcode": "M_FORBIDDEN", "error": "no"})),
+                    )
+                    .mount(server.server())
+                    .await;
+            }
+            let invited = invites(&server).await;
+
+            let _ = loom.bot_chat(BOT).await;
+
+            assert!(invited.lock().unwrap().is_empty(), "{rule} {refused}");
+            assert_eq!(created.lock().unwrap().len(), 1, "{rule} {refused}");
         }
     }
 

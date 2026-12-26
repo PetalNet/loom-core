@@ -13,7 +13,10 @@ use matrix_sdk::{
     Room, RoomState,
     ruma::{
         OwnedMxcUri, OwnedRoomId, OwnedUserId, RoomId, UserId,
-        api::client::room::create_room::v3::{Request, RoomPreset},
+        api::{
+            client::room::create_room::v3::{Request, RoomPreset},
+            error::ErrorKind,
+        },
         events::{
             InitialStateEvent,
             direct::{DirectEventContent, DirectUserIdentifier},
@@ -188,6 +191,51 @@ impl LoomClient {
         }
     }
 
+    /// Invites `user` to a chat this account had with them and is now alone
+    /// in, an encrypted one before any other, and returns it. None when there
+    /// is no such chat, or none this account may invite them to. An
+    /// unencrypted one that people outside it could come to read is none.
+    async fn invited_back(
+        &self,
+        user: &UserId,
+        started: &[OwnedRoomId],
+    ) -> Result<Option<OwnedRoomId>> {
+        let listed = self.client.get_dm_rooms(user);
+        let rooms = listed.chain(started.iter().filter_map(|id| self.client.get_room(id)));
+        let mut left = Vec::new();
+        for room in rooms {
+            if room.state() != RoomState::Joined || room.is_tombstoned() {
+                continue;
+            }
+            let Ok(here) = crate::members::on_server(&room).await else {
+                bail!("couldn't check who is in your chat with {user}; try again");
+            };
+            let me = room.own_user_id();
+            if !here.unreadable.is_empty() || here.people.iter().any(|(id, _)| id != me) {
+                continue;
+            }
+            let encryption = room.latest_encryption_state().await.sdk()?;
+            ensure!(
+                !encryption.is_unknown(),
+                "couldn't check that your chat with {user} is encrypted; try again"
+            );
+            let plain = !encryption.is_encrypted();
+            if !(plain && self.open_to_others(&room).await?) {
+                left.push((plain, room));
+            }
+        }
+        left.sort_by_key(|(plain, _)| *plain);
+        for (_, room) in left {
+            match room.invite_user_by_id(user).await {
+                Ok(()) => return Ok(Some(room.room_id().to_owned())),
+                // They are banned from it, or this account may not invite.
+                Err(e) if matches!(e.client_api_error_kind(), Some(ErrorKind::Forbidden)) => {}
+                Err(e) => return Err(e).sdk(),
+            }
+        }
+        Ok(None)
+    }
+
     /// Has the account's `m.direct` list `room` as a chat with `user`,
     /// which the SDK tries once as it creates the room, and says nothing of
     /// when it fails. The server is asked before each write: writing again
@@ -351,7 +399,8 @@ impl LoomClient {
     }
 
     /// [`Self::start_direct_chat`]; `guarded` passes over an unencrypted chat
-    /// that people outside it could come to read.
+    /// that people outside it could come to read, and invites `user` back to
+    /// one they left or turned down before it makes another.
     pub(crate) async fn direct_chat(&self, user_id: &str, guarded: bool) -> Result<String> {
         let user = strict_user_id(user_id)?;
         ensure!(
@@ -390,6 +439,9 @@ impl LoomClient {
                 self.listed_direct(id, &user, DIRECT_PATIENCE).await?;
                 return Ok(id.to_string());
             }
+        }
+        if guarded && let Some(id) = self.invited_back(&user, &started).await? {
+            return Ok(id.to_string());
         }
         let (room, left) = self.created_direct(&user, &accounts, &mut started).await?;
         let id = room.room_id().to_owned();
