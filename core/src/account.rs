@@ -1726,6 +1726,79 @@ mod tests {
         loom.stop().await;
     }
 
+    /// A preview kept for want of the message itself goes once that message
+    /// does: hidden for this account, deleted for everyone, or edited.
+    #[tokio::test]
+    async fn a_kept_preview_goes_with_its_message() {
+        for how in ["hidden", "deleted", "edited", "deleted, and forgotten too"] {
+            let server = crate::tests::own_server().await;
+            let client = server.client_builder().build().await;
+            let loom = LoomClient::new(client.clone(), std::env::temp_dir());
+            let friend = "@friend:loom.test";
+            let mut secret = text_event("$m1", friend, 13);
+            secret["content"]["body"] = json!("the code is 1234");
+            let mixed = "!mixed:loom.test";
+            let joined = |events: serde_json::Value| json!({"join": {mixed: {"timeline": {"events": events}}}});
+            let body = json!({"next_batch": "one", "rooms": joined(json!([secret]))});
+            push(&server, &loom, body).await;
+            let (tx, mut rows) = tokio::sync::mpsc::unbounded_channel();
+            loom.subscribe_rooms(move |all| {
+                let _ = tx.send(all.into_iter().next().and_then(|r| r.last_message));
+            })
+            .await
+            .unwrap();
+            let wait = std::time::Duration::from_secs(5);
+            let mut until = async |want: &dyn Fn(Option<&str>) -> bool| {
+                tokio::time::timeout(wait, async {
+                    while !want(rows.recv().await.unwrap().as_deref()) {}
+                })
+                .await
+                .unwrap_or_else(|_| panic!("{how}: the row never changed"));
+            };
+            until(&|now| now == Some("the code is 1234")).await;
+            let id = matrix_sdk::ruma::room_id!("!mixed:loom.test");
+            let caches = client.event_cache().unwrap();
+            let (cache, _keep) = caches.room(id).await.unwrap();
+            caches.clear_all_rooms().await.unwrap();
+            assert!(cache.events().await.unwrap().is_empty());
+            let again = || {
+                let _ = loom.changes.send(crate::Stale {
+                    all: true,
+                    ..Default::default()
+                });
+            };
+            again();
+            until(&|now| now == Some("the code is 1234")).await;
+            let redaction = json!({"type": "m.room.redaction", "sender": friend,
+                "event_id": "$r", "origin_server_ts": 14, "redacts": "$m1",
+                "content": {"redacts": "$m1"}});
+            let edit = json!({"type": "m.room.message", "sender": friend,
+                "event_id": "$e", "origin_server_ts": 14,
+                "content": {"msgtype": "m.text", "body": "* never mind",
+                    "m.new_content": {"msgtype": "m.text", "body": "never mind"},
+                    "m.relates_to": {"rel_type": "m.replace", "event_id": "$m1"}}});
+            match how {
+                "hidden" => loom.hidden.send_modify(|all| {
+                    all.insert("$m1".to_owned());
+                }),
+                _ => {
+                    let event = if how == "edited" { edit } else { redaction };
+                    let body = json!({"next_batch": "two", "rooms": joined(json!([event]))});
+                    push(&server, &loom, body).await;
+                    if how.ends_with("too") {
+                        caches.clear_all_rooms().await.unwrap();
+                    }
+                }
+            }
+            until(&|now| !now.is_some_and(|text| text.contains("1234"))).await;
+            // Nor does a later pass bring it back.
+            caches.clear_all_rooms().await.unwrap();
+            again();
+            until(&|now| !now.is_some_and(|text| text.contains("1234"))).await;
+            loom.stop().await;
+        }
+    }
+
     /// Loom counts an ignored person's unread messages by the SDK's own
     /// rules, or taking them off the SDK's number would leave some or take
     /// other people's.

@@ -511,6 +511,7 @@ impl LoomClient {
         let _ = self.changes.send(Stale {
             all: false,
             rooms: [room.room_id().to_owned()].into(),
+            ..Default::default()
         });
     }
 }

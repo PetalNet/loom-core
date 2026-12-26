@@ -594,6 +594,69 @@ pub enum RecoverySetup {
 struct Stale {
     all: bool,
     rooms: std::collections::HashSet<OwnedRoomId>,
+    /// Messages a sync has deleted or edited: no row keeps what they said.
+    rewritten: std::collections::HashSet<String>,
+    /// Something was missed, so any message may have been.
+    unsure: bool,
+}
+
+impl Stale {
+    fn add(&mut self, more: Self) {
+        self.all |= more.all;
+        self.rooms.extend(more.rooms);
+        self.rewritten.extend(more.rewritten);
+        self.unsure |= more.unsure;
+    }
+
+    fn missed(&mut self) {
+        (self.all, self.unsure) = (true, true);
+    }
+}
+
+/// The message this event deletes for everyone, or edits.
+fn rewrites(e: &matrix_sdk::deserialized_responses::TimelineEvent) -> Option<String> {
+    if let Some(edited) = threads::edited_by(e) {
+        return Some(edited.to_string());
+    }
+    let raw = e.raw();
+    if raw.get_field::<&str>("type").ok()?? != "m.room.redaction" {
+        return None;
+    }
+    // Where it says so depends on the room's version.
+    let content = raw.get_field::<serde_json::Value>("content").ok().flatten();
+    content
+        .and_then(|c| c["redacts"].as_str().map(ToOwned::to_owned))
+        .or_else(|| raw.get_field::<String>("redacts").ok()?)
+}
+
+/// The event a row's preview is of, and the one that is an edit of.
+#[derive(Clone, Default)]
+struct Previewed {
+    id: Option<String>,
+    edited: Option<String>,
+}
+
+impl Previewed {
+    fn of(e: &matrix_sdk::deserialized_responses::TimelineEvent) -> Self {
+        Self {
+            id: e.event_id().map(|id| id.to_string()),
+            edited: threads::edited_by(e).map(|id| id.to_string()),
+        }
+    }
+
+    /// Known, and in none of these.
+    fn outside(&self, gone: &std::collections::HashSet<String>) -> bool {
+        self.id.as_ref().is_some_and(|id| !gone.contains(id))
+            && !self.edited.as_ref().is_some_and(|id| gone.contains(id))
+    }
+}
+
+/// A row as it was, for [`summarize_in`], with the messages that have been
+/// deleted or edited since.
+struct Before<'a> {
+    row: &'a RoomSummary,
+    of: &'a Previewed,
+    rewritten: &'a std::collections::HashSet<String>,
 }
 
 /// Where a /sync response goes once the SDK has it: to whoever watches the
@@ -652,6 +715,7 @@ impl SyncNews {
         let _ = self.drafts.send(None);
         let _ = self.changes.send(Stale {
             all: true,
+            unsure: true,
             ..Default::default()
         });
         *self.seen.lock().unwrap() = token;
@@ -672,6 +736,13 @@ impl SyncNews {
                 .chain(rooms.knocked.keys())
                 .cloned()
                 .collect(),
+            rewritten: rooms
+                .joined
+                .values()
+                .flat_map(|room| &room.timeline.events)
+                .filter_map(rewrites)
+                .collect(),
+            unsure: false,
         };
         if stale.all || !stale.rooms.is_empty() {
             let _ = self.changes.send(stale);
@@ -2672,12 +2743,12 @@ impl LoomClient {
             // first, on global account data, and every few minutes so
             // time-based rules (archiving quiet rooms) catch up.
             // Cache successful latest-event registrations with their rows.
-            let mut rows: HashMap<OwnedRoomId, (RoomSummary, bool)> = HashMap::new();
+            let mut rows: HashMap<OwnedRoomId, (RoomSummary, Previewed, bool)> = HashMap::new();
             let mut full_at = started;
             let mut stale = Stale { all: true, ..Default::default() };
             let mut spaces = Spaces::default();
             loop {
-                let Stale { all, rooms: mut touched } = std::mem::take(&mut stale);
+                let Stale { all, rooms: mut touched, rewritten, unsure } = std::mem::take(&mut stale);
                 if all {
                     full_at = Instant::now();
                     spaces = Spaces::read(&client).await;
@@ -2701,7 +2772,7 @@ impl LoomClient {
                         // and whether others are in it (#42).
                         let before: Vec<_> = rows
                             .iter()
-                            .filter(|(_, (row, _))| names_its_space(row))
+                            .filter(|(_, (row, ..))| names_its_space(row))
                             .map(|(id, _)| (id.clone(), spaces.of(id), spaces.shares(id)))
                             .collect();
                         spaces.refresh(&client, &changed).await;
@@ -2731,10 +2802,10 @@ impl LoomClient {
                 let reads = futures_util::stream::iter(rooms).map(|room| {
                     let id = room.room_id().to_owned();
                     let cached = previous.remove(&id);
-                    let listening = cached.as_ref().is_some_and(|(_, active)| *active);
+                    let listening = cached.as_ref().is_some_and(|(.., active)| *active);
                     let fresh = !all && !touched.contains(&id);
                     let (accounts, muted, hidden) = (&accounts, &muted, &hidden);
-                    let (spaces, unread) = (&spaces, &unread);
+                    let (spaces, unread, rewritten) = (&spaces, &unread, &rewritten);
                     async move {
                         // For an invite the SDK would open a cache, and a
                         // room that has one cannot be forgotten and used
@@ -2747,21 +2818,22 @@ impl LoomClient {
                                 }
                                 None => false,
                             };
-                        let row = match cached {
-                            Some((row, _)) if fresh => row,
+                        let (row, of) = match cached {
+                            Some((row, of, _)) if fresh => (row, of),
                             before => {
-                                let before = before.as_ref().map(|(row, _)| row);
+                                let before = before.as_ref().filter(|_| !unsure);
+                                let before = before.map(|(row, of, _)| Before { row, of, rewritten });
                                 summarize_in(&room, accounts, spaces, muted, hidden, unread, before)
                                     .await
                             }
                         };
-                        (id, row, listening)
+                        (id, row, of, listening)
                     }
                 });
                 let mut out = Vec::new();
                 let mut reads = reads.buffer_unordered(8);
-                while let Some((id, mut row, listening)) = reads.next().await {
-                    rows.insert(id.clone(), (row.clone(), listening));
+                while let Some((id, mut row, of, listening)) = reads.next().await {
+                    rows.insert(id.clone(), (row.clone(), of, listening));
                     // A fill that failed or timed out touches no room, so
                     // this is read on every pass, not cached with the row.
                     row.preview_settled |= fill.lock().unwrap().tried(&id);
@@ -2804,11 +2876,8 @@ impl LoomClient {
                 loop {
                     tokio::select! {
                         update = changes.recv() => match update {
-                            Ok(s) => {
-                                stale.all |= s.all;
-                                stale.rooms.extend(s.rooms);
-                            }
-                            Err(RecvError::Lagged(_)) => stale.all = true,
+                            Ok(s) => stale.add(s),
+                            Err(RecvError::Lagged(_)) => stale.missed(),
                             Err(RecvError::Closed) => return,
                         },
                         update = notable.recv() => match update {
@@ -2849,11 +2918,8 @@ impl LoomClient {
                     // take long, so do not wait for it beyond the debounce.
                     tokio::select! {
                         update = changes.recv() => match update {
-                            Ok(s) => {
-                                stale.all |= s.all;
-                                stale.rooms.extend(s.rooms);
-                            }
-                            Err(RecvError::Lagged(_)) => stale.all = true,
+                            Ok(s) => stale.add(s),
+                            Err(RecvError::Lagged(_)) => stale.missed(),
                             Err(RecvError::Closed) => return,
                         },
                         () = sleep(std::time::Duration::from_millis(300)) => {},
@@ -2868,11 +2934,8 @@ impl LoomClient {
                 }
                 loop {
                     match changes.try_recv() {
-                        Ok(s) => {
-                            stale.all |= s.all;
-                            stale.rooms.extend(s.rooms);
-                        }
-                        Err(TryRecvError::Lagged(_)) => stale.all = true,
+                        Ok(s) => stale.add(s),
+                        Err(TryRecvError::Lagged(_)) => stale.missed(),
                         Err(_) => break,
                     }
                 }
@@ -2897,8 +2960,8 @@ impl LoomClient {
         // Lazy loading skips the member events that name who left.
         if is_alone(&room) && !room.are_members_synced() && room.sync_members().await.is_ok() {
             let _ = self.changes.send(Stale {
-                all: false,
                 rooms: [room.room_id().to_owned()].into(),
+                ..Default::default()
             });
         }
         // A latest event timestamp alone is not a preview: rooms whose newest
@@ -2965,8 +3028,8 @@ impl LoomClient {
         if !matches!(&res, Ok(Ok(_))) {
             // The room list stops showing this room as loading (#330).
             let _ = self.changes.send(Stale {
-                all: false,
                 rooms: [room.room_id().to_owned()].into(),
+                ..Default::default()
             });
         }
         let events = match res {
@@ -2986,8 +3049,8 @@ impl LoomClient {
             }
         };
         let _ = self.changes.send(Stale {
-            all: false,
             rooms: [room.room_id().to_owned()].into(),
+            ..Default::default()
         });
         rescue_utds(&self.client, &self.rescued, room.room_id(), &events).await;
         Ok(())
@@ -6921,7 +6984,8 @@ async fn summarize_without(
 ) -> RoomSummary {
     let spaces = Spaces::read(&room.client()).await;
     let unread = Default::default();
-    summarize_in(room, accounts, &spaces, muted, hidden, &unread, None).await
+    let row = summarize_in(room, accounts, &spaces, muted, hidden, &unread, None);
+    row.await.0
 }
 
 /// A room's row. `muted` is the account's ignore list: the preview, its
@@ -6929,7 +6993,8 @@ async fn summarize_without(
 /// SDK's latest event still names an ignored person's message (#252). They
 /// pass over the `hidden` events the same way. `unread` is what
 /// [`unread_heard`] knows from one call to the next. `before` is the row as it
-/// was: its preview stays if the SDK has let go of the messages.
+/// was: its preview stays if the SDK has let go of the messages, as long as it
+/// would still be shown if they were here.
 async fn summarize_in(
     room: &matrix_sdk::Room,
     accounts: &serde_json::Value,
@@ -6937,8 +7002,8 @@ async fn summarize_in(
     muted: &Muted,
     hidden: &Hidden,
     unread_rooms: &UnreadRooms,
-    before: Option<&RoomSummary>,
-) -> RoomSummary {
+    before: Option<Before<'_>>,
+) -> (RoomSummary, Previewed) {
     // One snapshot serves the order and the read check: each read clones the
     // event. The timestamp guard below drops the order if a sync replaced the
     // latest event while the preview loaded.
@@ -6982,6 +7047,10 @@ async fn summarize_in(
         LatestEventValue::None => (None, None, None),
     };
     let mut poll_id = latest_id.clone().filter(|_| names_poll);
+    let mut of = match &raw_latest {
+        matrix_sdk::latest_events::LatestEventValue::Remote(e) => Previewed::of(e),
+        _ => Previewed::default(),
+    };
     // The thread it is in, and what it edits.
     let (mut latest_root, edited) = match &raw_latest {
         matrix_sdk::latest_events::LatestEventValue::Remote(e) => {
@@ -7013,15 +7082,15 @@ async fn summarize_in(
         && joined
         && let Some(ec) = room.client().event_cache()
         && let Ok((cache, _keep)) = ec.room(room.room_id()).await
-        && let Ok(Some(((sender, text, ts, seq), id))) = cache
+        && let Ok(Some(((sender, text, ts, seq), id, found))) = cache
             .rfind_map_event_in_memory_by(|e| {
                 let id = e.event_id().filter(|_| is_poll_start(e));
                 let id = id.map(ToOwned::to_owned);
-                fallback_heard(e, muted, hidden).map(|found| (found, id))
+                fallback_heard(e, muted, hidden).map(|found| (found, id, Previewed::of(e)))
             })
             .await
     {
-        poll_id = id;
+        (poll_id, of) = (id, found);
         (last_sender, last_message, last_ts, order) = (sender, Some(text), ts, seq);
     }
     // The SDK's latest event passes over a poll of the `m.poll.*` types, so
@@ -7032,7 +7101,7 @@ async fn summarize_in(
         && let Some(latest) = edited.or_else(|| latest_id.clone())
         && let Some(ec) = room.client().event_cache()
         && let Ok((cache, _keep)) = ec.room(room.room_id()).await
-        && let Ok(Some(Some(((sender, text, ts, seq), id, thread)))) = cache
+        && let Ok(Some(Some(((sender, text, ts, seq), id, thread, found)))) = cache
             .rfind_map_event_in_memory_by(|e| {
                 let id = e.event_id()?;
                 if id == latest {
@@ -7043,13 +7112,14 @@ async fn summarize_in(
                     return None;
                 }
                 let found = fallback_heard(e, muted, hidden)?;
-                Some(Some((found, id.to_owned(), threads::root_in(e))))
+                let of = Previewed::of(e);
+                Some(Some((found, id.to_owned(), threads::root_in(e), of)))
             })
             .await
     {
         latest_id = Some(id.clone());
         poll_id = Some(id);
-        latest_root = thread;
+        (latest_root, of) = (thread, found);
         (last_sender, last_message, last_ts, order) = (sender, Some(text), ts, seq);
     }
     // A change of the ignore list has the SDK forget every room's messages,
@@ -7057,15 +7127,22 @@ async fn summarize_in(
     // still so.
     if last_message.is_none()
         && joined
-        && let Some(before) = before
+        && let Some(Before {
+            row: before,
+            of: was,
+            rewritten,
+        }) = before
         && before.last_message.is_some()
         && !before.invite
-        && !before
+        && before
             .last_sender
             .as_ref()
-            .is_some_and(|by| muted.contains(by))
+            .is_none_or(|by| !muted.contains(by))
+        && was.outside(hidden)
+        && was.outside(rewritten)
         && forgotten(room).await
     {
+        of = was.clone();
         last_sender = before.last_sender.clone();
         last_message = before.last_message.clone();
         (last_ts, order) = (before.last_ts, before.order);
@@ -7246,11 +7323,11 @@ async fn summarize_in(
         poll_repeats: features.poll_repeats,
     };
     if !row.invite {
-        return row;
+        return (row, of);
     }
     // The sender of a request is this account.
     let inviter = if row.asked { None } else { inviter(room).await };
-    unanswered_invite(row, inviter)
+    (unanswered_invite(row, inviter), Previewed::default())
 }
 
 /// Whether this account is not in `room` yet: it has an invite nobody has
@@ -9764,6 +9841,7 @@ mod tests {
         let _ = loom.changes.send(super::Stale {
             all: false,
             rooms: response.rooms.joined.keys().cloned().collect(),
+            ..Default::default()
         });
         while tokio::time::timeout(wait, rx.recv()).await.unwrap()
             != Some(Some((true, Some("Garden Club".into()))))
@@ -9785,6 +9863,7 @@ mod tests {
         let _ = loom.changes.send(super::Stale {
             all: false,
             rooms: response.rooms.joined.keys().cloned().collect(),
+            ..Default::default()
         });
         while tokio::time::timeout(wait, rx.recv()).await.unwrap() != Some(Some((false, None))) {}
         loom.stop().await;
@@ -10128,6 +10207,7 @@ mod tests {
             let _ = loom.changes.send(super::Stale {
                 all: false,
                 rooms: response.rooms.joined.keys().cloned().collect(),
+                ..Default::default()
             });
             while tokio::time::timeout(wait, rx.recv())
                 .await
