@@ -55,6 +55,10 @@ _Seen _seen(RoomSummary room) => (
 /// unread. The event is null until the core has named it.
 typedef _Read = ({_Seen seen, String? upTo});
 
+/// A read that has hidden its badge: when, the room as it was, and whether it
+/// goes through the queue.
+typedef _Begun = ({int at, RoomSummary? room, bool queued});
+
 /// The rooms whose unread badge is hidden because they were read here and the
 /// server hasn't said so yet. A new message, another device marking the room
 /// unread, a refusal or expiry restores the SDK's badge.
@@ -205,16 +209,72 @@ class RoomReads extends Notifier<Map<String, PendingRead>> {
   }
 
   Future<void> mark(String id) async {
-    final Control prefs = ref.read(controlProvider(_session));
-    if (ref.read(ghostProvider(_session)).isRoomProtected(id)) {
-      prefs.record(id, "Skipped · Ghost Mode");
-      return;
+    final _Begun? begun = _begin(id);
+    if (begun == null) return;
+    _changed();
+    await _name(id);
+    if (!ref.mounted) return;
+    await _finish(id, begun);
+  }
+
+  /// Marks every one of [ids] read. Their badges go together, and each room is
+  /// read up to what is in it now, however long its turn takes. Returns the
+  /// rooms whose read was refused.
+  Future<Set<String>> markAll(Iterable<String> ids) async {
+    final begun = <String, _Begun>{};
+    for (final id in ids.toSet()) {
+      if (_begin(id) case final begin?) begun[id] = begin;
     }
-    prefs.record(id, "Pending");
-    final NetworkAdapter adapter = ref
-        .read(networkRegistryProvider(_session))
-        .forRoom(id);
-    final int started = DateTime.now().millisecondsSinceEpoch;
+    _changed();
+    await _inTurn(begun.keys, _name);
+    final refused = <String>{};
+    await _inTurn(begun.keys, (id) async {
+      if (!ref.mounted) return;
+      // It may have come on while this room waited for its turn.
+      if (ref.read(ghostProvider(_session)).isRoomProtected(id)) {
+        _skip(id);
+        return;
+      }
+      try {
+        await _finish(id, begun[id]!);
+      } on Object {
+        refused.add(id);
+      }
+    });
+    return refused;
+  }
+
+  /// Runs [each] for all of [ids], a few at a time.
+  static Future<void> _inTurn(
+    Iterable<String> ids,
+    Future<void> Function(String id) each,
+  ) async {
+    final Iterator<String> left = ids.iterator;
+    Future<void> worker() async {
+      while (left.moveNext()) {
+        await each(left.current);
+      }
+    }
+
+    await Future.wait([for (var i = 0; i < 4; i++) worker()]);
+  }
+
+  /// Leaves a room Ghost Mode protects unread.
+  void _skip(String id) {
+    ref.read(controlProvider(_session)).record(id, "Skipped · Ghost Mode");
+    _sending.remove(id);
+    forget(id);
+  }
+
+  /// Hides the badge of [id] and queues its read, for [_changed] to tell.
+  /// Null if Ghost Mode keeps the room unread.
+  _Begun? _begin(String id) {
+    if (ref.read(ghostProvider(_session)).isRoomProtected(id)) {
+      ref.read(controlProvider(_session)).record(id, "Skipped · Ghost Mode");
+      return null;
+    }
+    ref.read(controlProvider(_session)).record(id, "Pending");
+    final int at = DateTime.now().millisecondsSinceEpoch;
     final RoomSummary? room = ref
         .read(unifiedRoomsProvider(_session))
         .value
@@ -223,19 +283,35 @@ class RoomReads extends Notifier<Map<String, PendingRead>> {
     if (room != null && (room.unread > BigInt.zero || room.markedUnread)) {
       _deadlines.remove(id)?.cancel();
       final _Seen seen = _hidden[id] = _seen(room);
+      final NetworkAdapter adapter = ref
+          .read(networkRegistryProvider(_session))
+          .forRoom(id);
       if (!adapter.deviceOnly) _queue[id] = (seen: seen, upTo: null);
     }
-    if (_queue[id] case final read?) {
-      _sending.add(id);
-      _changed();
-      String? upTo;
-      try {
-        upTo = await _session.newestEvent(roomId: id);
-      } on Object {
-        // Without it, the read only goes out while the room is unchanged.
-      }
-      if (_queue[id] == read) _queue[id] = (seen: read.seen, upTo: upTo);
-      if (!ref.mounted) return;
+    final bool queued = _queue.containsKey(id);
+    if (queued) _sending.add(id);
+    return (at: at, room: room, queued: queued);
+  }
+
+  /// Has the core name the event that a queued read goes up to.
+  Future<void> _name(String id) async {
+    final _Read? read = _queue[id];
+    if (read == null) return;
+    String? upTo;
+    try {
+      upTo = await _session.newestEvent(roomId: id);
+    } on Object {
+      // Without it, the read only goes out while the room is unchanged.
+    }
+    if (_queue[id] == read) _queue[id] = (seen: read.seen, upTo: upTo);
+  }
+
+  Future<void> _finish(String id, _Begun begun) async {
+    final Control prefs = ref.read(controlProvider(_session));
+    final NetworkAdapter adapter = ref
+        .read(networkRegistryProvider(_session))
+        .forRoom(id);
+    if (begun.queued) {
       if (_connected) {
         await _send(id);
       } else {
@@ -244,9 +320,8 @@ class RoomReads extends Notifier<Map<String, PendingRead>> {
         _changed();
       }
     } else {
-      _changed();
       try {
-        await adapter.markRead(id, room);
+        await adapter.markRead(id, begun.room);
       } on Object {
         prefs.record(id, "Failed");
         if (ref.mounted) forget(id);
@@ -260,7 +335,7 @@ class RoomReads extends Notifier<Map<String, PendingRead>> {
     }
     // A notification cleanup failure must never cause a second receipt.
     if (adapter.deviceOnly) return;
-    unawaited(dismissRoom(id, startedAtMs: started).catchError((Object _) {}));
+    unawaited(dismissRoom(id, startedAtMs: begun.at).catchError((Object _) {}));
   }
 
   /// The room list should follow an accepted read soon.
@@ -274,7 +349,11 @@ class RoomReads extends Notifier<Map<String, PendingRead>> {
   /// refuses it.
   Future<void> _send(String id) async {
     final _Read? read = _queue[id];
-    if (read == null) return;
+    if (read == null) {
+      // The room list has overtaken it.
+      _sending.remove(id);
+      return;
+    }
     final Control prefs = ref.read(controlProvider(_session));
     final NetworkAdapter adapter = ref
         .read(networkRegistryProvider(_session))

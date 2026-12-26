@@ -161,6 +161,27 @@ class InboxActions extends _$InboxActions {
     }
   }
 
+  /// Marks all of these chats read, on every network they are on. What Ghost
+  /// Mode protects stays unread.
+  Future<void> markRead(Iterable<InboxEntry> entries) async {
+    state = null;
+    final Map<String, RoomSummary> rooms =
+        ref.read(roomMapProvider(_session)).value ?? const {};
+    final GhostController ghost = _ghost;
+    final Map<String, String> chats = {
+      for (final e in entries)
+        for (final Endpoint(:roomId) in e.row.contact.routes)
+          if (rooms[roomId] case final room?
+              when (room.unread > BigInt.zero || room.markedUnread) &&
+                  !ghost.isRoomProtected(roomId))
+            roomId: e.id,
+    };
+    final Set<String> refused = await ref
+        .read(roomReadsProvider(_session).notifier)
+        .markAll(chats.keys);
+    if (ref.mounted && refused.isNotEmpty) state = chats[refused.first];
+  }
+
   /// Applies [action] to the ticked chats, which lets go of them.
   Future<void> applyToAll(
     IList<InboxEntry> entries,

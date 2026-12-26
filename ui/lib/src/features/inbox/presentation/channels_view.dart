@@ -171,6 +171,42 @@ class _ChannelsView extends HookConsumerWidget {
         if (r.unread > 0 && !r.muted) r,
     ]..sort((a, b) => b.latest.time.compareTo(a.latest.time));
 
+    // A server's menu, or that of All: beside [at], or at a right-click.
+    Future<void> menu(
+      BuildContext at,
+      Offset? pointer,
+      List<ThreadRow> of,
+    ) async {
+      final InboxActions actions = ref.read(inboxActionsProvider.notifier);
+      final GhostController ghost = ref.read(ghostProvider(session));
+      final box = at.findRenderObject()! as RenderBox;
+      final bool? read = await showContextMenu(
+        at,
+        label: "Server menu",
+        at: pointer == null
+            ? box.localToGlobal(Offset.zero) & box.size
+            : pointer & Size.zero,
+        entries: [
+          MenuEntry(
+            Symbols.mark_chat_read_rounded,
+            "Mark all as read",
+            // Ghost Mode keeps a chat unread.
+            of.any(
+                  (r) =>
+                      r.unread > 0 &&
+                      r.contact.routes.any(
+                        (e) => !ghost.isRoomProtected(e.roomId),
+                      ),
+                )
+                ? true
+                : null,
+          ),
+        ],
+      );
+      if (read == null) return;
+      await actions.markRead([for (final r in of) view.entries[r.contact.id]!]);
+    }
+
     Widget card(List<Widget> children) => Padding(
       padding: const EdgeInsets.symmetric(horizontal: _gutter),
       child: Material(
@@ -211,6 +247,8 @@ class _ChannelsView extends HookConsumerWidget {
                   selected: !groups.any((g) => g.id == picked.value),
                   unread: groups.fold(0, (sum, g) => sum + g.unread),
                   onTap: () => pick(null),
+                  onMenu: (tile, pointer) =>
+                      unawaited(menu(tile, pointer, rows)),
                 ),
                 for (final g in groups)
                   _StripTile(
@@ -220,6 +258,8 @@ class _ChannelsView extends HookConsumerWidget {
                     selected: g.id == picked.value,
                     unread: g.unread,
                     onTap: () => pick(g.id),
+                    onMenu: (tile, pointer) =>
+                        unawaited(menu(tile, pointer, g.rows)),
                   ),
               ],
             ),
@@ -410,39 +450,55 @@ class _ChannelsView extends HookConsumerWidget {
                     final _Group g = groups[i];
                     final bool folded = folds[i];
                     final Widget body = card([
-                      Semantics(
-                        button: true,
-                        expanded: !folded,
-                        child: InkWell(
-                          onTap: () => unawaited(
-                            ref
-                                .read(controlProvider(session))
-                                .set("channels.fold/${g.id}", !folded),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(12, 10, 16, 10),
-                            child: Row(
-                              spacing: 8,
-                              children: [
-                                Expanded(
-                                  child: _GroupTitle(
-                                    name: g.name,
-                                    network: g.server ? g.route.network : null,
-                                    detail: _detail(g, labels[i]),
-                                  ),
+                      Builder(
+                        builder: (head) => TouchHold(
+                          onHold: () => unawaited(menu(head, null, g.rows)),
+                          child: Semantics(
+                            button: true,
+                            expanded: !folded,
+                            child: InkWell(
+                              onTap: () => unawaited(
+                                ref
+                                    .read(controlProvider(session))
+                                    .set("channels.fold/${g.id}", !folded),
+                              ),
+                              onSecondaryTapDown: (_) => skipBrowserMenu(),
+                              onSecondaryTapUp: (d) => unawaited(
+                                menu(head, d.globalPosition, g.rows),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  12,
+                                  10,
+                                  16,
+                                  10,
                                 ),
-                                if (g.unread > 0) _Count(g.unread),
-                                AnimatedRotation(
-                                  turns: folded ? 0 : .5,
-                                  duration: c.motion,
-                                  curve: Unfold.curve,
-                                  child: Icon(
-                                    Symbols.expand_more_rounded,
-                                    size: 22,
-                                    color: c.muted,
-                                  ),
+                                child: Row(
+                                  spacing: 8,
+                                  children: [
+                                    Expanded(
+                                      child: _GroupTitle(
+                                        name: g.name,
+                                        network: g.server
+                                            ? g.route.network
+                                            : null,
+                                        detail: _detail(g, labels[i]),
+                                      ),
+                                    ),
+                                    if (g.unread > 0) _Count(g.unread),
+                                    AnimatedRotation(
+                                      turns: folded ? 0 : .5,
+                                      duration: c.motion,
+                                      curve: Unfold.curve,
+                                      child: Icon(
+                                        Symbols.expand_more_rounded,
+                                        size: 22,
+                                        color: c.muted,
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                              ],
+                              ),
                             ),
                           ),
                         ),
@@ -580,6 +636,7 @@ class _StripTile extends StatelessWidget {
     required this.selected,
     required this.unread,
     required this.onTap,
+    required this.onMenu,
     this.network,
     super.key,
   });
@@ -587,6 +644,10 @@ class _StripTile extends StatelessWidget {
   final bool selected;
   final int unread;
   final VoidCallback onTap;
+
+  /// Opens the menu from the tile's [BuildContext]: at a right-click's
+  /// global position, or null for a hold.
+  final void Function(BuildContext, Offset? pointer) onMenu;
   final Network? network;
 
   @override
@@ -598,48 +659,64 @@ class _StripTile extends StatelessWidget {
       label: name,
       value: unread > 0 ? "$unread unread" : null,
       onTap: onTap,
+      onLongPress: () => onMenu(c, null),
       excludeSemantics: true,
       child: Tooltip(
         message: name,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: onTap,
-          child: SizedBox(
-            width: 84,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              child: TweenAnimationBuilder<double>(
-                tween: Tween(end: selected ? 1 : 0),
-                duration: c.withTheme(c.motion),
-                curve: swift,
-                builder: (_, on, _) => Column(
-                  spacing: 6,
-                  children: [
-                    Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        _ServerMark(
-                          name: name,
-                          // Leaves 12 dp on each side, as in a chat row.
-                          size: 60,
-                          network: network,
-                          selected: on,
-                        ),
-                        if (unread > 0)
-                          Positioned(top: -4, right: -6, child: _Count(unread)),
-                      ],
-                    ),
-                    Text(
-                      name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: type(
-                        12,
-                        FontWeight.lerp(FontWeight.w500, FontWeight.w600, on)!,
-                        Color.lerp(cs.onSurfaceVariant, cs.onSurface, on),
+        // A mouse still gets the name; a hold opens the menu.
+        triggerMode: TooltipTriggerMode.manual,
+        child: TouchHold(
+          onHold: () => onMenu(c, null),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: onTap,
+            onSecondaryTapDown: (_) => skipBrowserMenu(),
+            onSecondaryTapUp: (d) => onMenu(c, d.globalPosition),
+            child: SizedBox(
+              width: 84,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(end: selected ? 1 : 0),
+                  duration: c.withTheme(c.motion),
+                  curve: swift,
+                  builder: (_, on, _) => Column(
+                    spacing: 6,
+                    children: [
+                      Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          _ServerMark(
+                            name: name,
+                            // Leaves 12 dp on each side, as in a chat row.
+                            size: 60,
+                            network: network,
+                            selected: on,
+                          ),
+                          if (unread > 0)
+                            Positioned(
+                              top: -4,
+                              right: -6,
+                              child: _Count(unread),
+                            ),
+                        ],
                       ),
-                    ),
-                  ],
+                      Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: type(
+                          12,
+                          FontWeight.lerp(
+                            FontWeight.w500,
+                            FontWeight.w600,
+                            on,
+                          )!,
+                          Color.lerp(cs.onSurfaceVariant, cs.onSurface, on),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -657,6 +734,12 @@ class _StripTile extends StatelessWidget {
       ..add(FlagProperty("selected", value: selected, ifTrue: "selected"))
       ..add(IntProperty("unread", unread))
       ..add(ObjectFlagProperty<VoidCallback>.has("onTap", onTap))
+      ..add(
+        ObjectFlagProperty<void Function(BuildContext, Offset?)>.has(
+          "onMenu",
+          onMenu,
+        ),
+      )
       ..add(EnumProperty<Network?>("network", network));
   }
 }
