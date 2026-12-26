@@ -12,7 +12,9 @@ tool/interop/interop.sh down           # stops the server, deletes its data
 
 It needs Docker, Go, Node and what the core needs. The server listens on
 127.0.0.1 only, on a free port, without federation, with at most 1 GB of
-memory, in the compose project `loom-interop`. Passwords are made as it runs
+memory, in the compose project `loom-interop`. That way of starting it is untried: Docker
+started no container on the computer this was written on, and every run so far
+was one [without Docker](#without-docker). Passwords are made as it runs
 and written nowhere but `target/`, which git ignores.
 
 Results go to `target/results.md`, one row a check: the issue, what was

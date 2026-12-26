@@ -2586,13 +2586,57 @@ async fn spaces(w: &World) -> Result<()> {
         .await
     })
     .await;
-    w.check("42", "all of it is the same after a restart", async {
-        let loom = loom.restart().await?;
-        loom.row_is(&hall, "Hall is under Village", |r| {
-            r.server.as_deref() == Some("Village")
+    w.check(
+        "42",
+        "a room in a space nobody else is in stays a chat",
+        async {
+            let own = maya
+                .raw
+                .create(json!({"name": "My folder", "creation_content": {"type": "m.space"}}))
+                .await?;
+            let choir = chat("Choir").await?;
+            maya.raw
+                .set_state(&own, "m.space.child", &choir, json!({"via": [SERVER]}))
+                .await?;
+            loom.row_is(&choir, "it is a chat of three, under the folder", |r| {
+                !r.is_channel
+                    && r.server.as_deref() == Some("My folder")
+                    && r.member_count == Some(3)
+            })
+            .await
+        },
+    )
+    .await;
+    let loom = w
+        .check("42", "all of it is the same after a restart", async {
+            let loom = loom.restart().await?;
+            loom.row_is(&hall, "Hall is a channel under Village", |r| {
+                r.server.as_deref() == Some("Village") && r.is_channel
+            })
+            .await?;
+            Ok(loom)
         })
         .await
-    })
+        .context("no restart")?;
+    w.check(
+        "42",
+        "who left while Loom was closed is not counted, behind a gap in the messages",
+        async {
+            loom.stop().await;
+            cleo.raw
+                .call("POST", &format!("v3/rooms/{hall}/leave"), json!({}))
+                .await?;
+            for n in 0..40 {
+                let line = json!({"msgtype": "m.text", "body": format!("Line {n}")});
+                ben.raw.send(&hall, "m.room.message", line).await?;
+            }
+            let loom = loom.restart().await?;
+            loom.row_is(&hall, "it is a chat of two", |r| {
+                r.member_count == Some(2) && !r.is_channel
+            })
+            .await
+        },
+    )
     .await;
     Ok(())
 }
@@ -2682,6 +2726,14 @@ async fn direct(w: &World) -> Result<()> {
         "the inbox knows that the chat is with them, and of two",
         loom.row_is(&id, "it is a direct chat with Ben", |r| {
             r.direct_member.as_deref() == Some(ben.id()) && r.member_count == Some(2)
+        }),
+    )
+    .await;
+    w.check(
+        "437",
+        "a chat of two says who the other one is, as a bot's chat needs",
+        loom.row_is(&id, "it is with Ben alone", |r| {
+            r.lone_member.as_deref() == Some(ben.id())
         }),
     )
     .await;
