@@ -670,6 +670,7 @@ impl LoomClient {
         use matrix_sdk::RoomState;
         let room = self.room(room_id)?;
         if matches!(room.state(), RoomState::Left | RoomState::Banned) {
+            self.declined(&room).await;
             self.room_changed(&room);
             return Ok(());
         }

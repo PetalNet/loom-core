@@ -1432,6 +1432,8 @@ pub struct LoomClient {
     /// One ignore-list change at a time: each sends the whole list, so two
     /// at once would each leave the other's change out.
     pub(crate) ignore_lock: tokio::sync::Mutex<()>,
+    /// Held while the note of declined rooms is read and written.
+    pub(crate) declined_lock: tokio::sync::Mutex<()>,
     /// The approval `setup_recovery` last sent the person to give. Held for
     /// the whole of a setup, so two never send the same one.
     key_approval: tokio::sync::Mutex<Option<KeyApproval>>,
@@ -2074,6 +2076,7 @@ impl LoomClient {
             ignored: tokio::sync::watch::channel(Default::default()).0,
             ignored_loaded: Default::default(),
             ignore_lock: Default::default(),
+            declined_lock: Default::default(),
             key_approval: Default::default(),
             incoming_verification: incoming,
             verification_peers: peers,
@@ -2137,6 +2140,7 @@ impl LoomClient {
         let (client, crypto_store) =
             build_client(&data_dir, &s.store, &s.homeserver, s.client_id.is_some()).await?;
         let opened = Instant::now();
+        room_details::remove_declined(&client).await;
         // Restoring the session reads this device's keys.
         let holder = client.cross_process_lock_config().holder_name();
         let before = KeysBefore::look(holder, &*crypto_store).await?;
