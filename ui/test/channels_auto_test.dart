@@ -7,10 +7,14 @@ import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:loom_contacts/loom_contacts.dart";
 import "package:loom_ui_shell/src/app/app.dart";
 import "package:loom_ui_shell/src/features/conversation/presentation/conversation_page.dart";
+import "package:loom_ui_shell/src/features/openbubbles/application/network.dart"
+    show localIMessageProvider;
 import "package:loom_ui_shell/src/features/people/application/address_book.dart";
 import "package:loom_ui_shell/src/features/preview/application/preview.dart";
 import "package:loom_ui_shell/src/features/preview/data/mock_session.dart";
+import "package:loom_ui_shell/src/features/session/application/account.dart";
 import "package:loom_ui_shell/src/features/session/domain/session.dart";
+import "package:loom_ui_shell/src/features/settings/application/control.dart";
 import "package:loom_ui_shell/src/shared/storage.dart";
 import "package:material_ui/material_ui.dart";
 import "package:shared_preferences/shared_preferences.dart";
@@ -295,6 +299,54 @@ void main() {
         prefs: prefs,
       );
       check(notice).findsNothing();
+    });
+
+    // A server that never said how many are in a room, and a Loom that now
+    // counts them itself: many chats go at once, before anything is synced.
+    test("comes when an update moves chats the saved list had", () async {
+      // An app that starts with what the last one saved on the device.
+      Future<Object?> run(Map<String, Network> placed) async {
+        final session = MockLoom(placed: placed);
+        final container = ProviderContainer.test(
+          overrides: [
+            accountProvider.overrideWithBuild((_, _) => session),
+            deviceSettingsProvider.overrideWithValue(prefs),
+            cacheStorageProvider.overrideWithValue(PrefsStorage(prefs)),
+            localIMessageProvider.overrideWithValue(false),
+          ],
+        )..listen(addressBookProvider(session), (_, _) {});
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        final book = container.read(addressBookProvider(session));
+        check(book.cards).isNotEmpty();
+        final said = container
+            .read(controlProvider(session))
+            .local(chatsLeftKey, null);
+        container.dispose();
+        return said;
+      }
+
+      check(await run({})).isNull();
+      check(await run({remy: Network.matrix, nora: Network.matrix}))
+          .equals("due");
+    });
+
+    testWidgets("an update leaves a chat where it was put by hand", (t) async {
+      final session = MockLoom(placed: {});
+      await start(t, session, prefs: prefs);
+      final AddressBook book = ProviderScope.containerOf(
+        t.element(find.byType(LoomApp)),
+      ).read(addressBookProvider(session));
+      final String remys = book.store.root(book.sources[remy]!);
+      final String theos = book.store.root(book.sources[theo]!);
+      await book.setChannel(remys, on: false);
+      await book.setChannel(theos, on: true);
+      await t.pumpAndSettle();
+      await moves(t, session);
+      Kind kind(String id) => book.cards.firstWhere((c) => c.id == id).kind;
+      check(kind(remys)).equals(Kind.chats);
+      check(kind(theos)).equals(Kind.channels);
+      check(find.text("Remy Diaz")).findsOne();
+      check(notice, because: "nothing moved by itself").findsNothing();
     });
 
     testWidgets("waits for Chats when the chat left on another tab", (t) async {

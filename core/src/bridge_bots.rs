@@ -79,13 +79,7 @@ pub(crate) async fn lone_member(
     bot: bool,
     portal: bool,
 ) -> Option<String> {
-    if room.state() != RoomState::Joined || (portal && !bot) {
-        return None;
-    }
-    // Loom does not ask for members to be left out of a sync, so without a
-    // count from the server the ones known here are everyone.
-    let count = room.joined_members_count() + room.invited_members_count();
-    if !matches!(count, 0 | 2) {
+    if (portal && !bot) || roster.count(room).await?.active() != 2 {
         return None;
     }
     let me = room.own_user_id().as_str();
