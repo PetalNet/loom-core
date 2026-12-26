@@ -944,7 +944,7 @@ pub(crate) mod tests {
             client
                 .restore_session(MatrixSession {
                     meta: SessionMeta {
-                        user_id: user_id!("@parker:loom.test").to_owned(),
+                        user_id: user_id!("@petra:loom.test").to_owned(),
                         device_id: device.into(),
                     },
                     tokens: SessionTokens {
@@ -988,7 +988,7 @@ pub(crate) mod tests {
             existing: Option<&CrossSigningFixture>,
         ) -> CrossSigningFixture {
             use matrix_sdk_base::crypto::types::requests::AnyIncomingResponse;
-            let user = user_id!("@parker:loom.test");
+            let user = user_id!("@petra:loom.test");
             let dev_id = client.device_id().unwrap();
 
             // Bootstrap or import cross-signing keys into the persistent CryptoStore.
@@ -1167,7 +1167,7 @@ pub(crate) mod tests {
             // A reset: a new identity, which the server now publishes.
             let (new, _) = make_device(&server, tmp.path(), "LAPTOP3").await;
             let reset = verify_with_cross_signing(new.client(), None).await;
-            let user = "@parker:loom.test";
+            let user = "@petra:loom.test";
             Mock::given(method("POST"))
                 .and(path_regex(r"/keys/query$"))
                 .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({

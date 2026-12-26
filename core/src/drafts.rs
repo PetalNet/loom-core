@@ -1240,7 +1240,7 @@ mod tests {
 
             let laptop = device(&server, &tmp, "LAPTOP").await;
             let reset = verify_with_cross_signing(laptop.client(), None).await;
-            let user = "@parker:loom.test";
+            let user = "@petra:loom.test";
             Mock::given(method("POST"))
                 .and(path_regex(r"/keys/query$"))
                 .respond_with(ResponseTemplate::new(200).set_body_json(json!({

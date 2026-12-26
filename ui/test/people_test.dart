@@ -35,21 +35,21 @@ void main() {
     final s = _Rooms();
     final (ProviderContainer c, List<Set<String>> before) = await launch(s);
     check(before).deepEquals([
-      {"!eli-sms", "!eli-gv"},
-      {"!parker-signal"},
-      {"!parker-discord"},
+      {"!emre-sms", "!emre-gv"},
+      {"!petra-signal"},
+      {"!petra-discord"},
       {"!group"},
     ]);
     final IList<Contact> all = c.read(contactsProvider(s)).requireValue;
     await c
         .read(addressBookProvider(s))
         .link(
-          all.firstWhere((p) => p.name == "!parker-discord"),
-          all.firstWhere((p) => p.name == "!parker-signal"),
+          all.firstWhere((p) => p.name == "!petra-discord"),
+          all.firstWhere((p) => p.name == "!petra-signal"),
         );
     final combined = [
-      {"!eli-sms", "!eli-gv"},
-      {"!parker-signal", "!parker-discord"},
+      {"!emre-sms", "!emre-gv"},
+      {"!petra-signal", "!petra-discord"},
       {"!group"},
     ];
     check(_people(c, s)).deepEquals(combined);
@@ -67,10 +67,10 @@ void main() {
         .read(contactsProvider(s))
         .requireValue
         .firstWhere((p) => p.routes.any((r) => r.roomId == room));
-    await book.link(who("!parker-signal"), who("!parker-discord"));
-    await book.link(who("!eli-sms"), who("!parker-discord"));
+    await book.link(who("!petra-signal"), who("!petra-discord"));
+    await book.link(who("!emre-sms"), who("!petra-discord"));
     check(_people(c, s)).deepEquals([
-      {"!eli-sms", "!eli-gv", "!parker-signal", "!parker-discord"},
+      {"!emre-sms", "!emre-gv", "!petra-signal", "!petra-discord"},
       {"!group"},
     ]);
   });
@@ -80,16 +80,16 @@ void main() {
   test("a split person stays apart after a reload", () async {
     final s = _Rooms();
     final (ProviderContainer c, _) = await launch(s);
-    final Contact eli = c
+    final Contact emre = c
         .read(contactsProvider(s))
         .requireValue
         .firstWhere((p) => p.routes.length == 2);
-    await c.read(addressBookProvider(s)).split(eli);
+    await c.read(addressBookProvider(s)).split(emre);
     final apart = [
-      {"!eli-sms"},
-      {"!parker-signal"},
-      {"!parker-discord"},
-      {"!eli-gv"},
+      {"!emre-sms"},
+      {"!petra-signal"},
+      {"!petra-discord"},
+      {"!emre-gv"},
       {"!group"},
     ];
     check(_people(c, s)).deepEquals(apart);
@@ -103,11 +103,13 @@ void main() {
         .read(contactsProvider(s))
         .requireValue
         .firstWhere((p) => p.routes.any((r) => r.roomId == room));
-    await c2.read(addressBookProvider(s)).link(who("!eli-gv"), who("!eli-sms"));
+    await c2
+        .read(addressBookProvider(s))
+        .link(who("!emre-gv"), who("!emre-sms"));
     check(_people(c2, s)).deepEquals([
-      {"!eli-sms", "!eli-gv"},
-      {"!parker-signal"},
-      {"!parker-discord"},
+      {"!emre-sms", "!emre-gv"},
+      {"!petra-signal"},
+      {"!petra-discord"},
       {"!group"},
     ]);
   });
@@ -147,10 +149,10 @@ class _Rooms extends MockLoom {
 
   @override
   Stream<List<RoomSummary>> rooms() => Stream.value([
-    room("!eli-sms", tel: "tel:+15550100"),
-    room("!parker-signal"),
-    room("!parker-discord"),
-    room("!eli-gv", tel: "tel:+1 555 0100"),
+    room("!emre-sms", tel: "tel:+15550100"),
+    room("!petra-signal"),
+    room("!petra-discord"),
+    room("!emre-gv", tel: "tel:+1 555 0100"),
     room("!group", direct: false),
   ]);
 }

@@ -28,8 +28,8 @@ void main() {
       delivery: d,
       readers: readers,
     );
-    final unthreaded = ReadReceipt(userId: "@parker:x", ts: BigInt.from(1));
-    final main = ReadReceipt(userId: "@parker:x", ts: BigInt.from(2));
+    final unthreaded = ReadReceipt(userId: "@petra:x", ts: BigInt.from(1));
+    final main = ReadReceipt(userId: "@petra:x", ts: BigInt.from(2));
     final Map<(String, String), List<ReadReceipt>> seen = seenAt([
       at("photo", Delivery.sent, const []),
       at("p1", Delivery.received, [unthreaded, main]),

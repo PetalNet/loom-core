@@ -1017,7 +1017,7 @@ mod tests {
                 serde_json::value::to_raw_value(&v).unwrap(),
             ))
         };
-        let (dana, eli) = ("@dana:loom.test", "@eli:loom.test");
+        let (dana, emre) = ("@dana:loom.test", "@emre:loom.test");
         let (hana, pest) = ("@hana:loom.test", "@pest:loom.test");
         let told = |events: &[TimelineEvent], asked: &Asked| {
             let polls = Polls::new(events).with_rights(rights());
@@ -1043,9 +1043,9 @@ mod tests {
                 vec![
                     two(),
                     vote(dana, 10, &["x"]),
-                    vote(eli, 11, &["n", "t", "s"]),
+                    vote(emre, 11, &["n", "t", "s"]),
                 ],
-                (["eli", "eli", ""], false),
+                (["emre", "emre", ""], false),
             ),
             (
                 "a member's end closes nothing",
@@ -1058,13 +1058,17 @@ mod tests {
                     start(),
                     vote(dana, 10, &["n"]),
                     end(hana, 20),
-                    vote(eli, 5, &["t"]),
+                    vote(emre, 5, &["t"]),
                 ],
                 (["dana", "", ""], true),
             ),
             (
                 "and a moderator's",
-                vec![start(), end("@warden:loom.test", 20), vote(eli, 30, &["t"])],
+                vec![
+                    start(),
+                    end("@warden:loom.test", 20),
+                    vote(emre, 30, &["t"]),
+                ],
                 (["", "", ""], true),
             ),
             (
@@ -1072,11 +1076,11 @@ mod tests {
                 vec![
                     start(),
                     vote(dana, 10, &["t"]),
-                    vote(eli, 11, &["n"]),
+                    vote(emre, 11, &["n"]),
                     edit(hana, 20, "Where for lunch?", &supper),
                     edit(pest, 21, "Send me coins?", &supper),
                 ],
-                (["eli", "", ""], false),
+                (["emre", "", ""], false),
             ),
         ] {
             let final_types: Vec<_> = events.iter().map(stable).collect();
@@ -1209,10 +1213,10 @@ mod tests {
             start(),
             vote("@dana:loom.test", 10, &["n"]),
             end("@pest:loom.test", 20),
-            vote("@eli:loom.test", 30, &["t"]),
+            vote("@emre:loom.test", 30, &["t"]),
         ];
         // Someone else's end closes nothing, and the vote after it counts.
-        let still = (rows(["Noodles: dana", "Tacos: eli", "Soup: "]), false);
+        let still = (rows(["Noodles: dana", "Tacos: emre", "Soup: "]), false);
         assert_eq!(lunch(&open), still);
         // Nor when the SDK took it for the end, as it does.
         let mut fooled = asked("Where for lunch?", &LUNCH, 1);
@@ -1231,7 +1235,7 @@ mod tests {
             vote("@dana:loom.test", 50, &["s"]),
             end("@hana:loom.test", 60),
         ]);
-        let closed = (rows(["Noodles: dana", "Tacos: eli", "Soup: "]), true);
+        let closed = (rows(["Noodles: dana", "Tacos: emre", "Soup: "]), true);
         assert_eq!(lunch(&by_author), closed);
 
         // And a moderator's, once the room's levels say who that is.
@@ -1263,7 +1267,7 @@ mod tests {
                 start(),
                 vote("@dana:loom.test", 10, &["n"]),
                 ev("end", "@pest:loom.test", 20, shape.clone()),
-                vote("@eli:loom.test", 30, &["t"]),
+                vote("@emre:loom.test", 30, &["t"]),
             ];
             let polls = Polls::new(&forged).with_rights(rights());
             assert!(polls.has_ends(), "{shape}");
@@ -1271,7 +1275,7 @@ mod tests {
             fooled.sdk_end = Some(20);
             assert_eq!(
                 count(&polls, &fooled),
-                (rows(["Noodles: dana", "Tacos: eli", "Soup: "]), false),
+                (rows(["Noodles: dana", "Tacos: emre", "Soup: "]), false),
                 "{shape}"
             );
             // The same from its author ends the poll.
@@ -1474,7 +1478,7 @@ mod tests {
             vote("@dana:loom.test", 10, &["n"]),
             vote("@dana:loom.test", 11, &["n", "pizza"]),
             // Past the limit only the first choices count.
-            vote("@eli:loom.test", 12, &["t", "s", "n"]),
+            vote("@emre:loom.test", 12, &["t", "s", "n"]),
             // The same answer twice is one vote for it.
             vote("@farah:loom.test", 13, &["s", "s"]),
             // No answers takes the vote back.
@@ -1500,7 +1504,7 @@ mod tests {
         assert_eq!(
             count(&Polls::new(&events), &two),
             (
-                rows(["Noodles: ", "Tacos: eli ines", "Soup: eli farah"]),
+                rows(["Noodles: ", "Tacos: emre ines", "Soup: emre farah"]),
                 false
             )
         );
@@ -1521,7 +1525,7 @@ mod tests {
         let events = [
             start(),
             vote("@dana:loom.test", 10, &["n"]),
-            vote("@eli:loom.test", 11, &["s"]),
+            vote("@emre:loom.test", 11, &["s"]),
             // Someone else's edit changes nothing, here or in the SDK.
             edit("@pest:loom.test", 12, "Send me coins?", &swapped),
             edit("@hana:loom.test", 20, "Where for lunch?", &swapped),
@@ -1529,23 +1533,23 @@ mod tests {
         ];
         let mut now = asked("Where for lunch?", &swapped, 1);
         now.edited = true;
-        // Dana chose "Noodles"; it is not shown against "Tacos". Eli's
+        // Dana chose "Noodles"; it is not shown against "Tacos". Emre's
         // "Soup" reads as it did, and Farah voted for what is there now.
         assert_eq!(
             count(&Polls::new(&events), &now),
-            (rows(["Tacos: ", "Noodles: farah", "Soup: eli"]), false)
+            (rows(["Tacos: ", "Noodles: farah", "Soup: emre"]), false)
         );
         // A changed question voids them all until they vote again.
         let mut asks = events.to_vec();
         asks.extend([
             edit("@hana:loom.test", 40, "Who pays for lunch?", &swapped),
-            vote("@eli:loom.test", 50, &["s"]),
+            vote("@emre:loom.test", 50, &["s"]),
         ]);
         let mut now = asked("Who pays for lunch?", &swapped, 1);
         now.edited = true;
         assert_eq!(
             count(&Polls::new(&asks), &now).0,
-            rows(["Tacos: ", "Noodles: ", "Soup: eli"])
+            rows(["Tacos: ", "Noodles: ", "Soup: emre"])
         );
         // An edited poll whose own event the room no longer holds: what the
         // votes were for is not known.
@@ -1565,7 +1569,7 @@ mod tests {
         lost.push(vote("@gus:loom.test", 30, &["s"]));
         assert_eq!(
             count(&Polls::new(&lost), &now).0,
-            rows(["Noodles: dana", "Tacos: ", "Soup: eli gus"])
+            rows(["Noodles: dana", "Tacos: ", "Soup: emre gus"])
         );
     }
 
@@ -1580,7 +1584,7 @@ mod tests {
             vote("@dana:loom.test", 10, &["n"]),
             end("@pest:loom.test", 20),
             edit("@hana:loom.test", 30, "Where for supper?", &new),
-            vote("@eli:loom.test", 40, &["c"]),
+            vote("@emre:loom.test", 40, &["c"]),
         ];
         // The SDK is left with the old words, unedited.
         let mut stuck = asked("Where for lunch?", &LUNCH, 2);
@@ -1595,8 +1599,8 @@ mod tests {
             assert_eq!(now.answers, asked("", &new, 1).answers);
             assert_eq!((now.max_selections, now.edited), (1, true));
             assert!(!tally.votes.contains_key("n"));
-            let eli = BTreeSet::from([user_id!("@eli:loom.test").to_owned()]);
-            assert_eq!(tally.votes["c"], eli);
+            let emre = BTreeSet::from([user_id!("@emre:loom.test").to_owned()]);
+            assert_eq!(tally.votes["c"], emre);
             (tally.ended, tally.revealed)
         };
         assert_eq!(read(&events), (false, false));

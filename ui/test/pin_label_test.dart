@@ -15,6 +15,6 @@ void main() {
   test("a group or a named room keeps its whole name", () {
     check(pinLabel("Notes to self", direct: false)).equals("Notes to self");
     check(pinLabel("Homelab crew", direct: false)).equals("Homelab crew");
-    check(pinLabel("Eli, Parker", direct: false)).equals("Eli, Parker");
+    check(pinLabel("Emre, Petra", direct: false)).equals("Emre, Petra");
   });
 }

@@ -55,7 +55,7 @@ void main() {
     );
     await submit();
     check(on(0, "Enter your Matrix ID").evaluate()).isNotEmpty();
-    await t.enterText(find.byType(TextField).first, "@eli:example.org");
+    await t.enterText(find.byType(TextField).first, "@emre:example.org");
     await submit();
     check(on(1, "Enter your password").evaluate()).isNotEmpty();
     check(find.text("Enter your Matrix ID").evaluate()).isEmpty();
@@ -70,15 +70,15 @@ void main() {
     await t.openMatrix();
     const malformed = "Enter your full Matrix ID, like @you:example.org";
     for (final (user, error) in [
-      ("@eli", malformed),
-      ("@eli:", malformed),
+      ("@emre", malformed),
+      ("@emre:", malformed),
       ("@:example.org", malformed),
-      ("@eli smith:example.org", malformed),
-      ("@eli:example .org", malformed),
-      ("@eli:example.org", "Enter your password"),
+      ("@emre smith:example.org", malformed),
+      ("@emre:example .org", malformed),
+      ("@emre:example.org", "Enter your password"),
       // Older accounts, ports and IPv6 servers.
-      ("@Eli!/=+:localhost:8008", "Enter your password"),
-      ("@eli:[::1]:8008", "Enter your password"),
+      ("@Emre!/=+:localhost:8008", "Enter your password"),
+      ("@emre:[::1]:8008", "Enter your password"),
     ]) {
       await t.enterText(find.byType(TextField).first, user);
       await t.tap(find.text("Sign in"));
@@ -97,7 +97,7 @@ void main() {
     bool hidden() =>
         t.widget<EditableText>(find.byType(EditableText).last).obscureText;
 
-    await t.enterText(find.byType(TextField).first, "@eli:example.org");
+    await t.enterText(find.byType(TextField).first, "@emre:example.org");
     await t.tap(find.text("Sign in"));
     await t.pumpAndSettle();
     check(find.text("Enter your password").evaluate()).isNotEmpty();
@@ -129,11 +129,11 @@ void main() {
 
     check(offered()).isFalse();
     for (final (user, offers) in [
-      ("@eli:beeper.com", true),
-      ("@eli:example.org", false),
-      ("@eli:notbeeper.com", false),
-      ("@eli:beeper.com.example.org", false),
-      ("eli", false),
+      ("@emre:beeper.com", true),
+      ("@emre:example.org", false),
+      ("@emre:notbeeper.com", false),
+      ("@emre:beeper.com.example.org", false),
+      ("emre", false),
     ]) {
       await enter(0, user);
       check(because: user, offered()).equals(offers);
@@ -147,16 +147,16 @@ void main() {
       check(because: server, offered()).equals(offers);
     }
     // A hidden homeserver field doesn't count.
-    await enter(0, "@eli:example.org");
+    await enter(0, "@emre:example.org");
     check(offered()).isFalse();
 
-    await enter(0, "eli@example.org");
+    await enter(0, "emre@example.org");
     await t.tap(link);
     await t.pumpAndSettle();
     // Said on the page, not behind a button.
     check(find.textContaining("straight to Beeper").evaluate()).isNotEmpty();
     check(find.text("Email address").evaluate()).isNotEmpty();
-    check(find.text("eli@example.org").evaluate()).isNotEmpty();
+    check(find.text("emre@example.org").evaluate()).isNotEmpty();
     check(find.text("Use a Matrix account instead").evaluate()).isNotEmpty();
   });
 
@@ -171,10 +171,10 @@ void main() {
 
     check(shows("Homeserver")).isFalse();
     for (final (user, asks) in [
-      ("eli", true),
-      ("@eli", false),
-      ("@eli:beeper.com", false),
-      ("eli", true),
+      ("emre", true),
+      ("@emre", false),
+      ("@emre:beeper.com", false),
+      ("emre", true),
     ]) {
       await t.enterText(find.byType(TextField).first, user);
       // Long enough for a lookup that waits for a pause in typing.

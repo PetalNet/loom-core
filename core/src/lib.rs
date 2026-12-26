@@ -11971,12 +11971,12 @@ mod tests {
                 "account_data": {"events": [rules]},
                 "rooms": {"join": {
                     "!open:loom.test": {"state": {"events": [own]}, "timeline": {"events": [
-                        msg("$old", "@eli:loom.test", now - 60_000),
+                        msg("$old", "@emre:loom.test", now - 60_000),
                         msg("$mine", &me, now + 1000),
-                        msg("$new", "@eli:loom.test", now + 2000),
+                        msg("$new", "@emre:loom.test", now + 2000),
                     ]}},
                     "!muted:loom.test": {"state": {"events": [own]}, "timeline": {"events": [
-                        msg("$quiet", "@eli:loom.test", now + 3000),
+                        msg("$quiet", "@emre:loom.test", now + 3000),
                     ]}},
                 }}}),
             )
@@ -12029,8 +12029,8 @@ mod tests {
         let group = vec![
             member(&me, json!({})),
             member("@janet:mx.test", json!({})),
-            member("@eli:mx.test", json!({})),
-            member("@parker:mx.test", json!({})),
+            member("@emre:mx.test", json!({})),
+            member("@petra:mx.test", json!({})),
         ];
         let bridged = vec![
             member(&me, json!({})),
@@ -12335,8 +12335,8 @@ mod tests {
                 member(&me, json!({})),
                 member("@aaron:mx.test", json!({"displayname": "Aaron"})),
                 member(
-                    "@parker:mx.test",
-                    json!({"displayname": "Parker", "avatar_url": "mxc://mx.test/parker"}),
+                    "@petra:mx.test",
+                    json!({"displayname": "Petra", "avatar_url": "mxc://mx.test/petra"}),
                 ),
                 member("@ines:mx.test", json!({})),
                 member(
@@ -12347,9 +12347,9 @@ mod tests {
             v.extend(extra);
             v
         };
-        // Oldest to newest: Parker, the bot, Ines, then me; Aaron never speaks.
+        // Oldest to newest: Petra, the bot, Ines, then me; Aaron never speaks.
         let timeline = vec![
-            msg("$1", "@parker:mx.test", 10),
+            msg("$1", "@petra:mx.test", 10),
             msg("$2", "@bot:mx.test", 20),
             msg("$3", "@ines:mx.test", 30),
             msg("$4", &me, 40),
@@ -12409,11 +12409,11 @@ mod tests {
         let got = faces("!group:mx.test").await;
         assert_eq!(
             got.iter().map(|f| f.user_id.as_str()).collect::<Vec<_>>(),
-            ["@ines:mx.test", "@parker:mx.test"]
+            ["@ines:mx.test", "@petra:mx.test"]
         );
         assert_eq!(
             (got[0].name.as_str(), got[1].name.as_str()),
-            ("ines", "Parker")
+            ("ines", "Petra")
         );
         assert!(got[0].avatar.is_none() && got[1].avatar.is_some());
         assert!(
@@ -14061,10 +14061,10 @@ mod tests {
         let me = client.user_id().unwrap().to_string();
         let loom = super::LoomClient::new(client.clone(), std::env::temp_dir());
         let room = room_id!("!lunch:loom.test");
-        let (host, dana, eli, pest) = (
+        let (host, dana, emre, pest) = (
             "@host:loom.test",
             "@dana:loom.test",
-            "@eli:loom.test",
+            "@emre:loom.test",
             "@pest:loom.test",
         );
         let mut forged = poll_start("Send me coins?", "disclosed", 1);
@@ -14095,7 +14095,7 @@ mod tests {
                         // A later vote replaces an earlier one.
                         poll_event("response", "$v2", dana, 30, poll_vote("$open", &["tacos"])),
                         // An answer the poll does not have spoils the vote.
-                        poll_event("response", "$v3", eli, 31, poll_vote("$open", &["pizza"])),
+                        poll_event("response", "$v3", emre, 31, poll_vote("$open", &["pizza"])),
                         poll_event("response", "$v4", pest, 32, poll_vote("$open", &["tacos"])),
                         poll_event("start", "$forged", pest, 33, forged),
                         poll_event(
@@ -14231,7 +14231,7 @@ mod tests {
                         poll_event(
                             "response",
                             "$late",
-                            eli,
+                            emre,
                             4_000_000_000_002,
                             poll_vote("$open", &["noodles"])
                         ),
@@ -14281,10 +14281,10 @@ mod tests {
         let me = client.user_id().unwrap().to_string();
         let loom = super::LoomClient::new(client.clone(), std::env::temp_dir());
         let room = room_id!("!supper:loom.test");
-        let (host, dana, eli, pest, warden) = (
+        let (host, dana, emre, pest, warden) = (
             "@host:loom.test",
             "@dana:loom.test",
-            "@eli:loom.test",
+            "@emre:loom.test",
             "@pest:loom.test",
             "@warden:loom.test",
         );
@@ -14340,7 +14340,7 @@ mod tests {
                             json!({"m.relates_to": {"event_id": "$secret"},
                                 "org.matrix.msc1767.text": "over"})
                         ),
-                        poll_event("response", "$v3", eli, 40, poll_vote("$open", &["tacos"])),
+                        poll_event("response", "$v3", emre, 40, poll_vote("$open", &["tacos"])),
                         poll_event("response", "$v4", dana, 41, poll_vote("$open", &["soup"])),
                     ]),
                 ),
@@ -14394,7 +14394,7 @@ mod tests {
             [
                 &[
                     "Noodles: ",
-                    &format!("Tacos: {eli}"),
+                    &format!("Tacos: {emre}"),
                     &format!("Soup: {dana}"),
                 ],
                 &["Noodles: ", "Tacos: ", "Soup: "],
@@ -14424,10 +14424,10 @@ mod tests {
                         {"type": "m.room.power_levels", "state_key": "", "sender": host,
                             "event_id": "$levels2", "origin_server_ts": 45,
                             "content": {"users": {host: 100, warden: 50, pest: 50}, "redact": 50}},
-                        poll_event("response", "$v5", eli, 50, poll_vote("$secret", &["soup"])),
+                        poll_event("response", "$v5", emre, 50, poll_vote("$secret", &["soup"])),
                         poll_event("end", "$e1", warden, 60, poll_end("$open")),
                         poll_event("end", "$e2", host, 61, poll_end("$secret")),
-                        poll_event("response", "$v6", eli, 70, poll_vote("$open", &["noodles"])),
+                        poll_event("response", "$v6", emre, 70, poll_vote("$open", &["noodles"])),
                     ]),
                 ),
             )
@@ -14441,7 +14441,7 @@ mod tests {
             [
                 &[
                     "Noodles: ",
-                    &format!("Tacos: {eli}"),
+                    &format!("Tacos: {emre}"),
                     &format!("Soup: {dana}"),
                 ],
                 // This account voted after the end that was nobody's to
@@ -14449,7 +14449,7 @@ mod tests {
                 &[
                     "Noodles: ",
                     &format!("Tacos: {me}"),
-                    &format!("Soup: {dana} {eli}"),
+                    &format!("Soup: {dana} {emre}"),
                 ],
             ],
         )
@@ -14479,7 +14479,7 @@ mod tests {
         let me = client.user_id().unwrap().to_string();
         let loom = super::LoomClient::new(client.clone(), std::env::temp_dir());
         let room = room_id!("!supper:loom.test");
-        let (host, pest, eli) = ("@host:loom.test", "@pest:loom.test", "@eli:loom.test");
+        let (host, pest, emre) = ("@host:loom.test", "@pest:loom.test", "@emre:loom.test");
         let mut edit = poll_start("Where for supper?", "disclosed", 1);
         edit["org.matrix.msc3381.poll.start"]["answers"] = json!([
             {"id": "noodles", "org.matrix.msc1767.text": "Noodles"},
@@ -14496,7 +14496,7 @@ mod tests {
                         poll_start("Where for lunch?", "disclosed", 1)),
                     poll_event("end", "$forged", pest, 20, poll_end("$open")),
                     poll_event("start", "$edit", host, 30, edit),
-                    poll_event("response", "$v1", eli, 40, poll_vote("$open", &["curry"])),
+                    poll_event("response", "$v1", emre, 40, poll_vote("$open", &["curry"])),
                 ]}}}}}),
             )
             .mount_as_scoped()
@@ -14535,7 +14535,7 @@ mod tests {
             .await
             .unwrap_or_else(|_| panic!("never showed {want:?}, last {last:?}"))
         };
-        let item = until(["Noodles: ".into(), format!("Curry: {eli}")]).await;
+        let item = until(["Noodles: ".into(), format!("Curry: {emre}")]).await;
         assert_eq!(item.body, "Where for supper?");
         let poll = item.poll.unwrap();
         assert_eq!(poll.question, "Where for supper?");
@@ -14551,7 +14551,7 @@ mod tests {
         };
         assert!(vote("soup").await.is_err());
         assert!(vote("curry").await.unwrap());
-        until(["Noodles: ".into(), format!("Curry: {eli} {me}")]).await;
+        until(["Noodles: ".into(), format!("Curry: {emre} {me}")]).await;
         loom.stop().await;
     }
 
@@ -14567,7 +14567,7 @@ mod tests {
         let client = server.client_builder().build().await;
         let loom = super::LoomClient::new(client.clone(), std::env::temp_dir());
         let room = room_id!("!supper:loom.test");
-        let (host, dana, eli) = ("@host:loom.test", "@dana:loom.test", "@eli:loom.test");
+        let (host, dana, emre) = ("@host:loom.test", "@dana:loom.test", "@emre:loom.test");
         let mut edit = poll_start("Where for supper?", "disclosed", 1);
         edit["org.matrix.msc3381.poll.start"]["answers"][0]["org.matrix.msc1767.text"] =
             json!("Nothing at all");
@@ -14588,7 +14588,7 @@ mod tests {
                     poll_event("start", "$open", host, 10,
                         poll_start("Where for supper?", "disclosed", 1)),
                     poll_event("response", "$v1", dana, 20, poll_vote("$open", &["noodles"])),
-                    poll_event("response", "$v2", eli, 21, poll_vote("$open", &["soup"])),
+                    poll_event("response", "$v2", emre, 21, poll_vote("$open", &["soup"])),
                     poll_event("start", "$edit", host, 30, edit),
                     poll_event("start", "$wide", host, 40, sprawling),
                     poll_event("response", "$v3", dana, 50, poll_vote("$wide", &["a"])),
@@ -14621,10 +14621,10 @@ mod tests {
             .iter()
             .map(|a| format!("{}: {}", a.text, a.voters.join(" ")))
             .collect();
-        // Dana chose "Noodles", which now reads otherwise; Eli's stands.
+        // Dana chose "Noodles", which now reads otherwise; Emre's stands.
         assert_eq!(
             rows,
-            ["Nothing at all: ", "Tacos: ", &format!("Soup: {eli}")]
+            ["Nothing at all: ", "Tacos: ", &format!("Soup: {emre}")]
         );
 
         let wide = &polls[1];

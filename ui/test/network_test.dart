@@ -304,21 +304,21 @@ void main() {
     );
     final List<RoomSummary> rooms = [
       room("!homelab:matrix.example.org", 4),
-      room("!eli-sms:beeper.local", 6, tel: "tel:+15550100"),
+      room("!emre-sms:beeper.local", 6, tel: "tel:+15550100"),
       room("!a:beeper.com", 0),
       room("!new:beeper.local", null),
-      room("!eli-gv:ba_1.local-gvoice.localhost", 2, tel: "tel:+15550100"),
+      room("!emre-gv:ba_1.local-gvoice.localhost", 2, tel: "tel:+15550100"),
       room("!b:beeper.local", 8),
     ];
     final List<ThreadRow> rows = inboxOf("@me:x", rooms);
     final List<ThreadRow> sorted = byPinOrder(rows, {
       for (final r in rooms) r.id: r,
     });
-    check(sorted.length, because: "Eli's two rooms are one tile").equals(5);
+    check(sorted.length, because: "Emre's two rooms are one tile").equals(5);
     check(sorted.map((r) => r.contact.routes.map((x) => x.roomId).toSet()))
         .deepEquals([
           {"!a:beeper.com"},
-          {"!eli-sms:beeper.local", "!eli-gv:ba_1.local-gvoice.localhost"},
+          {"!emre-sms:beeper.local", "!emre-gv:ba_1.local-gvoice.localhost"},
           {"!homelab:matrix.example.org"},
           {"!b:beeper.local"},
           {"!new:beeper.local"},

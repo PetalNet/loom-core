@@ -124,11 +124,11 @@ void main() {
         _event(
           "d",
           roomId: "!r",
-          sender: "@parker:example.org",
-          senderName: "@parker",
+          sender: "@petra:example.org",
+          senderName: "@petra",
         ),
       ),
-    ).equals("@parker");
+    ).equals("@petra");
   });
 
   test(

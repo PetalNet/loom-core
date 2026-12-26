@@ -30,7 +30,7 @@ class _Harbour extends MockLoom {
         lastRead: false,
         encrypted: true,
         network: "discord",
-        bridgeAccount: i <= claimed ? '["discord","eli.park"]' : null,
+        bridgeAccount: i <= claimed ? '["discord","emre.park"]' : null,
         dmIdentifiers: const [],
         isDirect: true,
         markedUnread: false,

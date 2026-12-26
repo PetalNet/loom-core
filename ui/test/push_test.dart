@@ -15,7 +15,7 @@ void main() {
     check(notificationId("!dm:beeper.local")).equals(88550622);
   });
 
-  Stacked m(int ts, {String sender = "@eli:x"}) => (
+  Stacked m(int ts, {String sender = "@emre:x"}) => (
     sender: sender,
     senderId: sender,
     avatar: null,
@@ -35,9 +35,9 @@ void main() {
   });
 
   test("a redelivered push does not repeat its message", () {
-    final List<Stacked> once = stack([m(1), m(2, sender: "@parker:x")], m(2));
+    final List<Stacked> once = stack([m(1), m(2, sender: "@petra:x")], m(2));
     check(once.map((s) => (s.ts, s.senderId)))
-        .deepEquals([(1, "@eli:x"), (2, "@parker:x"), (2, "@eli:x")]);
+        .deepEquals([(1, "@emre:x"), (2, "@petra:x"), (2, "@emre:x")]);
     check(stack(once, m(2)).length).equals(3);
   });
 
@@ -57,8 +57,8 @@ void main() {
   });
 
   // A bridged DM outside m.direct, with the bridge bot and a puppet as
-  // members: the SDK names it "parker and 2 others" and doesn't call it
-  // direct, while the inbox lists it as Parker (Eli 12-08).
+  // members: the SDK names it "petra and 2 others" and doesn't call it
+  // direct, while the inbox lists it as Petra (Eli 12-08).
   test("a notification takes the inbox's name for a bridged DM", () async {
     const id = "!dm:beeper.local";
     final session = _BridgedDm();
@@ -67,18 +67,18 @@ void main() {
         .listen(roomListProvider(session), (_, _) {});
     await c.read(roomListProvider(session).future);
     final String? name = c.read(roomNameProvider(session, id));
-    check(name).equals("Parker");
+    check(name).equals("Petra");
     final m = rust.PushPreview_Message(
-      room: "parker and 2 others",
-      sender: "Parker",
-      senderId: "@parker:beeper.local",
+      room: "petra and 2 others",
+      sender: "Petra",
+      senderId: "@petra:beeper.local",
       body: "hi",
       isDirect: false,
       ts: BigInt.one,
     );
-    check(noticeText(m, room: name, direct: true)).equals(("Parker", "hi"));
+    check(noticeText(m, room: name, direct: true)).equals(("Petra", "hi"));
     // Headless pushes have no room list and keep the core's guess.
-    check(noticeText(m)).equals(("parker and 2 others", "Parker: hi"));
+    check(noticeText(m)).equals(("petra and 2 others", "Petra: hi"));
     rooms.close();
   });
 }
@@ -93,7 +93,7 @@ class _BridgedDm extends MockLoom {
       faces: const [],
       reactions: true,
       id: "!dm:beeper.local",
-      name: "Parker",
+      name: "Petra",
       unread: BigInt.zero,
       previewSettled: true,
       lastRead: false,
