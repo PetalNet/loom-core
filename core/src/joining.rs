@@ -271,6 +271,7 @@ impl LoomClient {
         match timeout(join, ANSWER).await {
             Ok(Ok(room)) => {
                 ensure!(room.room_id() == id, "The server joined a different room");
+                crate::room_details::joined(&self.client, [&id]).await;
                 self.room_changed(&room);
                 Ok(Ok(()))
             }

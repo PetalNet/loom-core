@@ -657,6 +657,7 @@ impl LoomClient {
             "the invite does not say who sent it"
         );
         room.join().await.sdk()?;
+        crate::room_details::joined(&self.client, [room.room_id().to_owned()]).await;
         self.room_changed(&room);
         Ok(())
     }

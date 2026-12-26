@@ -1097,12 +1097,16 @@ async fn sync_once(
             if let Ok(updates) = updates {
                 members.synced(&updates);
                 told.1 = true;
+                room_details::joined(client, updates.joined.keys()).await;
             }
         },
         res = &mut sync => {
             // It can end in the same poll as it reports its rooms.
             match applied.try_recv() {
-                Ok(updates) => members.synced(&updates),
+                Ok(updates) => {
+                    members.synced(&updates);
+                    room_details::joined(client, updates.joined.keys()).await;
+                },
                 Err(tokio::sync::broadcast::error::TryRecvError::Empty) => {},
                 Err(_) => return res,
             }
@@ -1432,8 +1436,6 @@ pub struct LoomClient {
     /// One ignore-list change at a time: each sends the whole list, so two
     /// at once would each leave the other's change out.
     pub(crate) ignore_lock: tokio::sync::Mutex<()>,
-    /// Held while the note of declined rooms is read and written.
-    pub(crate) declined_lock: tokio::sync::Mutex<()>,
     /// The approval `setup_recovery` last sent the person to give. Held for
     /// the whole of a setup, so two never send the same one.
     key_approval: tokio::sync::Mutex<Option<KeyApproval>>,
@@ -2076,7 +2078,6 @@ impl LoomClient {
             ignored: tokio::sync::watch::channel(Default::default()).0,
             ignored_loaded: Default::default(),
             ignore_lock: Default::default(),
-            declined_lock: Default::default(),
             key_approval: Default::default(),
             incoming_verification: incoming,
             verification_peers: peers,

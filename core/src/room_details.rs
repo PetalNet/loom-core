@@ -508,14 +508,11 @@ impl LoomClient {
     /// off the device. A note that cannot be kept is a room that stays, out
     /// of sight.
     pub(crate) async fn declined(&self, room: &Room) {
-        let _one = self.declined_lock.lock().await;
-        let store = self.client.state_store();
+        let _one = NOTING.lock().await;
         let mut rooms = declined_rooms(&self.client).await;
         if !rooms.iter().any(|id| id == room.room_id()) {
             rooms.push(room.room_id().to_owned());
-            if let Ok(note) = serde_json::to_vec(&rooms) {
-                let _ = store.set_custom_value_no_read(DECLINED, note).await;
-            }
+            note_declined(&self.client, &rooms).await;
         }
     }
 
@@ -545,6 +542,43 @@ impl LoomClient {
 
 /// The state store's note of the rooms [`LoomClient::declined`].
 const DECLINED: &[u8] = b"loom.declined";
+/// Held while that note is read and written.
+static NOTING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Takes rooms this account has joined, here or on another device, off the
+/// note: they were not declined in the end, and leaving one later is no
+/// reason to remove its messages.
+pub(crate) async fn joined(
+    client: &matrix_sdk::Client,
+    rooms: impl IntoIterator<Item = impl std::borrow::Borrow<matrix_sdk::ruma::OwnedRoomId>>,
+) {
+    let mut rooms = rooms.into_iter().peekable();
+    if rooms.peek().is_none() {
+        return;
+    }
+    let _one = NOTING.lock().await;
+    let mut declined = declined_rooms(client).await;
+    if declined.is_empty() {
+        return;
+    }
+    let all = declined.len();
+    for room in rooms {
+        declined.retain(|id| id != room.borrow());
+    }
+    if declined.len() < all {
+        note_declined(client, &declined).await;
+    }
+}
+
+async fn note_declined(client: &matrix_sdk::Client, rooms: &[matrix_sdk::ruma::OwnedRoomId]) {
+    let store = client.state_store();
+    let _ = if rooms.is_empty() {
+        store.remove_custom_value(DECLINED).await.map(drop)
+    } else {
+        let note = serde_json::to_vec(rooms).unwrap_or_default();
+        store.set_custom_value_no_read(DECLINED, note).await
+    };
+}
 
 async fn declined_rooms(client: &matrix_sdk::Client) -> Vec<matrix_sdk::ruma::OwnedRoomId> {
     let note = client.state_store().get_custom_value(DECLINED).await;
@@ -567,6 +601,12 @@ pub(crate) async fn remove_declined(client: &matrix_sdk::Client) {
     }
     let store = client.state_store();
     let remove = async |id: &matrix_sdk::ruma::OwnedRoomId| -> anyhow::Result<()> {
+        let (Lock::Clean(events) | Lock::Dirty(events)) = client
+            .event_cache_store()
+            .lock()
+            .await
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
+        // Only now: another tab may have joined it during the wait.
         let one = RoomLoadSettings::One(id.clone());
         let known = store.get_room_infos(&one).await?;
         if known.iter().any(|room| {
@@ -575,11 +615,6 @@ pub(crate) async fn remove_declined(client: &matrix_sdk::Client) {
             return Ok(());
         }
         // The messages first: the room says they are here.
-        let (Lock::Clean(events) | Lock::Dirty(events)) = client
-            .event_cache_store()
-            .lock()
-            .await
-            .map_err(|e| anyhow::anyhow!("{e}"))?;
         events.clear_all_events(Some(id)).await?;
         store.remove_room(id).await?;
         Ok(())
@@ -591,13 +626,10 @@ pub(crate) async fn remove_declined(client: &matrix_sdk::Client) {
         }
     }
     // What could not be removed is tried again at the next start.
-    let _ = if left.is_empty() {
-        store.remove_custom_value(DECLINED).await.map(drop)
-    } else {
+    if !left.is_empty() {
         tracing::warn!(rooms = left.len(), "declined rooms could not be removed");
-        let note = serde_json::to_vec(&left).unwrap_or_default();
-        store.set_custom_value_no_read(DECLINED, note).await
-    };
+    }
+    note_declined(client, &left).await;
 }
 
 #[cfg(test)]
@@ -1842,6 +1874,90 @@ pub(crate) mod tests {
         loom.room_changed(&client.get_room(&id).unwrap());
         dated(NEW, then).await;
         loom.stop().await;
+    }
+
+    /// Accepting a later invite, here or on another device, is the end of
+    /// having declined: the room's messages stay when it is left again.
+    #[tokio::test]
+    async fn a_room_joined_after_it_was_declined_is_not_removed() {
+        for here in [true, false] {
+            let (server, client, loom) = with_an_open("invite", PARTY).await;
+            answers(&server, "leave", 200).await;
+            answers(&server, "forget", 200).await;
+            Mock::given(method("POST"))
+                .and(path_regex(r".*/join/?.*$"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "room_id": PARTY })))
+                .mount(server.server())
+                .await;
+            loom.decline_invite(PARTY).await.unwrap();
+            assert_eq!(super::declined_rooms(&client).await, [party()]);
+            let me = client.user_id().unwrap().to_string();
+            let mine = |membership: &str, ts: u64| {
+                json!({"type": "m.room.member", "state_key": me, "sender": me,
+                    "event_id": format!("$own{ts}"), "origin_server_ts": ts,
+                    "content": {"membership": membership}})
+            };
+            let invite = json!({"type": "m.room.member", "state_key": me,
+                "sender": "@mallory:else.test", "content": {"membership": "invite"}});
+            let again = json!({"invite": {PARTY: {"invite_state": {"events": [invite]}}}});
+            sync(&server, &client, again).await;
+            if here {
+                loom.accept_invite(PARTY).await.unwrap();
+            } else {
+                let body = json!({"next_batch": "elsewhere", "rooms": {"join": {PARTY:
+                    {"timeline": {"events": [mine("join", 5)]}}}}});
+                let _scope = server
+                    .mock_sync()
+                    .respond_with_code_and_json(200, body)
+                    .mount_as_scoped()
+                    .await;
+                loom.sync_now().await;
+            }
+            assert!(super::declined_rooms(&client).await.is_empty(), "{here}");
+        }
+    }
+
+    /// Another tab can join the room while this one waits for the store.
+    #[tokio::test]
+    async fn a_room_joined_while_the_store_is_waited_for_is_not_removed() {
+        use matrix_sdk_common::cross_process_lock::CrossProcessLockConfig;
+        let dir = std::env::temp_dir().join(format!(
+            "loom-tabs-{}",
+            matrix_sdk::ruma::TransactionId::new()
+        ));
+        let server = crate::tests::own_server().await;
+        let tab = async |name: &str| {
+            let builder = server.client_builder().on_builder(|b| {
+                b.sqlite_store(&dir, None)
+                    .cross_process_store_config(CrossProcessLockConfig::multi_process(name))
+            });
+            builder.build().await
+        };
+        let first = tab("first").await;
+        let own = |membership: &str| {
+            json!({"timeline": {"events": [{"type": "m.room.member",
+                "state_key": "@example:localhost", "sender": "@example:localhost",
+                "event_id": format!("${membership}"), "origin_server_ts": 1,
+                "content": {"membership": membership}}]}})
+        };
+        sync(&server, &first, json!({"leave": {PARTY: own("leave")}})).await;
+        let note = serde_json::to_vec(&[party()]).unwrap();
+        let store = first.state_store();
+        store.set_custom_value(super::DECLINED, note).await.unwrap();
+        let second = tab("second").await;
+        let held = first.event_cache_store().lock().await.unwrap();
+        let joins = async {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            sync(&server, &first, json!({"join": {PARTY: own("join")}})).await;
+            drop(held);
+        };
+        tokio::join!(super::remove_declined(&second), joins);
+        use matrix_sdk_base::store::RoomLoadSettings;
+        let one = RoomLoadSettings::One(party().to_owned());
+        let kept = second.state_store().get_room_infos(&one).await.unwrap();
+        assert_eq!(kept.len(), 1, "the room was removed");
+        assert_eq!(kept[0].state(), RoomState::Joined);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A declined room's name, people and messages are off the device at the
