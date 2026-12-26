@@ -140,12 +140,16 @@ After editing `core/rust/src/api/`, regenerate the Dart bindings:
 cd core && flutter_rust_bridge_codegen generate
 ```
 
-After changing Riverpod provider signatures in `ui/`, regenerate and commit
-the generated code:
+After changing Riverpod providers or Freezed classes in `ui/`, regenerate and
+commit the generated code:
 
 ```bash
 cd ui && dart run build_runner build
 ```
+
+Generated Dart includes Freezed's copies of doc comments, so changing even a
+comment can make it out of date. CI's `analyze` job fails when it is, and a
+stale file on `main` holds a release back until it is regenerated.
 
 ### Debugging the web build
 
