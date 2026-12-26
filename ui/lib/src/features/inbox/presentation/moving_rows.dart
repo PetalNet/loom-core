@@ -253,6 +253,10 @@ class _MovingRowsState extends State<MovingRows>
       sliver: _MovingList(
         key: _list,
         keys: [for (final _Slot s in slots) s.key],
+        leaving: {
+          for (final _Slot s in slots)
+            if (s.leaving) s.key,
+        },
         move: _move,
         fill: Theme.of(context).scaffoldBackgroundColor,
         delegate: SliverChildBuilderDelegate(
@@ -340,12 +344,14 @@ class _Move {
 class _MovingList extends SliverList {
   const new({
     required this.keys,
+    required this.leaving,
     required this.move,
     required this.fill,
     required super.delegate,
     super.key,
   });
   final List<_Key> keys;
+  final Set<_Key> leaving;
   final _Move? move;
   final Color fill;
 
@@ -354,6 +360,7 @@ class _MovingList extends SliverList {
       _RenderMovingList(
         childManager: context as SliverMultiBoxAdaptorElement,
         keys: keys,
+        leaving: leaving,
         change: move,
         fill: fill,
       );
@@ -364,6 +371,7 @@ class _MovingList extends SliverList {
     covariant _RenderMovingList renderObject,
   ) => renderObject
     ..keys = keys
+    ..leaving = leaving
     ..change = move
     ..fill = fill;
 
@@ -372,6 +380,7 @@ class _MovingList extends SliverList {
     super.debugFillProperties(properties);
     properties
       ..add(IterableProperty<_Key>("keys", keys))
+      ..add(IterableProperty<_Key>("leaving", leaving))
       ..add(DiagnosticsProperty<_Move?>("move", move))
       ..add(ColorProperty("fill", fill));
   }
@@ -384,6 +393,7 @@ class _RenderMovingList extends RenderSliverList {
   new({
     required super.childManager,
     required this.keys,
+    required this.leaving,
     required this.fill,
     _Move? change,
   }) {
@@ -391,6 +401,9 @@ class _RenderMovingList extends RenderSliverList {
   }
 
   List<_Key> keys;
+
+  /// Those of [keys] that are on their way out.
+  Set<_Key> leaving;
 
   /// What a row on the move hides the rows it passes with: the page's colour.
   Color fill;
@@ -496,24 +509,34 @@ class _RenderMovingList extends RenderSliverList {
         : place + _start(indexOf(child)) * (1 - move.at.value);
   }
 
+  /// How high a row lies over the others while it is on the move. One that
+  /// goes can have been changing places until then, and still be over rows
+  /// that stay.
+  int _level(RenderBox child) {
+    final _Key? key = _key(child);
+    if (_move?.movers.contains(key) ?? false) return 2;
+    return leaving.contains(key) ? 1 : 0;
+  }
+
   @override
   void paint(PaintingContext context, Offset offset) {
     final Set<_Key> movers = _move?.movers ?? const {};
-    if (movers.isEmpty || constraints.axisDirection != AxisDirection.down) {
+    if (movers.isEmpty && leaving.isEmpty ||
+        constraints.axisDirection != AxisDirection.down) {
       return super.paint(context, offset);
     }
     // The rows that move go over those that make way, and hide them: two
     // chats' words are never on top of one another.
-    for (final over in [false, true]) {
+    for (var level = 0; level <= 2; level++) {
       for (final RenderBox c in _children) {
-        if (movers.contains(_key(c)) != over) continue;
+        if (_level(c) != level) continue;
         final double top = childMainAxisPosition(c);
         if (top >= constraints.remainingPaintExtent ||
             top + paintExtentOf(c) <= 0) {
           continue;
         }
         final Offset at = offset + Offset(childCrossAxisPosition(c), top);
-        if (over) {
+        if (level > 0) {
           context.canvas.drawRRect(
             RRect.fromRectAndRadius(at & c.size, const Radius.circular(16)),
             Paint()..color = fill,
@@ -530,17 +553,18 @@ class _RenderMovingList extends RenderSliverList {
     required double mainAxisPosition,
     required double crossAxisPosition,
   }) {
-    final Set<_Key> movers = _move?.movers ?? const {};
     // The reverse of [paint]: the row seen on top is the one that is touched.
-    for (RenderBox? c = lastChild; c != null; c = childBefore(c)) {
-      if (movers.contains(_key(c)) &&
-          hitTestBoxChild(
-            BoxHitTestResult.wrap(result),
-            c,
-            mainAxisPosition: mainAxisPosition,
-            crossAxisPosition: crossAxisPosition,
-          )) {
-        return true;
+    for (var level = 2; level > 0; level--) {
+      for (RenderBox? c = lastChild; c != null; c = childBefore(c)) {
+        if (_level(c) == level &&
+            hitTestBoxChild(
+              BoxHitTestResult.wrap(result),
+              c,
+              mainAxisPosition: mainAxisPosition,
+              crossAxisPosition: crossAxisPosition,
+            )) {
+          return true;
+        }
       }
     }
     return super.hitTestChildren(
@@ -555,6 +579,7 @@ class _RenderMovingList extends RenderSliverList {
     super.debugFillProperties(properties);
     properties
       ..add(IterableProperty<_Key>("keys", keys))
+      ..add(IterableProperty<_Key>("leaving", leaving))
       ..add(DiagnosticsProperty<_Move?>("change", change))
       ..add(ColorProperty("fill", fill));
   }

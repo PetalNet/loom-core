@@ -201,6 +201,45 @@ void main() {
       check(_taps).deepEquals(["c"]);
     });
 
+    testWidgets("one that goes while it glides up takes the tap as well", (
+      t,
+    ) async {
+      // A message lifts it over the others, and it is archived on its way.
+      await t.pumpWidget(list(["a", "b", "c", "d"]));
+      await t.pumpWidget(list(["d", "a", "b", "c"]));
+      for (var i = 0; i < 4; i++) {
+        await t.pump(frame);
+      }
+      await t.pumpWidget(list(["a", "b", "c"]));
+      var crossed = 0;
+      _taps.clear();
+      for (var i = 0; i < 20; i++) {
+        await t.pump(frame);
+        if (row("d").evaluate().isEmpty) break;
+        final Rect gone = t.getRect(row("d"));
+        // As much of it as is still open.
+        final shows = Rect.fromLTWH(
+          gone.left,
+          gone.top,
+          gone.width,
+          height * shown(t, "d"),
+        );
+        for (final id in ["a", "b", "c"]) {
+          final Rect both = shows.intersect(t.getRect(row(id)));
+          if (both.height < 2) continue;
+          crossed++;
+          await t.tapAt(both.center);
+          check(because: "over $id, frame $i", _taps).isEmpty();
+        }
+      }
+      check(crossed).isGreaterThan(3);
+      await t.pumpAndSettle();
+      for (final id in ["a", "b", "c"]) {
+        await t.tap(row(id));
+      }
+      check(_taps).deepEquals(["a", "b", "c"]);
+    });
+
     // Where rows cross, and where one that glides goes over one that stays.
     for (final (String name, List<String> next, List<String> pair) in [
       ("two that glide", ["6", "4", "1", "2", "3", "5"], ["4", "6"]),
