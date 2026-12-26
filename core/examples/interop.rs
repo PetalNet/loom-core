@@ -1826,14 +1826,10 @@ fn png(width: u32, height: u32, rgb: [u8; 3]) -> Vec<u8> {
         out.extend(&body);
         out.extend(crc(&body).to_be_bytes());
     }
-    let mut pixels = Vec::new();
-    for _ in 0..height {
-        pixels.push(0);
-        for x in 0..width {
-            let alpha = if x < width / 2 { 0 } else { 255 };
-            pixels.extend([rgb[0], rgb[1], rgb[2], alpha]);
-        }
-    }
+    let alphas = (0..width).map(|x| if x < width / 2 { 0 } else { 255 });
+    let mut row = vec![0];
+    row.extend(alphas.flat_map(|alpha| [rgb[0], rgb[1], rgb[2], alpha]));
+    let pixels = row.repeat(height as usize);
     // Zlib without compressing.
     let mut data = vec![0x78, 0x01];
     let blocks = pixels.chunks(65535).count();
