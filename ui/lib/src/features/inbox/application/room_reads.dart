@@ -5,7 +5,8 @@ import "dart:ui";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:hooks_riverpod/experimental/persist.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
-import "package:hooks_riverpod/misc.dart" show NotifierProviderFamily;
+import "package:hooks_riverpod/misc.dart"
+    show KeepAliveLink, NotifierProviderFamily;
 
 import "../../../shared/storage.dart";
 import "../../ghost/ghost_store.dart";
@@ -212,9 +213,13 @@ class RoomReads extends Notifier<Map<String, PendingRead>> {
     final _Begun? begun = _begin(id);
     if (begun == null) return;
     _changed();
-    await _name(id);
-    if (!ref.mounted) return;
-    _changed();
+    // The others go out at once: with nobody watching the reads, this is gone
+    // after any wait.
+    if (begun.queued) {
+      await _name(id);
+      if (!ref.mounted) return;
+      _changed();
+    }
     await _finish(id, begun);
   }
 
@@ -222,26 +227,32 @@ class RoomReads extends Notifier<Map<String, PendingRead>> {
   /// read up to what is in it now, however long its turn takes. Returns the
   /// rooms whose read was refused.
   Future<Set<String>> markAll(Iterable<String> ids) async {
-    final begun = <String, _Begun>{};
-    for (final String id in ids.toSet()) {
-      if (_begin(id) case final begin?) begun[id] = begin;
-    }
-    _changed();
-    await _inTurn(begun.keys, (id) async {
-      // One with news since then is no longer the room that was read.
-      if (_hidden.containsKey(id)) await _name(id);
-    });
-    _changed();
-    final refused = <String>{};
-    await _inTurn(begun.keys, (id) async {
-      if (!ref.mounted || _held(id)) return;
-      try {
-        await _finish(id, begun[id]!);
-      } on Object {
-        refused.add(id);
+    // Until the last has gone out, also once nobody watches the reads.
+    final KeepAliveLink alive = ref.keepAlive();
+    try {
+      final begun = <String, _Begun>{};
+      for (final String id in ids.toSet()) {
+        if (_begin(id) case final begin?) begun[id] = begin;
       }
-    });
-    return refused;
+      _changed();
+      await _inTurn(begun.keys, (id) async {
+        // One with news since then is no longer the room that was read.
+        if (_hidden.containsKey(id)) await _name(id);
+      });
+      _changed();
+      final refused = <String>{};
+      await _inTurn(begun.keys, (id) async {
+        if (!ref.mounted || _held(id)) return;
+        try {
+          await _finish(id, begun[id]!);
+        } on Object {
+          refused.add(id);
+        }
+      });
+      return refused;
+    } finally {
+      alive.close();
+    }
   }
 
   /// Runs [each] for all of [ids], a few at a time.
