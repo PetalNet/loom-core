@@ -7309,7 +7309,7 @@ async fn summarize_in(
         && before
             .last_sender
             .as_ref()
-            .is_none_or(|by| !muted.contains(by))
+            .is_some_and(|by| !muted.contains(by))
         && was.outside(hidden)
         && was.outside(rewritten)
         && forgotten(room).await

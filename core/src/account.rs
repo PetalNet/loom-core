@@ -1805,6 +1805,61 @@ mod tests {
         }
     }
 
+    /// Whether an ignored person wrote it cannot be told of a preview whose
+    /// sender is not known, so it is not kept once its message is gone.
+    #[tokio::test]
+    async fn a_preview_from_nobody_known_is_not_kept() {
+        let server = crate::tests::own_server().await;
+        let client = server.client_builder().build().await;
+        let loom = LoomClient::new(client.clone(), std::env::temp_dir());
+        two_unread_rooms(&server, &loom).await;
+        let id = matrix_sdk::ruma::room_id!("!mixed:loom.test");
+        let room = client.get_room(id).unwrap();
+        let spaces = crate::Spaces::default();
+        let none = Default::default();
+        let read = async |before: Option<crate::Before<'_>>| {
+            let (muted, hidden) = Default::default();
+            crate::summarize_in(
+                &room,
+                &serde_json::Value::Null,
+                &spaces,
+                &muted,
+                &hidden,
+                &loom.unread,
+                before,
+            )
+            .await
+        };
+        let (mut row, _) = read(None).await;
+        row.last_message = Some("hi".to_owned());
+        client
+            .event_cache()
+            .unwrap()
+            .clear_all_rooms()
+            .await
+            .unwrap();
+        emptied(&client, id).await;
+        room.update_and_save_room_info(|mut info| {
+            info.set_latest_event(Default::default());
+            (info, Default::default())
+        })
+        .await
+        .unwrap();
+        let of = crate::Previewed {
+            id: Some("$m3".to_owned()),
+            edited: None,
+        };
+        for (sender, kept) in [(Some("@friend:loom.test"), Some("hi")), (None, None)] {
+            row.last_sender = sender.map(ToOwned::to_owned);
+            let before = crate::Before {
+                row: &row,
+                of: &of,
+                rewritten: &none,
+            };
+            assert_eq!(read(Some(before)).await.0.last_message.as_deref(), kept);
+        }
+    }
+
     /// A sync that leaves some of a room out may have left out that its
     /// newest message was deleted. That room's preview goes and is fetched
     /// again, and the others stay.
