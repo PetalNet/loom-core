@@ -6340,17 +6340,20 @@ mod person_verification_tests {
             ],
         )
         .await;
+        let reached = std::sync::Arc::new(tokio::sync::Notify::new());
+        let reaches = reached.clone();
         Mock::given(method("GET"))
             .and(path_regex(r"/_matrix/client/v3/rooms/[^/]+/members$"))
-            .respond_with(
+            .respond_with(move |_: &wiremock::Request| {
+                reaches.notify_one();
                 ResponseTemplate::new(200)
-                    .set_delay(std::time::Duration::from_secs(1))
+                    .set_delay(std::time::Duration::from_secs(2))
                     .set_body_json(json!({"chunk": [
                         membership("@mira:loom.test", "join"),
                         membership("@dev:loom.test", "join"),
                         membership("@zed:far.test", "leave"),
-                    ]})),
-            )
+                    ]}))
+            })
             .up_to_n_times(1)
             .with_priority(1)
             .mount(server.server())
@@ -6377,7 +6380,7 @@ mod person_verification_tests {
         // The SDK asks on its own, and Zed joins before the answer is in.
         let room = loom.room(DM).unwrap();
         let asked = tokio::spawn(async move { room.sync_members().await });
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        reached.notified().await;
         sync_room(
             &server,
             &loom,
@@ -6385,6 +6388,7 @@ mod person_verification_tests {
             json!({"timeline": {"events": [membership("@zed:far.test", "join")]}}),
         )
         .await;
+        assert!(!asked.is_finished(), "the old list is still on its way");
         asked.await.unwrap().unwrap();
         // The SDK is satisfied with a list that has no Zed in it.
         assert!(loom.room(DM).unwrap().are_members_synced());
