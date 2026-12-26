@@ -111,6 +111,24 @@ extension VerificationSheet on BuildContext {
       false;
 }
 
+/// What the [IncomingVerification]s of one session share. A room's route has
+/// another home page under it, so there can be more than one.
+class _Asking {
+  new _();
+  factory of(LoomSession session) => _of[session] ??= _Asking._();
+  static final _of = Expando<_Asking>();
+
+  /// Who shows a request now, if anyone does.
+  Object? by;
+
+  /// How many were shown. An answer asked for before the last one is about a
+  /// request that has been seen.
+  int shown = 0;
+
+  /// What each does once this device is verified.
+  final onVerified = <Future<void> Function()>{};
+}
+
 /// Asks the user about requests from their other devices, and from other
 /// people, while Loom is open; accepting opens the same dialog.
 class IncomingVerification extends HookConsumerWidget {
@@ -127,9 +145,13 @@ class IncomingVerification extends HookConsumerWidget {
     useEffect(() {
       final DeviceVerification? v = s.verification;
       if (v == null) return null;
-      var open = false;
+      final asking = _Asking.of(s);
+      final me = Object();
+      Future<void> tell() => verified.value();
+      asking.onVerified.add(tell);
       final t = Timer.periodic(const Duration(seconds: 2), (_) async {
-        if (open || !c.mounted) return;
+        if (asking.by != null || !c.mounted) return;
+        final int shown = asking.shown;
         final String? flow;
         final VerificationSnapshot? first;
         try {
@@ -139,20 +161,42 @@ class IncomingVerification extends HookConsumerWidget {
         } on Object {
           return;
         }
-        if (flow == null || first == null || !c.mounted || open) return;
-        open = true;
-        final bool done = await c.showVerification(
-          v,
-          incoming: flow,
-          first: first,
-        );
-        // Verifying someone else says nothing about this device.
-        if (done && first.peer == null && c.mounted) {
-          await verified.value();
+        if (flow == null ||
+            first == null ||
+            !c.mounted ||
+            asking.by != null ||
+            asking.shown != shown) {
+          return;
         }
-        open = false;
+        asking
+          ..by = me
+          ..shown += 1;
+        try {
+          final bool done = await c.showVerification(
+            v,
+            incoming: flow,
+            first: first,
+          );
+          // Verifying someone else says nothing about this device.
+          if (done && first.peer == null) {
+            for (final Future<void> Function() tell in [...asking.onVerified]) {
+              await tell();
+            }
+          }
+        } finally {
+          if (asking.by == me) {
+            asking
+              ..by = null
+              ..shown += 1;
+          }
+        }
       });
-      return t.cancel;
+      return () {
+        t.cancel();
+        asking.onVerified.remove(tell);
+        // Its dialog goes with the page it is over; the others go on asking.
+        if (asking.by == me) asking.by = null;
+      };
       // verified is a ref, the same object every build.
       // ignore_keys: verified
     }, [s]);

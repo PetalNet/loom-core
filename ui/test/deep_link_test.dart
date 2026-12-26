@@ -1,6 +1,7 @@
 import "package:checks/checks.dart";
 import "package:flutter_checks/flutter_checks.dart";
 import "package:flutter_test/flutter_test.dart";
+import "package:go_router/go_router.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:loom_ui_shell/src/app/app.dart" show LoomApp;
 import "package:loom_ui_shell/src/app/splash.dart";
@@ -9,8 +10,9 @@ import "package:loom_ui_shell/src/features/inbox/presentation/inbox_page.dart";
 import "package:loom_ui_shell/src/features/preview/data/mock_session.dart";
 import "package:loom_ui_shell/src/features/push/application/web_notifications.dart";
 import "package:loom_ui_shell/src/features/session/application/account.dart";
-import "package:loom_ui_shell/src/features/session/data/dto.dart"
-    show InAppNotice;
+import "package:loom_ui_shell/src/features/session/domain/session.dart";
+import "package:loom_ui_shell/src/features/verification/presentation/onboarding.dart";
+import "package:material_ui/material_ui.dart" show BuildContext;
 
 // Opening a room's URL on a cold start (Parker, 12-06): the inbox page sits
 // offstage under the room page, where its splash never leaves. Only splashes
@@ -86,6 +88,148 @@ void main() {
     check(find.byType(Conversation)).findsOne();
     check(session.listeners).equals(1);
   });
+
+  // The room's route has another home page under it, and each looks out for
+  // requests to verify. On a cold start the one below waits until it is seen;
+  // a link opened later finds it at work.
+  for (final cold in [true, false]) {
+    group("a request to verify, at a room link "
+        "${cold ? "on a cold start" : "opened later"},", () {
+      Finder asks() =>
+          find.textContaining(RegExp("^Verify .*[?]"), skipOffstage: false);
+
+      /// The room of the first chat, opened for [session] by its link.
+      Future<void> link(WidgetTester t, _Asked session) async {
+        final String room = session.book.contacts.first.routes.first.roomId;
+        await open(t, cold ? "/room/$room" : "/", () => later(session));
+        if (cold) return;
+        final BuildContext home = t.element(find.byType(VerifyGate));
+        GoRouter.of(home).go("/room/$room");
+        await t.pumpAndSettle();
+      }
+
+      /// Longer than the pause between two looks.
+      Future<void> look(WidgetTester t) async {
+        await t.pump(const Duration(seconds: 3));
+        await t.pumpAndSettle();
+      }
+
+      testWidgets("shows once, and so does the next", (t) async {
+        final session = _Asked(verified: true);
+        await link(t, session);
+        check(find.byType(Conversation)).findsOne();
+        for (final flow in ["one", "two"]) {
+          session.incoming = flow;
+          await look(t);
+          check(because: flow, asks()).findsOne();
+          await look(t);
+          check(because: flow, asks()).findsOne();
+          await t.tap(find.text("Decline"));
+          await look(t);
+          check(because: flow, asks()).findsNothing();
+        }
+        // The page under the room is still there once the room is left.
+        GoRouter.of(t.element(find.byType(Conversation))).go("/");
+        await t.pumpAndSettle();
+        check(find.byType(Conversation)).findsNothing();
+        session.incoming = "three";
+        await look(t);
+        check(asks()).findsOne();
+        check(session.declined).deepEquals(["one", "two"]);
+      });
+
+      testWidgets("shows once however slowly the answers come", (t) async {
+        final session = _Asked(verified: true)
+          ..slow = const Duration(milliseconds: 4500);
+        await link(t, session);
+        session.incoming = "one";
+        await t.pump(const Duration(seconds: 12));
+        check(asks()).findsOne();
+        // The looks that were on their way as it is answered bring nothing up.
+        await t.tap(find.text("Decline"));
+        await t.pump(const Duration(seconds: 5));
+        for (var i = 0; i < 12; i++) {
+          await t.pump(const Duration(seconds: 1));
+          check(asks()).findsNothing();
+        }
+      });
+
+      testWidgets("opens the chat once this device is verified", (t) async {
+        final session = _Asked(verified: false);
+        await link(t, session);
+        check(find.text("Unlock your messages")).findsOne();
+        session.incoming = "one";
+        await look(t);
+        check(asks()).findsOne();
+        await t.tap(find.text("Accept"));
+        await look(t);
+        await t.tap(find.text("Done"));
+        await look(t);
+        check(find.text("Unlock your messages", skipOffstage: false))
+            .findsNothing();
+        check(find.byType(Conversation)).findsOne();
+      });
+    });
+  }
+}
+
+/// The mock, with another of its devices asking to verify this one.
+final class _Asked extends MockLoom implements DeviceVerification {
+  new({required this.verified});
+  final bool verified;
+
+  String? incoming;
+  Duration slow = Duration.zero;
+  final declined = <String>[];
+  bool _done = false;
+
+  @override
+  DeviceVerification get verification => this;
+
+  @override
+  Future<E2eeStatus> e2EeStatus() async => E2eeStatus(
+    deviceId: "MADEUP",
+    recovery: "Enabled",
+    backup: "Enabled",
+    crossSigningComplete: verified,
+    deviceVerified: verified,
+    hasIdentity: true,
+  );
+
+  @override
+  Future<String?> incomingVerification() async => incoming;
+
+  @override
+  Future<VerificationSnapshot> verificationState({
+    required String flowId,
+  }) async {
+    final state = _done ? "done" : "incoming";
+    if (slow > Duration.zero) await Future<void>.delayed(slow);
+    return VerificationSnapshot(
+      state: state,
+      emoji: const [],
+      emojiNames: const [],
+    );
+  }
+
+  @override
+  Future<void> verificationAction({
+    required String flowId,
+    required VerificationAction action,
+  }) async {
+    incoming = null;
+    action == VerificationAction.cancel ? declined.add(flowId) : _done = true;
+  }
+
+  @override
+  Future<UserTrust> trustOf({required String userId}) async =>
+      const UserTrust(verified: false, canVerify: false);
+  @override
+  Future<String> requestSelfVerification() =>
+      throw StateError("not what these tests are about");
+  @override
+  Future<String> requestUserVerification({required String userId}) =>
+      throw StateError("not what these tests are about");
 }
 
 /// The mock, counting who listens for notifications.
