@@ -171,24 +171,21 @@ class _ChannelsView extends HookConsumerWidget {
         if (r.unread > 0 && !r.muted) r,
     ]..sort((a, b) => b.latest.time.compareTo(a.latest.time));
 
-    // With nothing unread there is no menu.
-    bool unread(List<ThreadRow> of) => of.any((r) => r.unread > 0);
+    // With nothing to read there is no menu. Ghost Mode keeps a chat unread.
+    final GhostController ghost = ref.watch(ghostProvider(session));
+    bool unread(List<ThreadRow> of) => of.any(
+      (r) =>
+          r.unread > 0 &&
+          r.contact.routes.any((e) => !ghost.isRoomProtected(e.roomId)),
+    );
     // A server's menu, or that of All: beside [at], or at a right-click.
+    @Dependencies([InboxActions])
     Future<void> menu(
       BuildContext at,
       Offset? pointer,
       List<ThreadRow> of,
     ) async {
       final InboxActions actions = ref.read(inboxActionsProvider.notifier);
-      final GhostController ghost = ref.read(ghostProvider(session));
-      // Ghost Mode keeps a chat unread.
-      if (!of.any(
-        (r) =>
-            r.unread > 0 &&
-            r.contact.routes.any((e) => !ghost.isRoomProtected(e.roomId)),
-      )) {
-        return;
-      }
       final box = at.findRenderObject()! as RenderBox;
       final bool? read = await showContextMenu(
         at,

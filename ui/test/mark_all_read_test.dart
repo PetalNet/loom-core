@@ -193,7 +193,23 @@ void _menu() {
     await t.tap(item);
     await t.pumpAndSettle();
     check(session.read).length.equals(3);
-    // With nothing left to read there is no menu.
+    // With nothing left to read there is no menu, nor with Ghost Mode on.
+    await session.markUnread(roomId: room("edits"));
+    final ProviderContainer container = ProviderScope.containerOf(
+      t.element(key("strip")),
+    );
+    await container.read(ghostProvider(session)).setGlobal(ghostForever);
+    await t.pumpAndSettle();
+    await t.longPress(key("strip"));
+    await t.pumpAndSettle();
+    check(item).findsNothing();
+    check(find.text("All"), because: "its name, in full").findsExactly(2);
+    await container.read(ghostProvider(session)).setGlobal(null);
+    await t.pumpAndSettle();
+    await t.longPress(key("strip"));
+    await t.pumpAndSettle();
+    await t.tap(item);
+    await t.pumpAndSettle();
     await t.longPress(key("strip"));
     await t.pumpAndSettle();
     check(item).findsNothing();
