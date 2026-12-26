@@ -1643,6 +1643,48 @@ pub(crate) mod tests {
         }
     }
 
+    /// The sync that says the invite is declined has other chats' messages
+    /// too, and a later invite to the same room can be used.
+    #[tokio::test]
+    async fn the_sync_after_a_declined_invite_is_taken_whole() {
+        let (server, client, loom) = with_an_open("invite", PARTY).await;
+        answers(&server, "leave", 200).await;
+        answers(&server, "forget", 200).await;
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        loom.subscribe_rooms_until(Default::default(), move |rooms| tx.send(rooms).is_ok())
+            .await
+            .unwrap();
+        let wait = std::time::Duration::from_secs(10);
+        let listed = async { while !rx.recv().await.unwrap().iter().any(|r| r.id == PARTY) {} };
+        tokio::time::timeout(wait, listed).await.unwrap();
+        loom.decline_invite(PARTY).await.unwrap();
+        let me = client.user_id().unwrap().to_string();
+        let gone = json!({"type": "m.room.member", "state_key": me, "sender": me,
+            "event_id": "$gone", "origin_server_ts": 2, "content": {"membership": "leave"}});
+        let hello = json!({"type": "m.room.message", "sender": "@dad:loom.test",
+            "event_id": "$hello", "origin_server_ts": 3,
+            "content": {"msgtype": "m.text", "body": "Dinner at six"}});
+        sync(
+            &server,
+            &client,
+            json!({"leave": {PARTY: {"timeline": {"events": [gone]}}},
+                   "join": {"!family:loom.test": {"timeline": {"events": [hello]}}}}),
+        )
+        .await;
+        let caches = client.event_cache().unwrap();
+        let (family, _keep) = caches
+            .room("!family:loom.test".try_into().unwrap())
+            .await
+            .unwrap();
+        let events = family.events().await.unwrap();
+        assert!(
+            events
+                .iter()
+                .any(|e| e.event_id().is_some_and(|id| id == "$hello"))
+        );
+        caches.room(party()).await.unwrap();
+    }
+
     /// Its screen stays open when sync takes the invite away, and has to be
     /// answerable: there is nothing left to ask the server for.
     #[tokio::test]
