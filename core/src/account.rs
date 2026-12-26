@@ -1799,6 +1799,84 @@ mod tests {
         }
     }
 
+    /// A sync that leaves some of a room out may have left out that its
+    /// newest message was deleted. That room's preview goes and is fetched
+    /// again, and the others stay.
+    #[tokio::test]
+    async fn a_preview_does_not_outlive_a_gap_in_its_room() {
+        use wiremock::{Mock, ResponseTemplate, matchers::path_regex};
+        let server = crate::tests::own_server().await;
+        let client = server.client_builder().build().await;
+        let loom = LoomClient::new(client.clone(), std::env::temp_dir());
+        let friend = "@friend:loom.test";
+        let message = |id: &str, ts: u64, body: &str| {
+            let mut event = text_event(id, friend, ts);
+            event["content"]["body"] = json!(body);
+            json!({"timeline": {"events": [event]}})
+        };
+        let (busy, quiet) = ("!busy:loom.test", "!quiet:loom.test");
+        let body = json!({"next_batch": "one", "rooms": {"join": {
+            busy: message("$b", 13, "the code is 1234"),
+            quiet: message("$q", 12, "see you there"),
+        }}});
+        let _messages = Mock::given(path_regex("/messages$"))
+            .respond_with(ResponseTemplate::new(500))
+            .mount_as_scoped(server.server())
+            .await;
+        push(&server, &loom, body).await;
+        // Both have been filled before.
+        let (tx, mut rows) = tokio::sync::mpsc::unbounded_channel();
+        loom.subscribe_rooms(move |all| {
+            let row = |r: crate::RoomSummary| (r.id, r.last_message);
+            let _ = tx.send(all.into_iter().map(row).collect::<Vec<_>>());
+        })
+        .await
+        .unwrap();
+        let mut until = async |want: [Option<&str>; 2]| {
+            let mut last = vec![];
+            let wait = std::time::Duration::from_secs(5);
+            tokio::time::timeout(wait, async {
+                loop {
+                    last = rows.recv().await.unwrap();
+                    let of = |id| last.iter().find(|r| r.0 == id).and_then(|r| r.1.as_deref());
+                    if [of(busy), of(quiet)] == want {
+                        break;
+                    }
+                }
+            })
+            .await
+            .unwrap_or_else(|_| panic!("never {want:?}, last {last:?}"));
+        };
+        until([Some("the code is 1234"), Some("see you there")]).await;
+        let done = |id: &str| (id.try_into().unwrap(), 0);
+        loom.fill.lock().unwrap().completed = [done(busy), done(quiet)].into();
+        // The other room is forgotten just before, for its own reasons.
+        client
+            .event_cache()
+            .unwrap()
+            .clear_all_rooms()
+            .await
+            .unwrap();
+        let body = json!({"next_batch": "two", "rooms": {"join": {
+            busy: {"timeline": {"limited": true, "prev_batch": "gap", "events": []}},
+            quiet: {"ephemeral": {"events": []}},
+        }}});
+        push(&server, &loom, body).await;
+        until([None, Some("see you there")]).await;
+        drop(_messages);
+        Mock::given(path_regex("busy.*/messages$"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(
+                    json!({"start": "gap", "chunk": [text_event("$a", friend, 11)]}),
+                ),
+            )
+            .mount(server.server())
+            .await;
+        loom.fill_previews().await;
+        until([Some("hi"), Some("see you there")]).await;
+        loom.stop().await;
+    }
+
     /// Loom counts an ignored person's unread messages by the SDK's own
     /// rules, or taking them off the SDK's number would leave some or take
     /// other people's.

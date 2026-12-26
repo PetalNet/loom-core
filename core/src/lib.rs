@@ -596,6 +596,9 @@ struct Stale {
     rooms: std::collections::HashSet<OwnedRoomId>,
     /// Messages a sync has deleted or edited: no row keeps what they said.
     rewritten: std::collections::HashSet<String>,
+    /// Rooms a sync has left some of out, which may be that their messages
+    /// were deleted or edited.
+    gapped: std::collections::HashSet<OwnedRoomId>,
     /// Something was missed, so any message may have been.
     unsure: bool,
 }
@@ -605,6 +608,7 @@ impl Stale {
         self.all |= more.all;
         self.rooms.extend(more.rooms);
         self.rewritten.extend(more.rewritten);
+        self.gapped.extend(more.gapped);
         self.unsure |= more.unsure;
     }
 
@@ -741,6 +745,12 @@ impl SyncNews {
                 .values()
                 .flat_map(|room| &room.timeline.events)
                 .filter_map(rewrites)
+                .collect(),
+            gapped: rooms
+                .joined
+                .iter()
+                .filter(|(_, room)| room.timeline.limited)
+                .map(|(id, _)| id.clone())
                 .collect(),
             unsure: false,
         };
@@ -2748,7 +2758,7 @@ impl LoomClient {
             let mut stale = Stale { all: true, ..Default::default() };
             let mut spaces = Spaces::default();
             loop {
-                let Stale { all, rooms: mut touched, rewritten, unsure } = std::mem::take(&mut stale);
+                let Stale { all, rooms: mut touched, rewritten, gapped, unsure } = std::mem::take(&mut stale);
                 if all {
                     full_at = Instant::now();
                     spaces = Spaces::read(&client).await;
@@ -2803,6 +2813,7 @@ impl LoomClient {
                     let id = room.room_id().to_owned();
                     let cached = previous.remove(&id);
                     let listening = cached.as_ref().is_some_and(|(.., active)| *active);
+                    let missed = unsure || gapped.contains(&id);
                     let fresh = !all && !touched.contains(&id);
                     let (accounts, muted, hidden) = (&accounts, &muted, &hidden);
                     let (spaces, unread, rewritten) = (&spaces, &unread, &rewritten);
@@ -2821,7 +2832,7 @@ impl LoomClient {
                         let (row, of) = match cached {
                             Some((row, of, _)) if fresh => (row, of),
                             before => {
-                                let before = before.as_ref().filter(|_| !unsure);
+                                let before = before.as_ref().filter(|_| !missed);
                                 let before = before.map(|(row, of, _)| Before { row, of, rewritten });
                                 summarize_in(&room, accounts, spaces, muted, hidden, unread, before)
                                     .await
@@ -2836,6 +2847,9 @@ impl LoomClient {
                     rows.insert(id.clone(), (row.clone(), of, listening));
                     // A fill that failed or timed out touches no room, so
                     // this is read on every pass, not cached with the row.
+                    if gapped.contains(&id) && row.last_message.is_none() && !row.invite {
+                        fill.lock().unwrap().lost.insert(id.clone());
+                    }
                     row.preview_settled |= fill.lock().unwrap().tried(&id);
                     // An ignored person's invite asks for no answer (#252).
                     if row.inviter.as_ref().is_some_and(|by| muted.contains(by)) {
@@ -3019,6 +3033,7 @@ impl LoomClient {
             fill.pending.remove(room.room_id());
             if matches!(&res, Ok(Ok(_))) {
                 fill.completed.insert(room.room_id().to_owned(), ignores);
+                fill.lost.remove(room.room_id());
                 fill.failed_at.remove(room.room_id());
             } else {
                 fill.failed_at
@@ -6254,6 +6269,8 @@ struct FillState {
     pending: HashMap<OwnedRoomId, Instant>,
     /// The rooms filled, and [`FillState::ignores`] as of then.
     completed: HashMap<OwnedRoomId, u64>,
+    /// Rooms whose preview was lost to a gap, to be filled once more.
+    lost: std::collections::HashSet<OwnedRoomId>,
     ignored: Option<tokio::sync::watch::Receiver<Muted>>,
     ignores: u64,
     failed_at: HashMap<OwnedRoomId, Instant>,
@@ -6277,14 +6294,16 @@ impl FillState {
         self.ignores
     }
 
-    /// Whether to fetch a room: once, and once more after each change of the
-    /// ignore list if that left its unread count `old`.
+    /// Whether to fetch a room: once, once more after each change of the
+    /// ignore list if that left its unread count `old`, and once more after a
+    /// gap that took its preview.
     fn can_fetch(&self, id: &matrix_sdk::ruma::RoomId, old: bool, ignores: u64) -> bool {
         !self.pending.contains_key(id)
-            && self
-                .completed
-                .get(id)
-                .is_none_or(|then| old && *then != ignores)
+            && (self.lost.contains(id)
+                || self
+                    .completed
+                    .get(id)
+                    .is_none_or(|then| old && *then != ignores))
             && self
                 .failed_at
                 .get(id)
