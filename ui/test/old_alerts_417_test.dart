@@ -90,10 +90,12 @@ bool _on(Control p, String scope) =>
     p.value("notifications", true, scope: scope);
 
 class _Login extends MockLoom {
+  new([this.list]);
+  final List<RoomSummary>? list;
   @override
   String userId() => _me;
   @override
-  Stream<List<RoomSummary>> rooms() => Stream.value(_rooms);
+  Stream<List<RoomSummary>> rooms() => Stream.value(list ?? _rooms);
 }
 
 /// A login whose room list never comes, as on a cold start.
@@ -399,6 +401,95 @@ void main() {
     check(_on(p, roomScope(_loose))).isTrue();
     check(inherited(p, "notifications", roomScope(_loose)).label)
         .equals("Follows Settings › Notifications");
+  });
+
+  testWidgets("an account shows the chats an older setting keeps quiet, and "
+      "turns each on again", (t) async {
+    const shed = 'account:discord:["bridge","shed"]';
+    const others = ["!tools:server", "!seeds:server"];
+    final SharedPreferences store = await _disk(old: false);
+    final before = Control(_me, store)
+      ..updateRooms([..._rooms, for (final id in others) _room(id, null)]);
+    await before.set("notifications", true);
+    before.dispose();
+    // Their login is known at last, and has said nothing about alerts.
+    final session = _Login([
+      ..._rooms.where((r) => r.id != _loose),
+      for (final id in [_loose, ...others]) _room(id, "shed"),
+    ]);
+    final container = ProviderContainer.test(
+      overrides: [
+        deviceSettingsProvider.overrideWithValue(store),
+        ...previewOverrides(session),
+      ],
+    );
+    final Control prefs = container.read(controlProvider(session))
+      ..updateRooms(session.list!);
+    // One of them has a choice of its own, which is no older setting.
+    await prefs.set("notifications", false, scope: roomScope(others.last));
+    check(_on(prefs, shed)).isTrue();
+    await t.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: NotificationSettings(scope: shed)),
+      ),
+    );
+    await t.pumpAndSettle();
+    List<bool> switches() => [
+      for (final s in t.widgetList<Switch>(find.byType(Switch))) s.value,
+    ];
+    check(find.text("Chats an older setting turned off")).findsOne();
+    check(find.text("Follows an older Discord setting")).findsExactly(2);
+    // Looking changes nothing.
+    check(switches()).deepEquals([true, false, false]);
+    for (final String id in [_loose, ...others]) {
+      check(because: id, _on(prefs, roomScope(id))).isFalse();
+    }
+
+    await t.tap(find.byType(Switch).at(1));
+    await t.pumpAndSettle();
+    // The row stays, and only its chat has changed.
+    check(switches()).deepEquals([true, true, false]);
+    check(find.text("Follows an older Discord setting")).findsOne();
+    check([
+      for (final id in [_loose, others.first])
+        if (_on(prefs, roomScope(id))) id,
+    ]).length.equals(1);
+    check(_on(prefs, roomScope(others.last))).isFalse();
+    // It is the account's again, and can be turned off here as anywhere.
+    await prefs.set("notifications", false, scope: shed);
+    await t.pumpAndSettle();
+    check(switches()).deepEquals([false, false, false]);
+    await t.tap(find.byType(Switch).at(1));
+    await t.pumpAndSettle();
+    check(switches()).deepEquals([false, true, false]);
+    await t.tap(find.byType(Switch).at(1));
+    await t.pumpAndSettle();
+    check(switches()).deepEquals([false, false, false]);
+  });
+
+  testWidgets("an account with nothing quiet from before says nothing of it", (
+    t,
+  ) async {
+    final session = _Login();
+    final container = ProviderContainer.test(
+      overrides: [
+        deviceSettingsProvider.overrideWithValue(await _disk()),
+        ...previewOverrides(session),
+      ],
+    );
+    final Control prefs = container.read(controlProvider(session))
+      ..updateRooms(_rooms);
+    await prefs.set("notifications", false, scope: roomScope("!garden:server"));
+    await t.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: NotificationSettings(scope: _garden)),
+      ),
+    );
+    await t.pumpAndSettle();
+    check(find.byType(Switch)).findsOne();
+    check(find.textContaining("older")).findsNothing();
   });
 
   test(

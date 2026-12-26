@@ -17,7 +17,9 @@ import "package:shared_preferences/shared_preferences.dart";
 
 import "../../../app/theme.dart";
 import "../../../components/settings_rows.dart";
+import "../../../components/unfold.dart";
 import "../../../shared/storage.dart";
+import "../../networks/registry.dart" show roomMapProvider;
 import "../../openbubbles/application/alerts.dart";
 import "../../openbubbles/application/network.dart";
 import "../../session/application/account.dart";
@@ -112,6 +114,8 @@ class _NotificationSettingsState extends ConsumerState<NotificationSettings> {
                 if (alertsFrom != null)
                   followRow(alertsFrom, () => alerts(null)),
               ]),
+            if (scope != null && !apple)
+              _QuietChats(scope, key: ValueKey(scope)),
             SettingsGroup("Notification previews", [
               for (final p in NoticePreview.values)
                 SettingsRow(
@@ -187,6 +191,87 @@ class _NotificationSettingsState extends ConsumerState<NotificationSettings> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// The chats of an account that has alerts on which an older setting for their
+/// whole network still keeps quiet, each with its switch. Nothing turns them on
+/// but the person. One that was turned on stays for as long as the page does,
+/// to be turned off again.
+class _QuietChats extends ConsumerStatefulWidget {
+  const new(this.scope, {super.key});
+  final String scope;
+
+  @override
+  ConsumerState<_QuietChats> createState() => _QuietChatsState();
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties.add(StringProperty("scope", scope));
+  }
+}
+
+class _QuietChatsState extends ConsumerState<_QuietChats> {
+  static const _key = "notifications";
+  final _listed = <String>{};
+
+  Future<void> _set(Control prefs, String chat, {required bool on}) async {
+    // Without the older value the chat does as its account does again.
+    if (on && prefs.source(_key, chat) == SettingSource.network) {
+      await prefs.set(_key, null, scope: chat);
+      if (prefs.value(_key, true, scope: chat)) return;
+    }
+    await prefs.set(_key, on, scope: chat);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final LoomSession session = ref.watch(currentSessionProvider);
+    final Control prefs = ref.watch(controlProvider(session));
+    final Map<String, RoomSummary> rooms =
+        ref.watch(roomMapProvider(session)).value ?? const {};
+    final bool on = prefs.value(_key, true, scope: widget.scope);
+    final chats = <RoomSummary>[
+      for (final RoomSummary room in rooms.values)
+        if (!room.invite && prefs.account(room.id) == widget.scope)
+          if (_listed.contains(room.id) ||
+              on &&
+                  prefs.source(_key, roomScope(room.id)) ==
+                      SettingSource.network &&
+                  !prefs.value(_key, true, scope: roomScope(room.id)))
+            room,
+    ];
+    _listed.addAll(chats.map((room) => room.id));
+    return UnfoldSlot(
+      child: chats.isEmpty
+          ? null
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SettingsGroup("Chats an older setting turned off", [
+                  for (final RoomSummary room in chats)
+                    _row(prefs, room, roomScope(room.id)),
+                ]),
+                const SettingsNote(
+                  Symbols.notifications_off_rounded,
+                  "Alerts were off for this whole network before each account had its own setting. These chats stay quiet until you turn them on here.",
+                ),
+              ],
+            ),
+    );
+  }
+
+  SettingsRow _row(Control prefs, RoomSummary room, String chat) {
+    final Inherited from = inherited(prefs, _key, chat);
+    return SettingsRow(
+      chatName(room),
+      key: ValueKey(room.id),
+      source: from.label,
+      own: from.own,
+      value: prefs.value(_key, true, scope: chat),
+      onChanged: (on) => _set(prefs, chat, on: on),
     );
   }
 }
