@@ -1723,6 +1723,12 @@ mod tests {
         while let Ok(all) = tokio::time::timeout_at(end, rows.recv()).await {
             assert_eq!(all.unwrap().get(mixed), Some(&friend));
         }
+        // It was kept though its message was gone.
+        emptied(
+            loom.client(),
+            matrix_sdk::ruma::room_id!("!mixed:loom.test"),
+        )
+        .await;
         loom.stop().await;
     }
 
@@ -1857,24 +1863,95 @@ mod tests {
             .clear_all_rooms()
             .await
             .unwrap();
-        let body = json!({"next_batch": "two", "rooms": {"join": {
-            busy: {"timeline": {"limited": true, "prev_batch": "gap", "events": []}},
-            quiet: {"ephemeral": {"events": []}},
-        }}});
-        push(&server, &loom, body).await;
-        until([None, Some("see you there")]).await;
-        drop(_messages);
         Mock::given(path_regex("busy.*/messages$"))
             .respond_with(
                 ResponseTemplate::new(200).set_body_json(
                     json!({"start": "gap", "chunk": [text_event("$a", friend, 11)]}),
                 ),
             )
+            .with_priority(1)
+            .expect(1)
             .mount(server.server())
             .await;
-        loom.fill_previews().await;
+        let body = json!({"next_batch": "two", "rooms": {"join": {
+            busy: {"timeline": {"limited": true, "prev_batch": "gap", "events": []}},
+            quiet: {"ephemeral": {"events": []}},
+        }}});
+        push(&server, &loom, body).await;
+        until([None, Some("see you there")]).await;
+        // Nobody asks for it.
         until([Some("hi"), Some("see you there")]).await;
         loom.stop().await;
+    }
+
+    /// After a change of the ignore list the SDK has none of a room's
+    /// messages, and the next thing in it that is no message leaves its row
+    /// with nothing to say. Its newest message is fetched then, by itself
+    /// and once.
+    #[tokio::test]
+    async fn a_preview_lost_after_ignoring_someone_is_fetched_by_itself() {
+        use wiremock::{Mock, ResponseTemplate, matchers::path_regex};
+        let server = crate::tests::own_server().await;
+        let client = server.client_builder().build().await;
+        let loom = LoomClient::new(client.clone(), std::env::temp_dir());
+        two_unread_rooms(&server, &loom).await;
+        let mixed = "!mixed:loom.test";
+        let id = matrix_sdk::ruma::room_id!("!mixed:loom.test");
+        Mock::given(path_regex("mixed.*/messages$"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(json!({"start": "a",
+                "chunk": [text_event("$m3", "@friend:loom.test", 13)]})),
+            )
+            .expect(1)
+            .mount(server.server())
+            .await;
+        let (tx, mut rows) = tokio::sync::mpsc::unbounded_channel();
+        loom.subscribe_rooms(move |all| {
+            let row = all.into_iter().find(|r| r.id == mixed);
+            let _ = tx.send(row.and_then(|r| r.last_message));
+        })
+        .await
+        .unwrap();
+        // It was filled before, as every room is.
+        loom.fill.lock().unwrap().completed = [(id.to_owned(), 0)].into();
+        let wait = std::time::Duration::from_secs(5);
+        let mut until = async |want: Option<&str>| {
+            tokio::time::timeout(wait, async {
+                while rows.recv().await.unwrap().as_deref() != want {}
+            })
+            .await
+            .unwrap_or_else(|_| panic!("the row never said {want:?}"));
+        };
+        until(Some("hi")).await;
+        let event = json!({"type": LoomClient::IGNORED, "content": ignore_list(&[PEST])});
+        let body = json!({"next_batch": "two", "account_data": {"events": [event]}});
+        push(&server, &loom, body).await;
+        emptied(&client, id).await;
+        let topic = |n: u64| {
+            json!({"next_batch": format!("topic{n}"), "rooms": {"join": {mixed: {"timeline": {"prev_batch": "older", "events": [
+                {"type": "m.room.topic", "state_key": "", "sender": "@friend:loom.test",
+                    "event_id": format!("$t{n}"), "origin_server_ts": 20 + n,
+                    "content": {"topic": format!("{n}")}}]}}}}})
+        };
+        push(&server, &loom, topic(1)).await;
+        until(None).await;
+        until(Some("hi")).await;
+        push(&server, &loom, topic(2)).await;
+        until(Some("hi")).await;
+        loom.stop().await;
+    }
+
+    /// Waits until the SDK has none of the room's messages.
+    async fn emptied(client: &matrix_sdk::Client, room: &matrix_sdk::ruma::RoomId) {
+        let caches = client.event_cache().unwrap();
+        let (cache, _keep) = caches.room(room).await.unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while !cache.events().await.unwrap().is_empty() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the room's messages were never forgotten");
     }
 
     /// Loom counts an ignored person's unread messages by the SDK's own

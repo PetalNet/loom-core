@@ -2741,6 +2741,20 @@ impl LoomClient {
         let fill = self.fill.clone();
         let unread = self.unread.clone();
         let sync_from = self.sync_from.clone();
+        // Rooms whose row has just lost its preview: nobody else would ask
+        // for one soon.
+        let (lose, lost) = tokio::sync::mpsc::unbounded_channel::<matrix_sdk::Room>();
+        let previews = self.previews();
+        self.spawn_subscription(stop.clone(), async move {
+            let lost = futures_util::stream::unfold(lost, |mut lost| async {
+                Some((lost.recv().await?, lost))
+            });
+            let previews = &previews;
+            lost.for_each_concurrent(FILL_CONCURRENCY, |room| async move {
+                let _ = previews.fill(&room).await;
+            })
+            .await;
+        });
         self.spawn_subscription(stop, async move {
             use matrix_sdk_base::RoomInfoNotableUpdateReasons as R;
             let started = Instant::now();
@@ -2815,6 +2829,9 @@ impl LoomClient {
                     let cached = previous.remove(&id);
                     let listening = cached.as_ref().is_some_and(|(.., active)| *active);
                     let missed = unsure || gapped.contains(&id);
+                    let had = cached.as_ref().is_some_and(|(row, ..)| {
+                        row.last_message.is_some() && !row.invite
+                    });
                     let fresh = !all && !touched.contains(&id);
                     let (accounts, muted, hidden) = (&accounts, &muted, &hidden);
                     let (spaces, unread, rewritten) = (&spaces, &unread, &rewritten);
@@ -2835,17 +2852,24 @@ impl LoomClient {
                                     .await
                             }
                         };
-                        (id, row, of, listening)
+                        (room, row, of, listening, had)
                     }
                 });
                 let mut out = Vec::new();
                 let mut reads = reads.buffer_unordered(8);
-                while let Some((id, mut row, of, listening)) = reads.next().await {
+                let mut losses = Vec::new();
+                while let Some((room, mut row, of, listening, had)) = reads.next().await {
+                    let id = room.room_id().to_owned();
                     rows.insert(id.clone(), (row.clone(), of, listening));
                     // A fill that failed or timed out touches no room, so
                     // this is read on every pass, not cached with the row.
-                    if gapped.contains(&id) && row.last_message.is_none() && !row.invite {
-                        fill.lock().unwrap().lost.insert(id.clone());
+                    if row.last_message.is_some() {
+                        fill.lock().unwrap().lost.remove(&id);
+                    } else if (had || gapped.contains(&id))
+                        && !row.invite
+                        && fill.lock().unwrap().lost.insert(id.clone())
+                    {
+                        losses.push(room);
                     }
                     row.preview_settled |= fill.lock().unwrap().tried(&id);
                     // An ignored person's invite asks for no answer (#252).
@@ -2882,6 +2906,9 @@ impl LoomClient {
                 }
                 if !on_rooms(out) {
                     break;
+                }
+                for room in losses {
+                    let _ = lose.send(room);
                 }
                 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
                 loop {
@@ -2956,116 +2983,22 @@ impl LoomClient {
         Ok(())
     }
 
-    /// For a room with no previewable latest event, or whose unread count
-    /// nothing here explains (see [`unread_is_old`]), fetches its newest
-    /// events once so the room list gets a preview and time without the
-    /// room being opened. Gives up after [`FILL_TIMEOUT`]: the room then
-    /// keeps an empty preview and counts as done, so one stuck room never
-    /// holds up the rest.
+    /// Fetches a room's newest events once when it has no preview. See
+    /// [`Previews::fill`].
     pub async fn fill_preview(&self, room_id: &str) -> Result<()> {
-        let room = self.room(room_id)?;
-        // Nothing of a room is asked for before its invite is accepted (#242).
-        if unanswered(&room) {
-            return Ok(());
+        self.previews().fill(&self.room(room_id)?).await
+    }
+
+    fn previews(&self) -> Previews {
+        Previews {
+            client: self.client.clone(),
+            fill: self.fill.clone(),
+            unread: self.unread.clone(),
+            changes: self.changes.clone(),
+            rescued: self.rescued.clone(),
+            ignored: self.ignored.clone(),
+            hidden: self.hidden.clone(),
         }
-        // Lazy loading skips the member events that name who left.
-        if is_alone(&room) && !room.are_members_synced() && room.sync_members().await.is_ok() {
-            let _ = self.changes.send(Stale {
-                rooms: [room.room_id().to_owned()].into(),
-                ..Default::default()
-            });
-        }
-        // A latest event timestamp alone is not a preview: rooms whose newest
-        // events are state, membership, receipts or unknown types have one and
-        // no text.
-        let ignores = self.fill.lock().unwrap().ignores(&self.ignored);
-        let muted = self.ignored.borrow().clone();
-        let hidden = self.hidden.borrow().clone();
-        let old = unread_is_old(&room, &muted, &self.unread).await;
-        if local_bridge(room.room_id()).is_some()
-            || !old && has_preview(&room, &muted, &hidden).await
-        {
-            return Ok(());
-        }
-        {
-            let mut fill = self.fill.lock().unwrap();
-            if !fill.can_fetch(room.room_id(), old, ignores) {
-                return Ok(());
-            }
-            fill.pending
-                .insert(room.room_id().to_owned(), Instant::now());
-        }
-        let fetch = async {
-            let (cache, _drop) = self
-                .client
-                .event_cache()
-                .context("event cache")?
-                .room(room.room_id())
-                .await
-                .sdk()?;
-            // A batch of 20 gets past trailing state, reactions and receipts
-            // to a message in most rooms; rooms that end in a run of joins
-            // (bridged groups) need a few more. The timeout covers all pages.
-            let mut seen = cache.events().await.sdk()?;
-            seen.reverse(); // cache is oldest first, backward pages newest first
-            for _ in 0..3 {
-                if seen
-                    .iter()
-                    .find_map(|e| fallback_heard(e, &muted, &hidden))
-                    .is_some()
-                {
-                    break;
-                }
-                let out = cache.pagination().run_backwards_once(20).await.sdk()?;
-                seen.extend(out.events);
-                if out.reached_start {
-                    break;
-                }
-            }
-            anyhow::Ok(seen)
-        };
-        let res = matrix_sdk_common::timeout::timeout(fetch, FILL_TIMEOUT).await;
-        {
-            let mut fill = self.fill.lock().unwrap();
-            fill.pending.remove(room.room_id());
-            if matches!(&res, Ok(Ok(_))) {
-                fill.completed.insert(room.room_id().to_owned(), ignores);
-                fill.lost.remove(room.room_id());
-                fill.failed_at.remove(room.room_id());
-            } else {
-                fill.failed_at
-                    .insert(room.room_id().to_owned(), Instant::now());
-            }
-        }
-        if !matches!(&res, Ok(Ok(_))) {
-            // The room list stops showing this room as loading (#330).
-            let _ = self.changes.send(Stale {
-                rooms: [room.room_id().to_owned()].into(),
-                ..Default::default()
-            });
-        }
-        let events = match res {
-            Ok(Ok(events)) => events,
-            Ok(Err(e)) => {
-                warn!(room = %room.room_id(), "preview fill: {e}");
-                return Err(e);
-            }
-            Err(_) => {
-                warn!(room = %room.room_id(), "preview fill timed out");
-                self.fill
-                    .lock()
-                    .unwrap()
-                    .timed_out
-                    .push(room.room_id().to_string());
-                return Ok(());
-            }
-        };
-        let _ = self.changes.send(Stale {
-            rooms: [room.room_id().to_owned()].into(),
-            ..Default::default()
-        });
-        rescue_utds(&self.client, &self.rescued, room.room_id(), &events).await;
-        Ok(())
     }
 
     /// Fills the preview of every joined room that has none,
@@ -6315,6 +6248,132 @@ const FILL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 const FILL_STALE: std::time::Duration = std::time::Duration::from_secs(10);
 const FILL_CONCURRENCY: usize = 8;
 
+/// What fetching a room's preview needs, so that the room list can do it by
+/// itself.
+struct Previews {
+    client: Client,
+    fill: Arc<Mutex<FillState>>,
+    unread: UnreadRooms,
+    changes: tokio::sync::broadcast::Sender<Stale>,
+    rescued: Arc<Mutex<std::collections::HashSet<String>>>,
+    ignored: tokio::sync::watch::Sender<Muted>,
+    hidden: tokio::sync::watch::Sender<Hidden>,
+}
+
+impl Previews {
+    /// For a room with no previewable latest event, or whose unread count
+    /// nothing here explains (see [`unread_is_old`]), fetches its newest
+    /// events once so the room list gets a preview and time without the
+    /// room being opened. Gives up after [`FILL_TIMEOUT`]: the room then
+    /// keeps an empty preview and counts as done, so one stuck room never
+    /// holds up the rest.
+    async fn fill(&self, room: &matrix_sdk::Room) -> Result<()> {
+        // Nothing of a room is asked for before its invite is accepted (#242).
+        if unanswered(room) {
+            return Ok(());
+        }
+        // Lazy loading skips the member events that name who left.
+        if is_alone(room) && !room.are_members_synced() && room.sync_members().await.is_ok() {
+            let _ = self.changes.send(Stale {
+                rooms: [room.room_id().to_owned()].into(),
+                ..Default::default()
+            });
+        }
+        // A latest event timestamp alone is not a preview: rooms whose newest
+        // events are state, membership, receipts or unknown types have one and
+        // no text.
+        let ignores = self.fill.lock().unwrap().ignores(&self.ignored);
+        let muted = self.ignored.borrow().clone();
+        let hidden = self.hidden.borrow().clone();
+        let old = unread_is_old(room, &muted, &self.unread).await;
+        if local_bridge(room.room_id()).is_some()
+            || !old && has_preview(room, &muted, &hidden).await
+        {
+            self.fill.lock().unwrap().lost.remove(room.room_id());
+            return Ok(());
+        }
+        {
+            let mut fill = self.fill.lock().unwrap();
+            if !fill.can_fetch(room.room_id(), old, ignores) {
+                return Ok(());
+            }
+            fill.pending
+                .insert(room.room_id().to_owned(), Instant::now());
+        }
+        let fetch = async {
+            let (cache, _drop) = self
+                .client
+                .event_cache()
+                .context("event cache")?
+                .room(room.room_id())
+                .await
+                .sdk()?;
+            // A batch of 20 gets past trailing state, reactions and receipts
+            // to a message in most rooms; rooms that end in a run of joins
+            // (bridged groups) need a few more. The timeout covers all pages.
+            let mut seen = cache.events().await.sdk()?;
+            seen.reverse(); // cache is oldest first, backward pages newest first
+            for _ in 0..3 {
+                if seen
+                    .iter()
+                    .find_map(|e| fallback_heard(e, &muted, &hidden))
+                    .is_some()
+                {
+                    break;
+                }
+                let out = cache.pagination().run_backwards_once(20).await.sdk()?;
+                seen.extend(out.events);
+                if out.reached_start {
+                    break;
+                }
+            }
+            anyhow::Ok(seen)
+        };
+        let res = matrix_sdk_common::timeout::timeout(fetch, FILL_TIMEOUT).await;
+        {
+            let mut fill = self.fill.lock().unwrap();
+            fill.pending.remove(room.room_id());
+            if matches!(&res, Ok(Ok(_))) {
+                fill.completed.insert(room.room_id().to_owned(), ignores);
+                fill.lost.remove(room.room_id());
+                fill.failed_at.remove(room.room_id());
+            } else {
+                fill.failed_at
+                    .insert(room.room_id().to_owned(), Instant::now());
+            }
+        }
+        if !matches!(&res, Ok(Ok(_))) {
+            // The room list stops showing this room as loading (#330).
+            let _ = self.changes.send(Stale {
+                rooms: [room.room_id().to_owned()].into(),
+                ..Default::default()
+            });
+        }
+        let events = match res {
+            Ok(Ok(events)) => events,
+            Ok(Err(e)) => {
+                warn!(room = %room.room_id(), "preview fill: {e}");
+                return Err(e);
+            }
+            Err(_) => {
+                warn!(room = %room.room_id(), "preview fill timed out");
+                self.fill
+                    .lock()
+                    .unwrap()
+                    .timed_out
+                    .push(room.room_id().to_string());
+                return Ok(());
+            }
+        };
+        let _ = self.changes.send(Stale {
+            rooms: [room.room_id().to_owned()].into(),
+            ..Default::default()
+        });
+        rescue_utds(&self.client, &self.rescued, room.room_id(), &events).await;
+        Ok(())
+    }
+}
+
 #[derive(Default)]
 struct FillState {
     running: bool,
@@ -6325,7 +6384,8 @@ struct FillState {
     pending: HashMap<OwnedRoomId, Instant>,
     /// The rooms filled, and [`FillState::ignores`] as of then.
     completed: HashMap<OwnedRoomId, u64>,
-    /// Rooms whose preview was lost to a gap, to be filled once more.
+    /// Rooms whose row had a preview and lost it, to a gap or otherwise, to
+    /// be filled once more.
     lost: std::collections::HashSet<OwnedRoomId>,
     ignored: Option<tokio::sync::watch::Receiver<Muted>>,
     ignores: u64,
@@ -6351,8 +6411,8 @@ impl FillState {
     }
 
     /// Whether to fetch a room: once, once more after each change of the
-    /// ignore list if that left its unread count `old`, and once more after a
-    /// gap that took its preview.
+    /// ignore list if that left its unread count `old`, and once more each
+    /// time its preview is lost.
     fn can_fetch(&self, id: &matrix_sdk::ruma::RoomId, old: bool, ignores: u64) -> bool {
         !self.pending.contains_key(id)
             && (self.lost.contains(id)
