@@ -233,6 +233,138 @@ void main() {
     check(await text(other)).equals(("Elsewhere", null));
   });
 
+  DraftItem lease(String caption) => (
+    id: "a",
+    name: "a.pdf",
+    mime: "application/pdf",
+    bytes: Uint8List(2),
+    caption: caption,
+    voiceMs: null,
+    voiceBars: null,
+  );
+
+  // The phone keeps the message and clears the bar in two saves, and puts it
+  // back in two. The app can be closed between them.
+  group("a message is back once", () {
+    test("when the bar was not cleared yet", () async {
+      final OpenBubblesNetwork before = await start();
+      silent = true;
+      unawaited(before.send(route, "One"));
+      await saveAppleDraft(room, "Two ", "theirs");
+      unawaited(before.send(route, "Two", replyTo: "theirs"));
+      await saved();
+      check(await text()).equals(("Two ", "theirs"));
+      await (await start()).recoverUnsent(route);
+      check(await text()).equals(("Two", "theirs"));
+      // And after another start.
+      await (await start()).recoverUnsent(route);
+      check(await text()).equals(("Two", "theirs"));
+    });
+
+    test("when it was with the worker as well", () async {
+      final OpenBubblesNetwork before = await start();
+      silent = true;
+      await saveAppleDraft(room, "One", null);
+      unawaited(before.send(route, "One"));
+      await saved();
+      final OpenBubblesNetwork after = await start();
+      await after.recoverUnsent(route);
+      // The chat shows it as unconfirmed.
+      check(after.chats[route]!.values.last["text"]).equals("One");
+      check(await text()).equals(("", null));
+    });
+
+    test("but not for the same words written again", () async {
+      final OpenBubblesNetwork before = await start();
+      silent = true;
+      unawaited(before.send(route, "One"));
+      await saveAppleDraft(room, "Ha", null);
+      unawaited(before.send(route, "Ha"));
+      await saveAppleDraft(room, "", null);
+      await saveAppleDraft(room, "Ha", null);
+      await saved();
+      await (await start()).recoverUnsent(route);
+      check(await text()).equals(("Ha\nHa", null));
+    });
+
+    test("and never without what else is in the bar", () async {
+      final OpenBubblesNetwork before = await start();
+      silent = true;
+      unawaited(before.send(route, "One"));
+      // Sent from somewhere else, with other words in the bar.
+      await saveAppleDraft(room, "Bring the keys", null);
+      unawaited(before.send(route, "On my way"));
+      await saved();
+      await (await start()).recoverUnsent(route);
+      check(await text()).equals(("On my way\nBring the keys", null));
+    });
+
+    for (final staged in [false, true]) {
+      test("when closed after any save of putting it back, "
+          "${staged ? "with a file staged" : "alone"}", () async {
+        final OpenBubblesNetwork before = await start();
+        silent = true;
+        unawaited(before.send(route, "One"));
+        unawaited(before.send(route, "Ha"));
+        unawaited(before.send(route, "Ha"));
+        await saveAppleDraft(room, "Ha", null);
+        if (staged) {
+          await MediaDrafts.save(local, room, [lease("The lease")]);
+        }
+        await saved();
+        final kept = Map<String, Uint8List>.of(storage);
+        Future<(List<(String, String)>, (String, String?))> found() async =>
+            (await files(), await text());
+
+        // Every state the store goes through, one write at a time.
+        final states = <Map<String, Uint8List>>[];
+        full = (_) {
+          states.add(Map.of(storage));
+          return false;
+        };
+        await (await start()).recoverUnsent(route);
+        await saved();
+        full = (_) => false;
+        final (List<(String, String)> once, (String, String?) words) =
+            await found();
+        check([for (final (_, caption) in once) caption, words.$1]).any(
+          (it) => it.equals(staged ? "Ha\nHa\nHa\nThe lease" : "Ha\nHa\nHa"),
+        );
+        check(states.length).isGreaterThan(1);
+        for (final state in [kept, ...states]) {
+          storage = Map.of(state);
+          await (await start()).recoverUnsent(route);
+          check(await files()).deepEquals(once);
+          check(await text()).equals(words);
+        }
+      });
+    }
+
+    test("when it was refused and is in the bar again", () async {
+      final OpenBubblesNetwork before = await start();
+      code = "offline";
+      check(await before.send(route, "One")).isFalse();
+      // Closed before the copy could go.
+      await saveAppleDraft(room, "One\nTyped since", null);
+      await saved();
+      code = null;
+      await (await start()).recoverUnsent(route);
+      check(await text()).equals(("One\nTyped since", null));
+    });
+
+    test("when two of the same were refused and one is back", () async {
+      final OpenBubblesNetwork before = await start();
+      code = "offline";
+      check(await before.send(route, "Ha")).isFalse();
+      check(await before.send(route, "Ha")).isFalse();
+      await saveAppleDraft(room, "Ha", null);
+      await saved();
+      code = null;
+      await (await start()).recoverUnsent(route);
+      check(await text()).equals(("Ha\nHa", null));
+    });
+  });
+
   test("words join the caption of files already staged", () async {
     final OpenBubblesNetwork before = await start();
     silent = true;
@@ -376,16 +508,6 @@ void main() {
     await (await start()).recoverUnsent(route);
     check(await files()).deepEquals([("a.pdf", "The new lease\nThe lease")]);
   });
-
-  DraftItem lease(String caption) => (
-    id: "a",
-    name: "a.pdf",
-    mime: "application/pdf",
-    bytes: Uint8List(2),
-    caption: caption,
-    voiceMs: null,
-    voiceBars: null,
-  );
 
   test(
     "words for a second try are not lost with the draft that held them",

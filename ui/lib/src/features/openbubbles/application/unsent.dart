@@ -31,6 +31,17 @@ class UnsentItem {
   bool _handed = false;
   bool _stored = false;
 
+  /// The worker turned it away, so the bar may have its words again.
+  bool _refused = false;
+
+  /// The text draft that held these very words as they were sent.
+  String? _bar;
+
+  /// Where a start was about to put it back: the draft or staged file, the
+  /// words that one has if it got there, and the text draft that went in with
+  /// it.
+  ({String id, String words, String? bar})? _back;
+
   Map<String, Object?> _json() => {
     "id": id,
     "text": text,
@@ -39,6 +50,9 @@ class UnsentItem {
     "file": ?file,
     "fileId": ?fileId,
     if (_handed) "handed": true,
+    if (_refused) "refused": true,
+    "bar": ?_bar,
+    if (_back case final back?) "back": [back.id, back.words, back.bar],
   };
 
   static UnsentItem _read(Object? json) {
@@ -48,13 +62,24 @@ class UnsentItem {
       "time": final int time,
     }) {
       return UnsentItem(
-        id: id,
-        text: text,
-        time: time,
-        reply: json["reply"] as String?,
-        file: json["file"] as String?,
-        fileId: json["fileId"] as String?,
-      ).._handed = json["handed"] == true;
+          id: id,
+          text: text,
+          time: time,
+          reply: json["reply"] as String?,
+          file: json["file"] as String?,
+          fileId: json["fileId"] as String?,
+        )
+        .._handed = json["handed"] == true
+        .._refused = json["refused"] == true
+        .._bar = json["bar"] as String?
+        .._back = switch (json["back"]) {
+          [final String id, final String words, final String? bar] => (
+            id: id,
+            words: words,
+            bar: bar,
+          ),
+          _ => null,
+        };
     }
     throw const FormatException("Cannot open unsent messages");
   }
@@ -110,13 +135,39 @@ class UnsentItems {
     if (chat != null) room.chat ??= (chat, item.time);
     room.now.add(item);
     room.version++;
-    _flush(id, room).ignore();
+    MediaDrafts.together((drafts) async {
+      if (file == null) await _markBar(drafts, id, room, item);
+      await _write(drafts, id, room);
+    }).ignore();
     if (file == null) return;
     MediaDrafts.together((drafts) async {
       if (room.unreadable || item._handed || !room.now.contains(item)) return;
       item._stored = true;
       await drafts.save(_user, "$id:${item.id}", [file]);
     }).ignore();
+  }
+
+  /// Notes which draft [item] was sent from. The bar is cleared after this is
+  /// saved: closed in between, the draft is still there and is the same
+  /// message. What is saved of it can be a little behind what was sent.
+  static Future<void> _markBar(
+    DraftAccess drafts,
+    String id,
+    _Room room,
+    UnsentItem item,
+  ) async {
+    try {
+      final DraftItem? bar = (await drafts.load(
+        appleTextDrafts,
+        id,
+      )).firstOrNull;
+      final String words = bar?.caption.trim() ?? "";
+      if (words.isEmpty || !item.text.trim().startsWith(words)) return;
+      item._bar = bar!.id;
+      room.version++;
+    } on Object {
+      // Then it may come back twice, which is better than not at all.
+    }
   }
 
   /// Marks an item as given to the worker. Done once that is saved, so it can
@@ -147,8 +198,10 @@ class UnsentItems {
     final UnsentItem? item = room.now
         .where((item) => item.id == itemId)
         .firstOrNull;
-    if (item == null || !item._handed) return;
-    item._handed = false;
+    if (item == null || item._refused && !item._handed) return;
+    item
+      .._handed = false
+      .._refused = true;
     room.version++;
     _flush(id, room).ignore();
   }
@@ -382,8 +435,9 @@ class UnsentItems {
   /// Joins what was never handed over to the chat's draft, oldest first and
   /// above what the draft already holds, which was typed later. The words go
   /// into the first file's caption when there are files, since a chat's draft
-  /// is either words or files. The draft is saved before the copies go: closed
-  /// in between, the draft holds something twice rather than not at all.
+  /// is either words or files. The draft is saved before the copies go, and
+  /// each copy first says where it is about to be, so that a start after one
+  /// that was cut off finds it there.
   Future<void> _putBack(DraftAccess drafts, String id, _Room room) async {
     try {
       // The draft can still hold a file that was on its way. What was handed
@@ -397,19 +451,52 @@ class UnsentItems {
         for (final item in saved)
           if (!handed.contains(item.id)) item,
       ];
-      final AppleDraft draft = readAppleDraft(
-        await drafts.readable(appleTextDrafts, id),
-      );
+      final List<DraftItem> bar = await drafts.readable(appleTextDrafts, id);
+      final String? barId = bar.firstOrNull?.id;
+      final AppleDraft draft = readAppleDraft(bar);
+      // Whether the start before this one got as far as putting it there.
+      bool returned(UnsentItem item) => switch (item._back) {
+        final ({String? bar, String id, String words}) back => [
+          ?bar.firstOrNull,
+          ?staged.firstOrNull,
+        ].any((it) => it.id == back.id && it.caption == back.words),
+        null => false,
+      };
+      // What the bar holds is one of these messages, and not another.
+      final bool sent =
+          barId != null &&
+          room.before.any(
+            (item) =>
+                item._bar == barId ||
+                item._back?.bar == barId && returned(item),
+          );
       final Set<String> back = {for (final item in staged) ?item.id};
       final taken = <UnsentItem>[];
       final files = <DraftItem>[];
       final words = <String>[];
+      final fresh = <UnsentItem>[];
+      // What was refused and is in the bar again.
+      final there = <String>[];
       // Leaves room for the captions, which the limit counts too.
       int left =
           draftByteLimit -
           1024 * 1024 -
           staged.fold(0, (n, item) => n + item.bytes.length);
       for (final UnsentItem item in room.before.where((i) => !i._handed)) {
+        final bool again =
+            item._refused &&
+            item.file == null &&
+            item._bar != barId &&
+            // As often as the bar has them: it may lack the second of two.
+            [draft.text, ?staged.firstOrNull?.caption]
+                    .map((said) => _times(said, item.text))
+                    .fold(0, (n, times) => n + times) >
+                there.where((text) => text == item.text).length;
+        if (again) there.add(item.text);
+        if (again || returned(item)) {
+          taken.add(item);
+          continue;
+        }
         // One that was handed over as well shows as unconfirmed already. What
         // was written anew for this try is nowhere else.
         if (back.contains(item.fileId) || handed.contains(item.fileId)) {
@@ -432,7 +519,10 @@ class UnsentItems {
                 (other) =>
                     other.fileId == item.fileId && other.text == item.text,
               );
-          if (!said) words.add(item.text);
+          if (!said) {
+            words.add(item.text);
+            fresh.add(item);
+          }
           taken.add(item);
           continue;
         }
@@ -446,25 +536,42 @@ class UnsentItems {
         }
         if (file == null || files.isEmpty) words.add(item.text);
         if (file != null) files.add(_captioned(file, item.text));
+        fresh.add(item);
         taken.add(item);
       }
-      if (taken.isNotEmpty || staged.length < saved.length) {
-        words.add(draft.text);
+      if (fresh.isNotEmpty || sent || staged.length < saved.length) {
+        if (!sent) words.add(draft.text);
         final all = <DraftItem>[...files, ...staged];
+        // Before the draft: once it is saved, these are in it.
+        Future<void> say(DraftItem? to) async {
+          if (to == null || fresh.isEmpty) return;
+          for (final item in fresh) {
+            item._back = (id: to.id!, words: to.caption, bar: barId);
+          }
+          try {
+            await drafts.save(_user, id, [
+              _json([
+                for (final item in [...room.before, ...room.now]) item._json(),
+              ]),
+            ]);
+          } on Object {
+            // Then they may come back twice, which is better than not at all.
+          }
+        }
+
         if (all.isEmpty) {
-          if (saved.isNotEmpty) await drafts.save(localApple, id, []);
-          await drafts.save(
-            appleTextDrafts,
-            id,
-            writeAppleDraft(
-              _lines(words),
-              draft.reply ??
-                  taken.map((item) => item.reply).nonNulls.firstOrNull,
-            ),
+          final List<DraftItem> text = writeAppleDraft(
+            _lines(words),
+            (sent ? null : draft.reply) ??
+                fresh.map((item) => item.reply).nonNulls.firstOrNull,
           );
+          await say(text.firstOrNull);
+          if (saved.isNotEmpty) await drafts.save(localApple, id, []);
+          await drafts.save(appleTextDrafts, id, text);
         } else {
           if (files.isEmpty) words.add(staged.first.caption);
           all.first = _captioned(all.first, _lines(words));
+          await say(all.first);
           await drafts.save(localApple, id, all);
           // Nor can a file answer a message there.
           await drafts.save(appleTextDrafts, id, []);
@@ -483,8 +590,22 @@ class UnsentItems {
     }
   }
 
-  static bool _holds(String all, String text) =>
-      "\n$all\n".contains("\n$text\n");
+  static bool _holds(String all, String text) => _times(all, text) > 0;
+
+  /// How often [text] is there on lines of its own.
+  static int _times(String all, String text) {
+    final whole = "\n$all\n";
+    var times = 0;
+    for (
+      int at = whole.indexOf("\n$text\n");
+      at >= 0;
+      // The line break after one is the one before the next.
+      at = whole.indexOf("\n$text\n", at + text.length + 1)
+    ) {
+      times++;
+    }
+    return times;
+  }
 
   static String _lines(List<String> words) =>
       words.where((text) => text.trim().isNotEmpty).join("\n");
