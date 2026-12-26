@@ -1,0 +1,29 @@
+# A throwaway Synapse for tool/interop/interop.sh, which sets the variables.
+# Reachable from this computer only, with no federation. The configuration goes
+# in as text, not as a mounted file: Docker Desktop may not read a checkout
+# that is in a folder macOS guards, and then hangs.
+name: loom-interop
+services:
+  synapse:
+    image: ghcr.io/element-hq/synapse:v1.167.1
+    environment:
+      HOMESERVER: ${INTEROP_CONFIG:?use interop.sh}
+      PRESENCE: "presence: { enabled: ${INTEROP_PRESENCE:-true} }"
+    entrypoint:
+      - sh
+      - -c
+      - |
+        printf '%s\n%s\n' "$$HOMESERVER" "$$PRESENCE" > /homeserver.yaml
+        python -m synapse.app.homeserver -c /homeserver.yaml --generate-keys &&
+        exec python -m synapse.app.homeserver -c /homeserver.yaml
+    ports:
+      - "127.0.0.1:${INTEROP_PORT:?use interop.sh}:8008"
+    volumes:
+      - data:/data
+    mem_limit: 1g
+    memswap_limit: 1g
+    restart: "no"
+    healthcheck:
+      disable: true
+volumes:
+  data:

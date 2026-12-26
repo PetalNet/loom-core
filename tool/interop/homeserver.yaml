@@ -1,0 +1,41 @@
+# The throwaway homeserver of tool/interop. Open to anyone who can reach it,
+# which is this computer only: never use this for a real one.
+server_name: interop.test
+public_baseurl: http://127.0.0.1/
+report_stats: false
+pid_file: /data/homeserver.pid
+signing_key_path: /data/signing.key
+media_store_path: /data/media
+listeners:
+  - port: 8008
+    type: http
+    bind_addresses: ["0.0.0.0"]
+    resources:
+      - names: [client]
+database:
+  name: sqlite3
+  args:
+    database: /data/homeserver.db
+
+# No other server: none is let in, and none is asked for keys.
+federation_domain_whitelist: []
+trusted_key_servers: []
+suppress_key_server_warning: true
+
+enable_registration: true
+enable_registration_without_verification: true
+enable_authenticated_media: true
+url_preview_enabled: false
+max_upload_size: 50M
+
+# The checks run faster than people do.
+rc_message: &fast { per_second: 1000, burst_count: 1000 }
+rc_registration: *fast
+rc_registration_token_validity: *fast
+rc_login: { address: *fast, account: *fast, failed_attempts: *fast }
+rc_admin_redaction: *fast
+rc_joins: { local: *fast, remote: *fast }
+rc_joins_per_room: *fast
+rc_invites: { per_room: *fast, per_user: *fast, per_issuer: *fast }
+rc_room_creation: *fast
+rc_presence: { per_user: *fast }
