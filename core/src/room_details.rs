@@ -14,7 +14,10 @@ use anyhow::{Context, Result, ensure};
 use matrix_sdk::{
     Room, RoomState,
     ruma::{
-        api::{client::membership::leave_room, error::ErrorKind},
+        api::{
+            client::membership::{forget_room, leave_room},
+            error::ErrorKind,
+        },
         events::{StateEventType, room::member::SyncRoomMemberEvent},
     },
 };
@@ -490,9 +493,9 @@ impl LoomClient {
         {
             return Err(e).sdk();
         }
-        // The SDK forgets only a room it knows to be left. Waiting for sync
-        // to say so could be for ever: once this is forgotten, also by
-        // another device, the server need not mention the room again.
+        // Waiting for sync to say it is left could be for ever: once this is
+        // forgotten, also by another device, the server need not mention the
+        // room again.
         room.update_and_save_room_info(|mut info| {
             info.mark_as_left();
             info.mark_state_partially_synced();
@@ -501,8 +504,21 @@ impl LoomClient {
         })
         .await?;
         self.room_changed(room);
-        let _ = matrix_sdk_common::timeout::timeout(room.forget(), crate::GOODBYE).await;
+        let _ = matrix_sdk_common::timeout::timeout(self.forget(room), crate::GOODBYE).await;
         self.room_changed(room);
+        Ok(())
+    }
+
+    /// Has the server forget a room, which stays here as one that was left.
+    /// The SDK's own `forget` drops it here too, but not all of it: if the
+    /// sync that says it is left came first, that room and every sync that
+    /// has it fail until a restart (#242).
+    async fn forget(&self, room: &Room) -> Result<()> {
+        let request = forget_room::v3::Request::new(room.room_id().to_owned());
+        self.client.send(request).await.sdk()?;
+        if !room.direct_targets().is_empty() {
+            room.set_is_direct(false).await.sdk()?;
+        }
         Ok(())
     }
 
@@ -1650,7 +1666,16 @@ pub(crate) mod tests {
     async fn the_sync_after_a_declined_invite_is_taken_whole() {
         let (server, client, loom) = with_an_open("invite", PARTY).await;
         answers(&server, "leave", 200).await;
-        answers(&server, "forget", 200).await;
+        // The sync overtakes it, as on a real server.
+        Mock::given(method("POST"))
+            .and(path_regex(r".*/forget$"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({}))
+                    .set_delay(std::time::Duration::from_millis(500)),
+            )
+            .mount(server.server())
+            .await;
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         loom.subscribe_rooms_until(Default::default(), move |rooms| tx.send(rooms).is_ok())
             .await
@@ -1658,20 +1683,26 @@ pub(crate) mod tests {
         let wait = std::time::Duration::from_secs(10);
         let listed = async { while !rx.recv().await.unwrap().iter().any(|r| r.id == PARTY) {} };
         tokio::time::timeout(wait, listed).await.unwrap();
-        loom.decline_invite(PARTY).await.unwrap();
         let me = client.user_id().unwrap().to_string();
         let gone = json!({"type": "m.room.member", "state_key": me, "sender": me,
             "event_id": "$gone", "origin_server_ts": 2, "content": {"membership": "leave"}});
         let hello = json!({"type": "m.room.message", "sender": "@dad:loom.test",
             "event_id": "$hello", "origin_server_ts": 3,
             "content": {"msgtype": "m.text", "body": "Dinner at six"}});
-        sync(
-            &server,
-            &client,
-            json!({"leave": {PARTY: {"timeline": {"events": [gone]}}},
+        let news = async {
+            while asked(&server, "forget").await.is_empty() {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+            sync(
+                &server,
+                &client,
+                json!({"leave": {PARTY: {"timeline": {"events": [gone]}}},
                    "join": {"!family:loom.test": {"timeline": {"events": [hello]}}}}),
-        )
-        .await;
+            )
+            .await;
+        };
+        let (declined, ()) = tokio::join!(loom.decline_invite(PARTY), news);
+        declined.unwrap();
         let caches = client.event_cache().unwrap();
         let (family, _keep) = caches
             .room("!family:loom.test".try_into().unwrap())
@@ -1683,7 +1714,13 @@ pub(crate) mod tests {
                 .iter()
                 .any(|e| e.event_id().is_some_and(|id| id == "$hello"))
         );
-        caches.room(party()).await.unwrap();
+        // Invited again, and accepted.
+        let back = json!({"type": "m.room.member", "state_key": me, "sender": me,
+            "event_id": "$back", "origin_server_ts": 4, "content": {"membership": "join"}});
+        let rooms = json!({"join": {PARTY: {"timeline": {"events": [back]}}}});
+        sync(&server, &client, rooms).await;
+        let (party, _keep) = caches.room(party()).await.unwrap();
+        assert!(!party.events().await.unwrap().is_empty());
     }
 
     /// Its screen stays open when sync takes the invite away, and has to be
@@ -1739,7 +1776,7 @@ pub(crate) mod tests {
         loom.withdraw(&knocked).await.unwrap();
         let left = asked(&server, "leave").await;
         assert!(left.len() == 1 && left[0].contains(PARTY), "{left:?}");
-        assert!(client.get_room(party()).is_none());
+        assert_eq!(client.get_room(party()).unwrap().state(), RoomState::Left);
         let family = client.get_room("!family:loom.test".try_into().unwrap());
         assert_eq!(family.unwrap().state(), RoomState::Joined);
     }

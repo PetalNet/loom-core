@@ -2818,12 +2818,8 @@ impl LoomClient {
                     let (accounts, muted, hidden) = (&accounts, &muted, &hidden);
                     let (spaces, unread, rewritten) = (&spaces, &unread, &rewritten);
                     async move {
-                        // For an invite the SDK would open a cache, and a
-                        // room that has one cannot be forgotten and used
-                        // again (#242).
                         let listening = listening
                             || match latest {
-                                Some(_) if room.state() != matrix_sdk::RoomState::Joined => false,
                                 Some(latest) => {
                                     matches!(latest.listen_to_room(&id).await, Ok(true))
                                 }
@@ -7093,12 +7089,7 @@ async fn summarize_in(
     };
     // A sync (or decryption) can change the answer after a successful fill.
     // Search locally on every missing preview; only fill_preview may paginate.
-    // Only in a joined room: an invite has nothing to find, and once the SDK
-    // has a cache for a room it cannot forget that room and use it again, nor
-    // take the sync that says the invite was declined (#242).
-    let joined = room.state() == matrix_sdk::RoomState::Joined;
     if last_message.is_none()
-        && joined
         && let Some(ec) = room.client().event_cache()
         && let Ok((cache, _keep)) = ec.room(room.room_id()).await
         && let Ok(Some(((sender, text, ts, seq), id, found))) = cache
@@ -7145,7 +7136,7 @@ async fn summarize_in(
     // also where the ignored person never was (#252). What the row said is
     // still so.
     if last_message.is_none()
-        && joined
+        && room.state() == matrix_sdk::RoomState::Joined
         && let Some(Before {
             row: before,
             of: was,
@@ -7319,8 +7310,7 @@ async fn summarize_in(
                 }),
         // A space's room can be moved back to Chats, where its people stand
         // in for a photo; a bridged channel's are strangers.
-        // An invite's row has none, and nothing of it may be looked up.
-        faces: if avatar.is_none() && !is_direct && !bridge.channel && joined {
+        faces: if avatar.is_none() && !is_direct && !bridge.channel {
             group_faces(room, &bridge.excluded, &roster).await
         } else {
             Vec::new()
@@ -10366,7 +10356,10 @@ mod tests {
         server.mock_room_leave().ok(&*no).mock_once().mount().await;
         server.mock_room_forget().ok().mock_once().mount().await;
         loom.decline_invite(no.as_str()).await.unwrap();
-        assert!(client.get_room(&no).is_none());
+        assert_eq!(
+            client.get_room(&no).unwrap().state(),
+            matrix_sdk::RoomState::Left
+        );
     }
 
     /// Who sent an invite is read from the event's own sender, so content
