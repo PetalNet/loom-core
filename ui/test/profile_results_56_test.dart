@@ -50,7 +50,7 @@ class _Account extends MockLoom {
 
   /// Whether Theo's chat says whose Matrix account he is, so he can be
   /// ignored.
-  final known = ValueNotifier(true);
+  final ValueNotifier<bool> known = ValueNotifier(true);
 
   List<RoomSummary> _named(List<RoomSummary> rows) => [
     for (final r in rows)
@@ -124,6 +124,7 @@ Future<AddressBook> _open(
   String room, {
   Size size = const Size(420, 860),
   bool still = false,
+  bool announces = true,
 }) async {
   t.view.devicePixelRatio = 1;
   t.view.physicalSize = size;
@@ -136,7 +137,8 @@ Future<AddressBook> _open(
       container: container,
       child: MaterialApp(
         builder: (c, child) => MediaQuery(
-          data: MediaQuery.of(c).copyWith(disableAnimations: still),
+          data: MediaQuery.of(c)
+              .copyWith(disableAnimations: still, supportsAnnounce: announces),
           child: child!,
         ),
         home: Scaffold(
@@ -625,5 +627,51 @@ void main() {
     await session.setIgnored(userId: "@theo:example.org", on: false);
     await t.pumpAndSettle();
     check(still).findsNothing();
+  });
+
+  testWidgets("where nothing can be announced, a live region says it", (
+    t,
+  ) async {
+    final SemanticsHandle reader = t.ensureSemantics();
+    final session = _Account()..refuse = true;
+    await _open(
+      t,
+      session,
+      _theo,
+      size: const Size(420, 420),
+      announces: false,
+    );
+    SemanticsFinder heard() => find.semantics.byPredicate(
+      (node) =>
+          node.label == "Could not ignore Theo Ellis" &&
+          node.flagsCollection.isLiveRegion &&
+          !node.flagsCollection.isHidden,
+    );
+    // Scrolled away, and on another page by the time the server answers.
+    for (final Future<void> Function() away in [
+      () => t.dragFrom(const Offset(210, 380), const Offset(0, -200)),
+      () => _pick(t, "Edit details"),
+    ]) {
+      session.answer = Completer();
+      await _pick(t, "Ignore on Matrix");
+      await t.pumpAndSettle();
+      await t.tap(find.text("Ignore"));
+      await t.pumpAndSettle();
+      await away();
+      await t.pumpAndSettle();
+      t.takeAnnouncements();
+      check(heard().evaluate()).isEmpty();
+      session.answer!.complete();
+      await t.pump();
+      await t.pump();
+      check(heard().evaluate()).length.equals(1);
+      check(t.takeAnnouncements()).isEmpty();
+      // It is only there to be read out.
+      await t.pump(const Duration(seconds: 10));
+      await t.pumpAndSettle();
+      check(heard().evaluate()).isEmpty();
+      session.answer = null;
+    }
+    reader.dispose();
   });
 }

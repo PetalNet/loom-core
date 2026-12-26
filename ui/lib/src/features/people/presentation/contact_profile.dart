@@ -10,7 +10,6 @@ import "package:flutter/foundation.dart"
         IntProperty,
         ObjectFlagProperty,
         StringProperty;
-import "package:flutter/semantics.dart" show SemanticsService;
 import "package:flutter/services.dart";
 import "package:hooks_riverpod/hooks_riverpod.dart";
 import "package:material_symbols_icons/symbols.dart";
@@ -25,6 +24,7 @@ import "../../../components/confirm_dialog.dart";
 import "../../../components/context_menu.dart";
 import "../../../components/identity.dart";
 import "../../../components/rounded_menu_item.dart";
+import "../../../components/say.dart";
 import "../../../components/swap_text.dart";
 import "../../../components/touch_hold.dart";
 import "../../../components/unfold.dart";
@@ -319,13 +319,7 @@ class _ProfileState extends ConsumerState<_Profile> {
     );
     if (seen) return;
     if (!stayed) {
-      unawaited(
-        SemanticsService.sendAnnouncement(
-          View.of(context),
-          text(),
-          Directionality.of(context),
-        ),
-      );
+      say(context, text());
       return;
     }
     final Duration motion = context.motion;
