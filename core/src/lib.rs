@@ -6812,9 +6812,9 @@ async fn identity(
 struct Space {
     name: Option<String>,
     children: std::collections::HashSet<OwnedRoomId>,
-    /// Someone else has joined it too. One that only this account is in is
-    /// often a folder of its own, not a community (#42). False while the
-    /// member count is not known.
+    /// Someone else has joined it too: [`shared_with_people`]. One that only
+    /// this account is in is often a folder of its own, not a community
+    /// (#42). False while the member count is not known.
     shared: bool,
 }
 
@@ -6889,7 +6889,7 @@ impl Spaces {
                 Some(N::Named(n) | N::Aliased(n)) => clean_name(&n),
                 _ => None,
             };
-            let shared = space.joined_members_count() > 1;
+            let shared = shared_with_people(&space).await;
             self.0.insert(
                 id.clone(),
                 Space {
@@ -6973,6 +6973,28 @@ fn belongs_to_its_space(room: &matrix_sdk::Room) -> bool {
                 room.join_rule(),
                 Some(J::Public | J::Restricted(_) | J::KnockRestricted(_))
             )
+}
+
+/// Whether anyone but this account and a bot has joined `space`. A bridge
+/// makes a space for each login, with its bot in it. The service members the
+/// space declares are taken off as in [`belongs_to_its_space`]. If one other
+/// is left, it is a bot when its member event says it is a bridge's or its
+/// name does. One whose event is not known counts as a person.
+async fn shared_with_people(space: &matrix_sdk::Room) -> bool {
+    let me = space.own_user_id();
+    let declared = space.service_members().unwrap_or_default();
+    let bots = declared.iter().filter(|id| **id != me).count() as u64;
+    match space.joined_members_count().saturating_sub(bots) {
+        0 | 1 => false,
+        2 => !raw_state(space, "m.room.member").await.iter().any(|m| {
+            m["content"]["membership"] == "join"
+                && m["state_key"].as_str().is_some_and(|id| {
+                    id != me.as_str() && !declared.iter().any(|bot| bot.as_str() == id)
+                })
+                && moderation::looks_like_a_bridge(m)
+        }),
+        _ => true,
+    }
 }
 
 /// A row that takes its `server` from a Matrix space: a room that is Matrix's
@@ -10103,6 +10125,93 @@ mod tests {
                 "{id}: {:?}",
                 room.active_service_members_count()
             );
+        }
+    }
+
+    /// Nor is a space whose only other member is a bot: a bridge makes one
+    /// for each login. A bot is one the space declares as a service member,
+    /// or one that says it is a bridge's or is named like one.
+    #[cfg(not(target_family = "wasm"))]
+    #[tokio::test]
+    async fn a_space_shared_with_a_bot_alone_is_your_own() {
+        use matrix_sdk::{ruma::RoomId, test_utils::mocks::MatrixMockServer};
+        use serde_json::json;
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let me = client.user_id().unwrap().to_string();
+        let event = |kind: &str, key: &str, content: serde_json::Value| {
+            json!({"type": kind, "state_key": key, "sender": me, "event_id": format!("${kind}{key}"),
+                "origin_server_ts": 1, "content": content})
+        };
+        let joined = json!({"membership": "join"});
+        let says = json!({"membership": "join", "com.beeper.bridge.is_bridge_bot": true});
+        const ROBIN: &str = "@robin:loom.test";
+        const HELPER: &str = "@helper:loom.test";
+        const WEATHER: &str = "@weatherbot:loom.test";
+        const SIGNAL: &str = "@signalbot:loom.test";
+        // (space, the others known, joined, declared, others are in it)
+        let cases = [
+            ("declared", vec![(HELPER, &joined)], 2, vec![HELPER], false),
+            ("not-loaded", vec![], 2, vec![HELPER], false),
+            ("says-so", vec![(HELPER, &says)], 2, vec![], false),
+            ("named-so", vec![(SIGNAL, &joined)], 2, vec![], false),
+            // It is not known to be a bridge's, so it counts as anyone does.
+            ("some-bot", vec![(WEATHER, &joined)], 2, vec![], true),
+            ("robin", vec![(ROBIN, &joined)], 2, vec![], true),
+            ("unknown", vec![], 2, vec![], true),
+            (
+                "robin-and-bots",
+                vec![(ROBIN, &joined), (HELPER, &joined), (SIGNAL, &joined)],
+                4,
+                vec![HELPER],
+                true,
+            ),
+        ];
+        let mut rooms = serde_json::Map::new();
+        for (space, others, count, declared, _) in &cases {
+            let child = format!("!in-{space}:loom.test");
+            let mut events = vec![
+                event("m.room.member", &me, joined.clone()),
+                event(
+                    "m.room.create",
+                    "",
+                    json!({"type": "m.space", "room_version": "11"}),
+                ),
+                event("m.room.name", "", json!({"name": "Garden Club"})),
+                event("m.space.child", &child, json!({"via": ["loom.test"]})),
+                event(
+                    "io.element.functional_members",
+                    "",
+                    json!({"service_members": declared}),
+                ),
+            ];
+            events.extend(
+                others
+                    .iter()
+                    .map(|(user, content)| event("m.room.member", user, (*content).clone())),
+            );
+            rooms.insert(
+                format!("!{space}:loom.test"),
+                json!({"state": {"events": events}, "summary": {"m.joined_member_count": count}}),
+            );
+            rooms.insert(
+                child,
+                json!({"state": {"events": [event("m.room.member", &me, joined.clone())]},
+                    "summary": {"m.joined_member_count": 4}}),
+            );
+        }
+        server
+            .mock_sync()
+            .respond_with_code_and_json(200, json!({"next_batch": "s1", "rooms": {"join": rooms}}))
+            .mount()
+            .await;
+        client.sync_once(Default::default()).await.unwrap();
+        for (space, .., shared) in &cases {
+            let id = RoomId::parse(format!("!in-{space}:loom.test")).unwrap();
+            let row =
+                super::summarize(&client.get_room(&id).unwrap(), &serde_json::Value::Null).await;
+            assert_eq!(row.is_channel, *shared, "{space}");
+            assert_eq!(row.server.as_deref(), Some("Garden Club"), "{space}");
         }
     }
 

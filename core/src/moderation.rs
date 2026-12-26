@@ -355,6 +355,16 @@ fn of_a_bridge(member: &serde_json::Value) -> bool {
         || (server.ends_with(".localhost") && server.contains(".local-"))
 }
 
+/// Whether someone's member event or name says they are a bridge's. A name
+/// alone is a guess: [`bridge_bot_name`].
+pub(crate) fn looks_like_a_bridge(member: &serde_json::Value) -> bool {
+    of_a_bridge(member)
+        || member["state_key"]
+            .as_str()
+            .and_then(|id| id.strip_prefix('@')?.split_once(':'))
+            .is_some_and(|(name, _)| bridge_bot_name(name))
+}
+
 /// Whether the localpart `name` is one a bridge's bot goes by:
 /// `whatsappbot`, `sh-whatsappbot`, `_discord_bot`, `telegram-bridge`,
 /// `_slackpuppet_bot`, `slackbridgebot`, or `bridge`, `bridgebot`,
