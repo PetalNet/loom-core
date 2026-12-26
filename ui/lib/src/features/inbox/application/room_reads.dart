@@ -223,7 +223,7 @@ class RoomReads extends Notifier<Map<String, PendingRead>> {
   /// rooms whose read was refused.
   Future<Set<String>> markAll(Iterable<String> ids) async {
     final begun = <String, _Begun>{};
-    for (final id in ids.toSet()) {
+    for (final String id in ids.toSet()) {
       if (_begin(id) case final begin?) begun[id] = begin;
     }
     _changed();

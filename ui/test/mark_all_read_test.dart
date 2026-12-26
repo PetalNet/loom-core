@@ -39,8 +39,8 @@ class _Busy extends MockLoom {
   final sent = <String, String?>{};
   Completer<void>? naming;
   final waiting = <(String, Completer<void>)>[];
-  var newest = "first";
-  var most = 0;
+  String newest = "first";
+  int most = 0;
 
   @override
   String? get addressBook => null;
