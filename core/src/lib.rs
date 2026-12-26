@@ -2732,7 +2732,7 @@ impl LoomClient {
                     let id = room.room_id().to_owned();
                     let cached = previous.remove(&id);
                     let listening = cached.as_ref().is_some_and(|(_, active)| *active);
-                    let cached = cached.filter(|_| !all && !touched.contains(&id));
+                    let fresh = !all && !touched.contains(&id);
                     let (accounts, muted, hidden) = (&accounts, &muted, &hidden);
                     let (spaces, unread) = (&spaces, &unread);
                     async move {
@@ -2748,9 +2748,11 @@ impl LoomClient {
                                 None => false,
                             };
                         let row = match cached {
-                            Some((row, _)) => row,
-                            None => {
-                                summarize_in(&room, accounts, spaces, muted, hidden, unread).await
+                            Some((row, _)) if fresh => row,
+                            before => {
+                                let before = before.as_ref().map(|(row, _)| row);
+                                summarize_in(&room, accounts, spaces, muted, hidden, unread, before)
+                                    .await
                             }
                         };
                         (id, row, listening)
@@ -6402,6 +6404,11 @@ async fn unread_is_old(room: &matrix_sdk::Room, muted: &Muted, unread: &UnreadRo
     {
         return false;
     }
+    forgotten(room).await
+}
+
+/// Whether the SDK has none of this joined room's messages.
+async fn forgotten(room: &matrix_sdk::Room) -> bool {
     if let Some(ec) = room.client().event_cache()
         && let Ok((cache, _keep)) = ec.room(room.room_id()).await
     {
@@ -6913,14 +6920,16 @@ async fn summarize_without(
     hidden: &Hidden,
 ) -> RoomSummary {
     let spaces = Spaces::read(&room.client()).await;
-    summarize_in(room, accounts, &spaces, muted, hidden, &Default::default()).await
+    let unread = Default::default();
+    summarize_in(room, accounts, &spaces, muted, hidden, &unread, None).await
 }
 
 /// A room's row. `muted` is the account's ignore list: the preview, its
 /// sender and its time come from the newest event by anyone else, since the
 /// SDK's latest event still names an ignored person's message (#252). They
 /// pass over the `hidden` events the same way. `unread` is what
-/// [`unread_heard`] knows from one call to the next.
+/// [`unread_heard`] knows from one call to the next. `before` is the row as it
+/// was: its preview stays if the SDK has let go of the messages.
 async fn summarize_in(
     room: &matrix_sdk::Room,
     accounts: &serde_json::Value,
@@ -6928,6 +6937,7 @@ async fn summarize_in(
     muted: &Muted,
     hidden: &Hidden,
     unread_rooms: &UnreadRooms,
+    before: Option<&RoomSummary>,
 ) -> RoomSummary {
     // One snapshot serves the order and the read check: each read clones the
     // event. The timestamp guard below drops the order if a sync replaced the
@@ -7041,6 +7051,24 @@ async fn summarize_in(
         poll_id = Some(id);
         latest_root = thread;
         (last_sender, last_message, last_ts, order) = (sender, Some(text), ts, seq);
+    }
+    // A change of the ignore list has the SDK forget every room's messages,
+    // also where the ignored person never was (#252). What the row said is
+    // still so.
+    if last_message.is_none()
+        && joined
+        && let Some(before) = before
+        && before.last_message.is_some()
+        && !before.invite
+        && !before
+            .last_sender
+            .as_ref()
+            .is_some_and(|by| muted.contains(by))
+        && forgotten(room).await
+    {
+        last_sender = before.last_sender.clone();
+        last_message = before.last_message.clone();
+        (last_ts, order) = (before.last_ts, before.order);
     }
     if let Some(id) = poll_id
         && let Some(now) = poll_preview_now(room, &id).await

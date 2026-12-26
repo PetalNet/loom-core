@@ -1687,6 +1687,45 @@ mod tests {
         }
     }
 
+    /// The SDK also forgets the messages of rooms that have nothing to do
+    /// with who was ignored. They keep their preview and their place (#252).
+    #[tokio::test]
+    async fn ignoring_someone_leaves_other_previews_alone() {
+        let server = crate::tests::own_server().await;
+        let client = server.client_builder().build().await;
+        let loom = LoomClient::new(client, std::env::temp_dir());
+        two_unread_rooms(&server, &loom).await;
+        let (tx, mut rows) = tokio::sync::mpsc::unbounded_channel();
+        loom.subscribe_rooms(move |all| {
+            let row = |r: crate::RoomSummary| (r.id, (r.last_sender, r.last_message, r.last_ts));
+            let _ = tx.send(
+                all.into_iter()
+                    .map(row)
+                    .collect::<std::collections::HashMap<_, _>>(),
+            );
+        })
+        .await
+        .unwrap();
+        let mixed = "!mixed:loom.test";
+        let friend = (
+            Some("@friend:loom.test".to_owned()),
+            Some("hi".to_owned()),
+            Some(13),
+        );
+        let wait = std::time::Duration::from_secs(5);
+        let shown = async { while rows.recv().await.unwrap().get(mixed) != Some(&friend) {} };
+        tokio::time::timeout(wait, shown).await.unwrap();
+        let event = json!({"type": LoomClient::IGNORED, "content": ignore_list(&[PEST])});
+        let body = json!({"next_batch": "two", "account_data": {"events": [event]}});
+        push(&server, &loom, body).await;
+        // Every pass from here on, however late the SDK's own news is.
+        let end = tokio::time::Instant::now() + std::time::Duration::from_secs(2);
+        while let Ok(all) = tokio::time::timeout_at(end, rows.recv()).await {
+            assert_eq!(all.unwrap().get(mixed), Some(&friend));
+        }
+        loom.stop().await;
+    }
+
     /// Loom counts an ignored person's unread messages by the SDK's own
     /// rules, or taking them off the SDK's number would leave some or take
     /// other people's.
