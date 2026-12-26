@@ -316,9 +316,9 @@ void main() {
           ],
         )..listen(addressBookProvider(session), (_, _) {});
         await Future<void>.delayed(const Duration(milliseconds: 100));
-        final book = container.read(addressBookProvider(session));
+        final AddressBook book = container.read(addressBookProvider(session));
         check(book.cards).isNotEmpty();
-        final said = container
+        final Object? said = container
             .read(controlProvider(session))
             .local(chatsLeftKey, null);
         container.dispose();

@@ -1612,6 +1612,11 @@ async fn invites(w: &World) -> Result<()> {
             let loom = loom.restart().await?;
             loom.row_is(&joined, "the inbox is there", |_| true).await?;
             ensure!(loom.row(&declined).is_none(), "it is back after a restart");
+            let id = matrix_sdk::ruma::RoomId::parse(&declined)?;
+            ensure!(
+                loom.client().get_room(&id).is_none(),
+                "the device still has the room"
+            );
             let new = w.loom(&maya).await?;
             new.row_is(&joined, "the inbox is there", |_| true).await?;
             ensure!(new.row(&declined).is_none(), "it is on a new device");
