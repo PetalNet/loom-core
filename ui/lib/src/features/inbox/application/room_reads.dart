@@ -214,6 +214,7 @@ class RoomReads extends Notifier<Map<String, PendingRead>> {
     _changed();
     await _name(id);
     if (!ref.mounted) return;
+    _changed();
     await _finish(id, begun);
   }
 
@@ -226,15 +227,14 @@ class RoomReads extends Notifier<Map<String, PendingRead>> {
       if (_begin(id) case final begin?) begun[id] = begin;
     }
     _changed();
-    await _inTurn(begun.keys, _name);
+    await _inTurn(begun.keys, (id) async {
+      // One with news since then is no longer the room that was read.
+      if (_hidden.containsKey(id)) await _name(id);
+    });
+    _changed();
     final refused = <String>{};
     await _inTurn(begun.keys, (id) async {
-      if (!ref.mounted) return;
-      // It may have come on while this room waited for its turn.
-      if (ref.read(ghostProvider(_session)).isRoomProtected(id)) {
-        _skip(id);
-        return;
-      }
+      if (!ref.mounted || _held(id)) return;
       try {
         await _finish(id, begun[id]!);
       } on Object {
@@ -257,13 +257,6 @@ class RoomReads extends Notifier<Map<String, PendingRead>> {
     }
 
     await Future.wait([for (var i = 0; i < 4; i++) worker()]);
-  }
-
-  /// Leaves a room Ghost Mode protects unread.
-  void _skip(String id) {
-    ref.read(controlProvider(_session)).record(id, "Skipped · Ghost Mode");
-    _sending.remove(id);
-    forget(id);
   }
 
   /// Hides the badge of [id] and queues its read, for [_changed] to tell.
@@ -358,8 +351,7 @@ class RoomReads extends Notifier<Map<String, PendingRead>> {
     final NetworkAdapter adapter = ref
         .read(networkRegistryProvider(_session))
         .forRoom(id);
-    _sending.add(id);
-    _changed();
+    if (_sending.add(id)) _changed();
     try {
       await adapter.markRead(id, null, upTo: read.upTo);
       prefs.record(id, "Accepted · awaiting sync");
@@ -388,18 +380,32 @@ class RoomReads extends Notifier<Map<String, PendingRead>> {
 
   void _flush() {
     if (!_connected) return;
-    final GhostController ghost = ref.read(ghostProvider(_session));
-    for (final MapEntry(key: id, value: read) in {..._queue}.entries) {
-      if (_sending.contains(id)) continue;
-      if (ghost.isRoomProtected(id)) {
-        ref.read(controlProvider(_session)).record(id, "Skipped · Ghost Mode");
-        forget(id);
-      } else if (read.upTo == null && !_hidden.containsKey(id)) {
-        // The newest event is no longer the one that was read.
-        forget(id);
-      } else {
-        unawaited(_send(id).catchError((Object _) {}));
-      }
+    unawaited(
+      _inTurn([..._queue.keys], (id) async {
+        if (!ref.mounted || !_connected || _sending.contains(id)) return;
+        if (!_queue.containsKey(id) || _held(id)) return;
+        try {
+          await _send(id);
+        } on Object {
+          // Its badge is back.
+        }
+      }),
+    );
+  }
+
+  /// Drops the queued read of [id] if it must not go out after all, which can
+  /// turn out while it waits. Returns whether it did.
+  bool _held(String id) {
+    if (ref.read(ghostProvider(_session)).isRoomProtected(id)) {
+      ref.read(controlProvider(_session)).record(id, "Skipped · Ghost Mode");
+    } else if (_queue[id] case (upTo: null, seen: _)
+        when !_hidden.containsKey(id)) {
+      // The newest event is no longer the one that was read.
+    } else {
+      return false;
     }
+    _sending.remove(id);
+    forget(id);
+    return true;
   }
 }

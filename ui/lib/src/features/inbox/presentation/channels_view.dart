@@ -171,6 +171,8 @@ class _ChannelsView extends HookConsumerWidget {
         if (r.unread > 0 && !r.muted) r,
     ]..sort((a, b) => b.latest.time.compareTo(a.latest.time));
 
+    // With nothing unread there is no menu.
+    bool unread(List<ThreadRow> of) => of.any((r) => r.unread > 0);
     // A server's menu, or that of All: beside [at], or at a right-click.
     Future<void> menu(
       BuildContext at,
@@ -179,6 +181,14 @@ class _ChannelsView extends HookConsumerWidget {
     ) async {
       final InboxActions actions = ref.read(inboxActionsProvider.notifier);
       final GhostController ghost = ref.read(ghostProvider(session));
+      // Ghost Mode keeps a chat unread.
+      if (!of.any(
+        (r) =>
+            r.unread > 0 &&
+            r.contact.routes.any((e) => !ghost.isRoomProtected(e.roomId)),
+      )) {
+        return;
+      }
       final box = at.findRenderObject()! as RenderBox;
       final bool? read = await showContextMenu(
         at,
@@ -186,21 +196,8 @@ class _ChannelsView extends HookConsumerWidget {
         at: pointer == null
             ? box.localToGlobal(Offset.zero) & box.size
             : pointer & Size.zero,
-        entries: [
-          MenuEntry(
-            Symbols.mark_chat_read_rounded,
-            "Mark all as read",
-            // Ghost Mode keeps a chat unread.
-            of.any(
-                  (r) =>
-                      r.unread > 0 &&
-                      r.contact.routes.any(
-                        (e) => !ghost.isRoomProtected(e.roomId),
-                      ),
-                )
-                ? true
-                : null,
-          ),
+        entries: const [
+          MenuEntry(Symbols.mark_chat_read_rounded, "Mark all as read", true),
         ],
       );
       if (read == null) return;
@@ -247,8 +244,9 @@ class _ChannelsView extends HookConsumerWidget {
                   selected: !groups.any((g) => g.id == picked.value),
                   unread: groups.fold(0, (sum, g) => sum + g.unread),
                   onTap: () => pick(null),
-                  onMenu: (tile, pointer) =>
-                      unawaited(menu(tile, pointer, rows)),
+                  onMenu: !unread(rows)
+                      ? null
+                      : (tile, pointer) => unawaited(menu(tile, pointer, rows)),
                 ),
                 for (final g in groups)
                   _StripTile(
@@ -258,8 +256,10 @@ class _ChannelsView extends HookConsumerWidget {
                     selected: g.id == picked.value,
                     unread: g.unread,
                     onTap: () => pick(g.id),
-                    onMenu: (tile, pointer) =>
-                        unawaited(menu(tile, pointer, g.rows)),
+                    onMenu: !unread(g.rows)
+                        ? null
+                        : (tile, pointer) =>
+                              unawaited(menu(tile, pointer, g.rows)),
                   ),
               ],
             ),
@@ -452,7 +452,9 @@ class _ChannelsView extends HookConsumerWidget {
                     final Widget body = card([
                       Builder(
                         builder: (head) => TouchHold(
-                          onHold: () => unawaited(menu(head, null, g.rows)),
+                          onHold: !unread(g.rows)
+                              ? null
+                              : () => unawaited(menu(head, null, g.rows)),
                           child: Semantics(
                             button: true,
                             expanded: !folded,
@@ -462,10 +464,14 @@ class _ChannelsView extends HookConsumerWidget {
                                     .read(controlProvider(session))
                                     .set("channels.fold/${g.id}", !folded),
                               ),
-                              onSecondaryTapDown: (_) => skipBrowserMenu(),
-                              onSecondaryTapUp: (d) => unawaited(
-                                menu(head, d.globalPosition, g.rows),
-                              ),
+                              onSecondaryTapDown: !unread(g.rows)
+                                  ? null
+                                  : (_) => skipBrowserMenu(),
+                              onSecondaryTapUp: !unread(g.rows)
+                                  ? null
+                                  : (d) => unawaited(
+                                      menu(head, d.globalPosition, g.rows),
+                                    ),
                               child: Padding(
                                 padding: const EdgeInsets.fromLTRB(
                                   12,
@@ -646,32 +652,38 @@ class _StripTile extends StatelessWidget {
   final VoidCallback onTap;
 
   /// Opens the menu from the tile's [BuildContext]: at a right-click's
-  /// global position, or null for a hold.
-  final void Function(BuildContext, Offset? pointer) onMenu;
+  /// global position, or null for a hold. Null has no menu.
+  final void Function(BuildContext, Offset? pointer)? onMenu;
   final Network? network;
 
   @override
   Widget build(BuildContext c) {
     final ColorScheme cs = Theme.of(c).colorScheme;
+    final void Function(BuildContext, Offset? pointer)? onMenu = this.onMenu;
+    final VoidCallback? onHold = onMenu == null ? null : () => onMenu(c, null);
     return Semantics(
       button: true,
       selected: selected,
       label: name,
       value: unread > 0 ? "$unread unread" : null,
       onTap: onTap,
-      onLongPress: () => onMenu(c, null),
+      onLongPress: onHold,
       excludeSemantics: true,
       child: Tooltip(
         message: name,
-        // A mouse still gets the name; a hold opens the menu.
-        triggerMode: TooltipTriggerMode.manual,
+        // A mouse still gets the name where a hold opens the menu.
+        triggerMode: onHold == null ? null : TooltipTriggerMode.manual,
         child: TouchHold(
-          onHold: () => onMenu(c, null),
+          onHold: onHold,
           child: InkWell(
             borderRadius: BorderRadius.circular(16),
             onTap: onTap,
-            onSecondaryTapDown: (_) => skipBrowserMenu(),
-            onSecondaryTapUp: (d) => onMenu(c, d.globalPosition),
+            onSecondaryTapDown: onMenu == null
+                ? null
+                : (_) => skipBrowserMenu(),
+            onSecondaryTapUp: onMenu == null
+                ? null
+                : (d) => onMenu(c, d.globalPosition),
             child: SizedBox(
               width: 84,
               child: Padding(
@@ -735,7 +747,7 @@ class _StripTile extends StatelessWidget {
       ..add(IntProperty("unread", unread))
       ..add(ObjectFlagProperty<VoidCallback>.has("onTap", onTap))
       ..add(
-        ObjectFlagProperty<void Function(BuildContext, Offset?)>.has(
+        ObjectFlagProperty<void Function(BuildContext, Offset?)?>.has(
           "onMenu",
           onMenu,
         ),

@@ -35,7 +35,9 @@ class _Reads extends MockLoom {
 /// Twelve unread rooms, on a server that answers a read when told to.
 class _Busy extends MockLoom {
   final updates = StreamController<List<RoomSummary>>();
+  final status = StreamController<String>.broadcast();
   final sent = <String, String?>{};
+  Completer<void>? naming;
   final waiting = <(String, Completer<void>)>[];
   var newest = "first";
   var most = 0;
@@ -45,7 +47,17 @@ class _Busy extends MockLoom {
   @override
   Stream<List<RoomSummary>> rooms() => updates.stream;
   @override
-  Future<String?> newestEvent({required String roomId}) async => newest;
+  Stream<String> startSync() async* {
+    yield "synced";
+    yield* status.stream;
+  }
+
+  @override
+  Future<String?> newestEvent({required String roomId}) async {
+    await naming?.future;
+    return newest;
+  }
+
   @override
   Future<void> markRead({
     required String roomId,
@@ -60,12 +72,12 @@ class _Busy extends MockLoom {
   }
 }
 
-RoomSummary _room(String id) => RoomSummary(
+RoomSummary _room(String id, {int ts = 1}) => RoomSummary(
   id: id,
   name: id,
   lastSender: "@mira:loom.test",
   lastMessage: "hello",
-  lastTs: BigInt.one,
+  lastTs: BigInt.from(ts),
   unread: BigInt.one,
   faces: const [],
   reactions: true,
@@ -181,10 +193,10 @@ void _menu() {
     await t.tap(item);
     await t.pumpAndSettle();
     check(session.read).length.equals(3);
-    // With nothing left to read it says so.
+    // With nothing left to read there is no menu.
     await t.longPress(key("strip"));
     await t.pumpAndSettle();
-    check(t.widget<MenuItemButton>(item).onPressed).isNull();
+    check(item).findsNothing();
   });
 }
 
@@ -255,5 +267,38 @@ void _many() {
     await container.read(ghostProvider(session)).setGlobal(null);
     await turn();
     check(unread()).equals(8);
+  });
+
+  test("one with a new message before its turn stays unread", () async {
+    session.naming = Completer<void>();
+    final Future<Set<String>> done = all();
+    await turn();
+    // The last room's turn to be named has yet to come.
+    session.updates.add([
+      for (final id in ids) _room(id, ts: id == ids.last ? 2 : 1),
+    ]);
+    await turn();
+    check(unread()).equals(1);
+    session.naming!.complete();
+    await turn();
+    await answer();
+    await done;
+    check(session.sent.keys).unorderedEquals(ids.take(11));
+    check(unread()).equals(1);
+  });
+
+  test("made offline go out a few at a time too", () async {
+    session.status.add("error: offline");
+    await turn();
+    check(await all()).isEmpty();
+    check(unread()).equals(0);
+    check(session.sent).isEmpty();
+    session.status.add("synced");
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    check(session.sent).length.equals(4);
+    await answer();
+    check(session.sent.keys).unorderedEquals(ids);
+    check(session.most).equals(4);
+    check(unread()).equals(0);
   });
 }
