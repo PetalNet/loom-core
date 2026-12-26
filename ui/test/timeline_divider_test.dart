@@ -37,7 +37,7 @@ Event _event(
 
 /// A chat whose history starts when [reached] says so.
 class _Session extends MockLoom {
-  final reached = Completer<bool>();
+  Completer<bool> reached = Completer<bool>();
   int pages = 0;
   @override
   Future<bool> paginateBack({required String roomId, required int count}) {
@@ -157,6 +157,63 @@ void main() {
     chat.container.read(_events.notifier).show(all);
     await t.pumpAndSettle();
     check(find.text("one")).findsOne();
+  });
+
+  // A chat with another network's messages in it does not empty: only this
+  // room's go.
+  testWidgets("a room that empties beside another loads again", (t) async {
+    final ({
+      ProviderContainer container,
+      Contact person,
+      List<String> rooms,
+      _Session session,
+    })
+    chat = await open(t);
+    chat.session.reached.complete(true);
+    final Event other = _event("two", chat.rooms[1], tuesday);
+    chat.container.read(_events.notifier).show([
+      _event("one", chat.rooms.first, monday),
+      other,
+    ]);
+    await t.pumpAndSettle();
+    final int before = chat.session.pages;
+    chat.container.read(_events.notifier).show([other]);
+    await t.pump();
+    await t.pump();
+    check(chat.session.pages).isGreaterThan(before);
+    await t.pumpAndSettle();
+  });
+
+  testWidgets("a chat that empties while a page loads is read again after it", (
+    t,
+  ) async {
+    final ({
+      ProviderContainer container,
+      Contact person,
+      List<String> rooms,
+      _Session session,
+    })
+    chat = await open(t);
+    chat.container.read(_events.notifier).show([
+      _event("one", chat.rooms.first, monday),
+    ]);
+    await t.pump();
+    final int before = chat.session.pages;
+    check(before).isGreaterThan(0);
+    chat.container.read(_events.notifier).show(const []);
+    await t.pump();
+    await t.pump();
+    check(chat.session.pages).equals(before);
+    // What the page was asked for is gone: its answer says nothing of where
+    // the history starts now.
+    final Completer<bool> running = chat.session.reached;
+    chat.session.reached = Completer<bool>();
+    running.complete(true);
+    await t.pump();
+    await t.pump();
+    check(chat.session.pages).isGreaterThan(before);
+    chat.session.reached.complete(true);
+    await t.pumpAndSettle();
   });
 
   // Three rows, the middle one drawn four ways, over every change of

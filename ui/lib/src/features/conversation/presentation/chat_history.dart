@@ -214,14 +214,16 @@ class ChatHistory extends _$ChatHistory {
     final List<Event> list = next.events.unlockView;
     if (prev != null && prev.room != next.room) return _onRoom(list);
     if (prev != null) anchors.arrive(prev.events.unlockView, list);
-    // A change of the ignore list lets go of everything loaded, also of a
-    // chat read back to its start (#252).
-    if (list.isEmpty && (prev?.events.isNotEmpty ?? false)) {
-      scheduleMicrotask(() {
-        if (!ref.mounted) return;
-        state = state.copyWith(atStart: false);
-        if (!state.paging) unawaited(_older());
-      });
+    // A change of the ignore list lets go of everything loaded in the Matrix
+    // rooms, also of a chat read back to its start (#252). Another network's
+    // messages beside them stay.
+    if (prev != null) {
+      final Set<String> left = {for (final e in list) e.roomId};
+      if (prev.events.any((e) => !left.contains(e.roomId))) {
+        scheduleMicrotask(() {
+          if (ref.mounted) _reload();
+        });
+      }
     }
     anchors.index(list);
     _openMatch();
@@ -275,6 +277,7 @@ class ChatHistory extends _$ChatHistory {
   /// routes. What belonged to the one before goes.
   void _onRoom(List<Event> list) {
     _generation++;
+    _emptied = false;
     _splitKey = null;
     _splitIndex = -1;
     _roomMoved = true;
@@ -315,6 +318,19 @@ class ChatHistory extends _$ChatHistory {
 
   int _generation = 0;
 
+  /// Whether what the page now loading was asked for is gone, and has to be
+  /// asked for again after it.
+  bool _emptied = false;
+
+  void _reload() {
+    if (state.paging) {
+      _emptied = true;
+    } else {
+      state = state.copyWith(atStart: false);
+      unawaited(_older());
+    }
+  }
+
   Future<void> _older() async {
     final int version = _generation;
     final LoomSession session = ref.read(currentSessionProvider);
@@ -336,7 +352,10 @@ class ChatHistory extends _$ChatHistory {
       // Offline or the room is gone; the header already says so.
     }
     if (ref.mounted && version == _generation) {
-      state = state.copyWith(paging: false, atStart: atStart);
+      final bool again = _emptied;
+      _emptied = false;
+      state = state.copyWith(paging: false, atStart: atStart && !again);
+      if (again) unawaited(_older());
     }
   }
 
