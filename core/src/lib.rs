@@ -6913,6 +6913,8 @@ async fn identity(
     };
     // Only you, and nobody known to have left: Beeper's "Notes to self".
     // Rooms everyone left keep their former members' names (#114).
+    // A bot is not named there, and anyone can say that of themselves: when
+    // others were here, it takes a room of this account's own making.
     let solo = bridge.name.is_none()
         && former.is_none()
         && present.is_none()
@@ -6921,7 +6923,13 @@ async fn identity(
             == Some(Headcount {
                 joined: 1,
                 invited: 0,
-            });
+            })
+        && match made_by(room).await {
+            Some(who) if who == room.own_user_id().as_str() => true,
+            // A server that counts may not have told who made it.
+            None => room.joined_members_count() > 0,
+            Some(_) => room.joined_members_count() > 0 && !others_left(room, roster).await,
+        };
     // The server knows an on-device bridge's room by this account alone.
     let nameless = alone
         && room.state() == matrix_sdk::RoomState::Joined
@@ -8088,6 +8096,21 @@ async fn people_name(
         matrix_sdk::BaseRoom::compute_display_name_with_fields(None, None, people, count)
             .to_string(),
     )
+}
+
+/// Who made a room, going by who sent that event: what it says of its
+/// creators is their word.
+async fn made_by(room: &matrix_sdk::Room) -> Option<String> {
+    let made = raw_state(room, "m.room.create").await;
+    made.first()?["sender"].as_str().map(str::to_owned)
+}
+
+/// Whether anyone else was in the room, bots too.
+async fn others_left(room: &matrix_sdk::Room, roster: &Roster) -> bool {
+    roster.members(room).await.iter().any(|m| {
+        m["state_key"] != room.own_user_id().as_str()
+            && matches!(m["content"]["membership"].as_str(), Some("leave" | "ban"))
+    })
 }
 
 /// The people a room was with before they left, by their last display names.
@@ -9322,7 +9345,8 @@ mod tests {
         let mut joined = serde_json::Map::new();
         for (id, members, ts) in &rooms {
             // The sync carries only our own member event, as lazy loading does.
-            joined.insert(format!("!{id}:loom.test"), json!({"state": {"events": [own]},
+            let made = uncounted("m.room.create", "", json!({"room_version": "11"}));
+            joined.insert(format!("!{id}:loom.test"), json!({"state": {"events": [made, own]},
                 "timeline": {"prev_batch": "older", "events": ts.map(message).into_iter().collect::<Vec<_>>()}}));
             Mock::given(path_regex(format!(r"/rooms/(?:!|%21){id}(?::|%3A)loom\.test/members$")))
                 // /members returns full client events, with their room ID.
@@ -12743,6 +12767,67 @@ mod tests {
             ("Notes to self".to_owned(), false)
         );
         assert_eq!(rows["!left:loom.test"], ("Alice Example".to_owned(), true));
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    #[tokio::test]
+    /// Anyone can say of themselves that they are a bot. A room made by
+    /// somebody else is not this account's notes when they say so and leave:
+    /// they may come back and read what was written there. Neither is one
+    /// whose event claims another maker than the one who sent it.
+    async fn a_room_somebody_made_and_left_is_not_notes_to_self() {
+        use matrix_sdk::{ruma::RoomId, test_utils::mocks::MatrixMockServer};
+        use serde_json::json;
+        const ROBIN: &str = "@robin:loom.test";
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let me = client.user_id().unwrap().to_string();
+        let made = |by: &str, content: serde_json::Value| {
+            let mut event = uncounted("m.room.create", "", content);
+            event["sender"] = json!(by);
+            event
+        };
+        let mut gone = uncounted("m.room.member", ROBIN, json!({"membership": "leave"}));
+        gone["unsigned"] = json!({"prev_content":
+            {"membership": "join", "com.beeper.bridge.is_bridge_bot": true}});
+        let v11 = json!({"room_version": "11"});
+        let old = json!({"room_version": "10", "creator": me});
+        let both = json!({"room_version": "12", "additional_creators": [me]});
+        // (room, who made it, with what, whether its notes)
+        let cases = [
+            ("own", &*me, &v11, true),
+            ("trap", ROBIN, &v11, false),
+            ("claimed", ROBIN, &old, false),
+            ("shared", ROBIN, &both, false),
+        ];
+        let mut join = serde_json::Map::new();
+        for (room, by, content, _) in &cases {
+            let mine = uncounted("m.room.member", &me, json!({"membership": "join"}));
+            let events = json!([made(by, (*content).clone()), mine, gone]);
+            for counted in [false, true] {
+                let mut body = json!({"state": {"events": events}});
+                if counted {
+                    body["summary"] =
+                        json!({"m.joined_member_count": 1, "m.invited_member_count": 0});
+                }
+                join.insert(format!("!{room}-{counted}:loom.test"), body);
+            }
+        }
+        server
+            .mock_sync()
+            .respond_with_code_and_json(200, json!({"next_batch": "s1", "rooms": {"join": join}}))
+            .mount()
+            .await;
+        client.sync_once(Default::default()).await.unwrap();
+        for (room, .., notes) in cases {
+            for counted in [false, true] {
+                let id = RoomId::parse(format!("!{room}-{counted}:loom.test")).unwrap();
+                let row = client.get_room(&id).unwrap();
+                let row = super::summarize(&row, &serde_json::Value::Null).await;
+                let says = row.name == super::NOTES_TO_SELF;
+                assert_eq!(says, notes, "{id} is {}", row.name);
+            }
+        }
     }
 
     #[cfg(not(target_family = "wasm"))]
