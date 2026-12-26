@@ -349,20 +349,23 @@ fn of_a_bridge(member: &serde_json::Value) -> bool {
     else {
         return claims;
     };
-    claims
-        || server == "beeper.local"
-        // An on-device bridge's own server.
-        || (server.ends_with(".localhost") && server.contains(".local-"))
+    claims || bridge_server(server)
 }
 
-/// Whether someone's member event or name says they are a bridge's. A name
-/// alone is a guess: [`bridge_bot_name`].
-pub(crate) fn looks_like_a_bridge(member: &serde_json::Value) -> bool {
-    of_a_bridge(member)
-        || member["state_key"]
-            .as_str()
-            .and_then(|id| id.strip_prefix('@')?.split_once(':'))
-            .is_some_and(|(name, _)| bridge_bot_name(name))
+/// Whether `id` is one that only a bridge's user has, or that a bridge's bot
+/// goes by, which is a guess: [`bridge_bot_name`]. Nothing its owner says of
+/// itself counts.
+pub(crate) fn bridge_id(id: &str) -> bool {
+    id.strip_prefix('@')
+        .and_then(|id| id.split_once(':'))
+        .is_some_and(|(name, server)| bridge_server(server) || bridge_bot_name(name))
+}
+
+/// Whether only bridges live on `server`.
+fn bridge_server(server: &str) -> bool {
+    server == "beeper.local"
+        // An on-device bridge's own server.
+        || (server.ends_with(".localhost") && server.contains(".local-"))
 }
 
 /// Whether the localpart `name` is one a bridge's bot goes by:

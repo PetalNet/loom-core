@@ -6975,26 +6975,33 @@ fn belongs_to_its_space(room: &matrix_sdk::Room) -> bool {
             )
 }
 
-/// Whether anyone but this account and a bot has joined `space`. A bridge
-/// makes a space for each login, with its bot in it. The service members the
-/// space declares are taken off as in [`belongs_to_its_space`]. If one other
-/// is left, it is a bot when its member event says it is a bridge's or its
-/// name does. One whose event is not known counts as a person.
+/// How many can be in a space before nobody asks whether they are all bots.
+const BOTS_AT_MOST: u64 = 10;
+
+/// Whether anyone but this account and bots has joined `space`. A bridge
+/// makes a space for each login, with its bot in it. A bot is a member who is
+/// known to be in it and is one of the service members it declares, or has an
+/// ID of a bridge's. One that has left stands for nobody, and what someone
+/// says of themselves makes them no bot. Whoever is not known counts as a
+/// person.
 async fn shared_with_people(space: &matrix_sdk::Room) -> bool {
+    let joined = space.joined_members_count();
+    if joined <= 1 || joined > BOTS_AT_MOST {
+        return joined > 1;
+    }
     let me = space.own_user_id();
     let declared = space.service_members().unwrap_or_default();
-    let bots = declared.iter().filter(|id| **id != me).count() as u64;
-    match space.joined_members_count().saturating_sub(bots) {
-        0 | 1 => false,
-        2 => !raw_state(space, "m.room.member").await.iter().any(|m| {
-            m["content"]["membership"] == "join"
-                && m["state_key"].as_str().is_some_and(|id| {
-                    id != me.as_str() && !declared.iter().any(|bot| bot.as_str() == id)
-                })
-                && moderation::looks_like_a_bridge(m)
-        }),
-        _ => true,
-    }
+    let members = raw_state(space, "m.room.member").await;
+    let bots = members
+        .iter()
+        .filter(|m| m["content"]["membership"] == "join")
+        .filter_map(|m| m["state_key"].as_str())
+        .filter(|id| {
+            *id != me.as_str()
+                && (declared.iter().any(|bot| bot.as_str() == *id) || moderation::bridge_id(id))
+        })
+        .count() as u64;
+    joined.saturating_sub(bots) > 1
 }
 
 /// A row that takes its `server` from a Matrix space: a room that is Matrix's
@@ -10130,7 +10137,8 @@ mod tests {
 
     /// Nor is a space whose only other member is a bot: a bridge makes one
     /// for each login. A bot is one the space declares as a service member,
-    /// or one that says it is a bridge's or is named like one.
+    /// or one whose ID is a bridge's. Its own word is not enough, nor is one
+    /// that has left.
     #[cfg(not(target_family = "wasm"))]
     #[tokio::test]
     async fn a_space_shared_with_a_bot_alone_is_your_own() {
@@ -10144,16 +10152,36 @@ mod tests {
                 "origin_server_ts": 1, "content": content})
         };
         let joined = json!({"membership": "join"});
+        let left = json!({"membership": "leave"});
         let says = json!({"membership": "join", "com.beeper.bridge.is_bridge_bot": true});
         const ROBIN: &str = "@robin:loom.test";
         const HELPER: &str = "@helper:loom.test";
         const WEATHER: &str = "@weatherbot:loom.test";
+        const BRIDGED: &str = "@helper:beeper.local";
+        const OLD: &str = "@old-helper:loom.test";
         const SIGNAL: &str = "@signalbot:loom.test";
         // (space, the others known, joined, declared, others are in it)
         let cases = [
             ("declared", vec![(HELPER, &joined)], 2, vec![HELPER], false),
-            ("not-loaded", vec![], 2, vec![HELPER], false),
-            ("says-so", vec![(HELPER, &says)], 2, vec![], false),
+            // It may have left, and the other be anyone.
+            ("not-loaded", vec![], 2, vec![HELPER], true),
+            // Anyone can say that of themselves.
+            ("says-so", vec![(ROBIN, &says)], 2, vec![], true),
+            ("on-its-server", vec![(BRIDGED, &joined)], 2, vec![], false),
+            (
+                "robin-and-a-bot-that-left",
+                vec![(ROBIN, &joined), (OLD, &left)],
+                2,
+                vec![OLD],
+                true,
+            ),
+            (
+                "bots",
+                vec![(HELPER, &joined), (SIGNAL, &joined)],
+                3,
+                vec![HELPER],
+                false,
+            ),
             ("named-so", vec![(SIGNAL, &joined)], 2, vec![], false),
             // It is not known to be a bridge's, so it counts as anyone does.
             ("some-bot", vec![(WEATHER, &joined)], 2, vec![], true),
