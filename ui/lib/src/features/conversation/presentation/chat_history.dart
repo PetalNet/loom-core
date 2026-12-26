@@ -214,6 +214,15 @@ class ChatHistory extends _$ChatHistory {
     final List<Event> list = next.events.unlockView;
     if (prev != null && prev.room != next.room) return _onRoom(list);
     if (prev != null) anchors.arrive(prev.events.unlockView, list);
+    // A change of the ignore list lets go of everything loaded, also of a
+    // chat read back to its start (#252).
+    if (list.isEmpty && (prev?.events.isNotEmpty ?? false)) {
+      scheduleMicrotask(() {
+        if (!ref.mounted) return;
+        state = state.copyWith(atStart: false);
+        if (!state.paging) unawaited(_older());
+      });
+    }
     anchors.index(list);
     _openMatch();
     final String? newest = list.lastOrNull?.id;

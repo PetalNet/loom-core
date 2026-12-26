@@ -38,9 +38,12 @@ Event _event(
 /// A chat whose history starts when [reached] says so.
 class _Session extends MockLoom {
   final reached = Completer<bool>();
+  int pages = 0;
   @override
-  Future<bool> paginateBack({required String roomId, required int count}) =>
-      reached.future;
+  Future<bool> paginateBack({required String roomId, required int count}) {
+    pages++;
+    return reached.future;
+  }
 }
 
 class _Events extends Notifier<List<Event>> {
@@ -132,6 +135,29 @@ void main() {
     ]..sort((a, b) => a.$1.compareTo(b.$1));
     return [for (final (_, text) in all) text];
   }
+
+  // The core drops what it has loaded when the ignore list changes (#252).
+  testWidgets("an open chat that empties loads again", (t) async {
+    final ({
+      ProviderContainer container,
+      Contact person,
+      List<String> rooms,
+      _Session session,
+    })
+    chat = await open(t);
+    chat.session.reached.complete(true);
+    final List<Event> all = [_event("one", chat.rooms.first, monday)];
+    chat.container.read(_events.notifier).show(all);
+    await t.pumpAndSettle();
+    final int before = chat.session.pages;
+    chat.container.read(_events.notifier).show(const []);
+    await t.pump();
+    await t.pump();
+    check(chat.session.pages).isGreaterThan(before);
+    chat.container.read(_events.notifier).show(all);
+    await t.pumpAndSettle();
+    check(find.text("one")).findsOne();
+  });
 
   // Three rows, the middle one drawn four ways, over every change of
   // network and day between them, with and without the start of history.
