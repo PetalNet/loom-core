@@ -138,8 +138,9 @@ enum _TopAction {
 
 enum _ChannelKind { phone, handle, email }
 
-/// What a result can be about, as it is now.
-typedef _Now = ({bool saved, bool ignored});
+/// What a result can be about, as it is now. Whether they are ignored is null
+/// while their Matrix account or the ignore list is not known.
+typedef _Now = ({bool saved, bool? ignored});
 
 /// What came of an action: its words, a way to do it again when it went
 /// wrong, whether it still holds, and whether it was already read out.
@@ -228,7 +229,7 @@ class _ProfileState extends ConsumerState<_Profile> {
           () => on ? "Could not ignore $_name" : "$_name is still ignored",
           from: from,
           // It can still be done elsewhere, or on another device.
-          holds: (now) => now.ignored != on,
+          holds: (now) => now.ignored == null || now.ignored != on,
           retry: () => unawaited(_setIgnored(user, on: on)),
         );
       }
@@ -807,13 +808,13 @@ class _ProfileState extends ConsumerState<_Profile> {
       unawaited(context.openPage<void>(contactBannerPage(p)));
     }
 
-    final bool isIgnored =
-        matrixUser != null &&
-        (ref.watch(ignoredUsersProvider(session)).value?.contains(matrixUser) ??
-            false);
+    final bool? ignored = matrixUser == null
+        ? null
+        : ref.watch(ignoredUsersProvider(session)).value?.contains(matrixUser);
+    final bool isIgnored = ignored ?? false;
     // What has since changed is not said any longer, nor again later.
     if (_notice?.holds case final holds?
-        when !holds((saved: saved, ignored: isIgnored))) {
+        when !holds((saved: saved, ignored: ignored))) {
       _notice = null;
     }
 

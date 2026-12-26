@@ -27,41 +27,62 @@ class _Account extends MockLoom {
   /// Holds the server's answer back until it completes.
   Completer<void>? answer;
 
-  /// Theo's chat says whose Matrix account he is, so he can be ignored.
+  /// The chats as they come, and again whenever [known] changes.
   @override
-  Stream<List<RoomSummary>> rooms() => super.rooms().map(
-    (rows) => [
-      for (final r in rows)
-        if (r.id != _theo)
-          r
-        else
-          RoomSummary(
-            id: r.id,
-            name: r.name,
-            lastMessage: r.lastMessage,
-            lastTs: r.lastTs,
-            previewSettled: r.previewSettled,
-            lastRead: r.lastRead,
-            unread: r.unread,
-            encrypted: r.encrypted,
-            network: "matrix",
-            dmIdentifiers: r.dmIdentifiers,
-            dmUser: "@theo:example.org",
-            isDirect: true,
-            markedUnread: r.markedUnread,
-            invite: false,
-            isSpace: false,
-            isChannel: false,
-            isBridgeBot: false,
-            favourite: r.favourite,
-            lowPriority: r.lowPriority,
-            muted: r.muted,
-            archived: r.archived,
-            faces: r.faces,
-            reactions: r.reactions,
-          ),
-    ],
-  );
+  Stream<List<RoomSummary>> rooms() => Stream.multi((sink) {
+    List<RoomSummary>? last;
+    void add() {
+      if (last case final rows?) sink.add(_named(rows));
+    }
+
+    known.addListener(add);
+    final StreamSubscription<List<RoomSummary>> sub = super.rooms().listen((
+      rows,
+    ) {
+      last = rows;
+      add();
+    });
+    sink.onCancel = () {
+      known.removeListener(add);
+      return sub.cancel();
+    };
+  });
+
+  /// Whether Theo's chat says whose Matrix account he is, so he can be
+  /// ignored.
+  final known = ValueNotifier(true);
+
+  List<RoomSummary> _named(List<RoomSummary> rows) => [
+    for (final r in rows)
+      if (r.id != _theo)
+        r
+      else
+        RoomSummary(
+          id: r.id,
+          name: r.name,
+          lastMessage: r.lastMessage,
+          lastTs: r.lastTs,
+          previewSettled: r.previewSettled,
+          lastRead: r.lastRead,
+          unread: r.unread,
+          encrypted: r.encrypted,
+          network: "matrix",
+          dmIdentifiers: r.dmIdentifiers,
+          dmUser: known.value ? "@theo:example.org" : null,
+          isDirect: true,
+          markedUnread: r.markedUnread,
+          invite: false,
+          isSpace: false,
+          isChannel: false,
+          isBridgeBot: false,
+          favourite: r.favourite,
+          lowPriority: r.lowPriority,
+          muted: r.muted,
+          archived: r.archived,
+          faces: r.faces,
+          reactions: r.reactions,
+        ),
+  ];
 
   @override
   Future<RoomDetails> roomDetails({required String roomId}) async {
@@ -579,5 +600,30 @@ void main() {
     await t.pumpAndSettle();
     check(page.pixels).equals(80);
     await dismiss();
+  });
+
+  testWidgets("a result stays while it can't be told whether it holds", (
+    t,
+  ) async {
+    final session = _Account();
+    await session.setIgnored(userId: "@theo:example.org", on: true);
+    await _open(t, session, _theo);
+    session.refuse = true;
+    await _pick(t, "Stop ignoring");
+    await t.pumpAndSettle();
+    final Finder still = find.text("Theo Ellis is still ignored");
+    check(still).findsOne();
+    // His chat no longer says who he is, for a moment.
+    session.known.value = false;
+    await t.pumpAndSettle();
+    check(still).findsOne();
+    session.known.value = true;
+    await t.pumpAndSettle();
+    check(still).findsOne();
+    // Once it is known that he is not, it goes.
+    session.refuse = false;
+    await session.setIgnored(userId: "@theo:example.org", on: false);
+    await t.pumpAndSettle();
+    check(still).findsNothing();
   });
 }
