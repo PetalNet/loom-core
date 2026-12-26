@@ -28,6 +28,9 @@ enable_authenticated_media: true
 url_preview_enabled: false
 max_upload_size: 50M
 
+# The first /sync of a device is otherwise answered from two minutes ago.
+caches: { sync_response_cache_duration: 0s }
+
 # The checks run faster than people do.
 rc_message: &fast { per_second: 1000, burst_count: 1000 }
 rc_registration: *fast

@@ -1,7 +1,6 @@
 # A throwaway Synapse for tool/interop/interop.sh, which sets the variables.
 # Reachable from this computer only, with no federation. The configuration goes
-# in as text, not as a mounted file: Docker Desktop may not read a checkout
-# that is in a folder macOS guards, and then hangs.
+# in as text, so that nothing of this computer is mounted.
 name: loom-interop
 services:
   synapse:

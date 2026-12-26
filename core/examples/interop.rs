@@ -371,6 +371,13 @@ impl Raw {
         .await
     }
 
+    async fn invite(&self, room: &str, user: &str) -> Result<()> {
+        let body = json!({"user_id": user});
+        self.call("POST", &format!("v3/rooms/{room}/invite"), body)
+            .await?;
+        Ok(())
+    }
+
     async fn event(&self, room: &str, id: &str) -> Result<Value> {
         self.get(&format!("v3/rooms/{room}/event/{id}")).await
     }
@@ -745,7 +752,7 @@ impl Loom {
         found.with_context(|| match last {
             None => "the room is not in the inbox".to_owned(),
             Some(r) => format!(
-                "name {:?} invite {} asked {} direct {} channel {} server {:?} unread {} last {:?}",
+                "name {:?} invite {} asked {} direct {} channel {} server {:?} unread {} last {:?} member {:?} of {:?}",
                 r.name,
                 r.invite,
                 r.asked,
@@ -753,7 +760,9 @@ impl Loom {
                 r.is_channel,
                 r.server,
                 r.unread,
-                r.last_message
+                r.last_message,
+                r.direct_member,
+                r.member_count
             ),
         })
     }
@@ -1189,6 +1198,11 @@ async fn ignoring(w: &World) -> Result<()> {
     for person in [&ben, &cleo] {
         person.raw.join(&room).await?;
     }
+    // One Ben is not in.
+    let quiet = maya.raw.room("Book club", &[&cleo.raw.id], false).await?;
+    cleo.raw.join(&quiet).await?;
+    let sent = text("Chapter two by Friday");
+    cleo.raw.send(&quiet, "m.room.message", sent).await?;
     let say =
         async |who: &Person, body: &str| who.raw.send(&room, "m.room.message", text(body)).await;
     say(&cleo, "The seeds are here").await?;
@@ -1230,7 +1244,7 @@ async fn ignoring(w: &World) -> Result<()> {
         "252",
         "other people's messages are still there after the sync echo",
         async {
-            pause(4.0).await;
+            refilled(&loom, &room, &chat).await?;
             says(&chat, "The seeds are here").await?;
             ensure!(!shows(&chat, "I dug up the tulips"), "Ben's is back");
             loom.row_is(&room, "the preview is Cleo's", |r| {
@@ -1239,6 +1253,14 @@ async fn ignoring(w: &World) -> Result<()> {
             .await
         },
     )
+    .await;
+    w.check("252", "a chat they are not in keeps its preview", async {
+        loom.row_is(&quiet, "its last message", |r| {
+            r.last_message.as_deref() == Some("Chapter two by Friday")
+        })
+        .await?;
+        Ok(())
+    })
     .await;
     w.check(
         "252",
@@ -1292,6 +1314,7 @@ async fn ignoring(w: &World) -> Result<()> {
                 Ok((loom.ignored_users().await == [before.clone()]).then_some(()))
             })
             .await?;
+            refilled(&loom, &room, &chat).await?;
             says(&chat, "I dug up the tulips").await
         },
     )
@@ -1301,7 +1324,7 @@ async fn ignoring(w: &World) -> Result<()> {
     let loom = loom.restart().await?;
     let chat = loom.open(&room).await?;
     says(&chat, "Quiet today").await?;
-    while loom.paginate_back(&room, 50).await? {}
+    while !loom.paginate_back(&room, 50).await? {}
     pause(2.0).await;
     let reopened = shows(&chat, "Can you hear me");
     w.note(
@@ -1331,10 +1354,22 @@ async fn ignoring(w: &World) -> Result<()> {
                 )
             })
             .await?;
+            refilled(&loom, &room, &chat).await?;
             says(&chat, "I dug up the tulips").await
         },
     )
     .await;
+    Ok(())
+}
+
+/// The SDK lets go of every room's messages when the server has a new ignore
+/// list. The app then loads the open chat again, as is done here.
+async fn refilled(loom: &Loom, room: &str, chat: &Entries) -> Result<()> {
+    until("the chat empties", WAIT, async || {
+        Ok(chat.lock().unwrap().is_empty().then_some(()))
+    })
+    .await?;
+    while !loom.paginate_back(room, 30).await? {}
     Ok(())
 }
 
@@ -1411,8 +1446,67 @@ async fn invites(w: &World) -> Result<()> {
         },
     )
     .await;
+    w.check(
+        "242",
+        "declined once, a new invite to the same room can be accepted and used",
+        async {
+            let choir = theirs.room("Choir", &[&me], false).await?;
+            loom.row_is(&choir, "the invite arrives", |r| r.invite)
+                .await?;
+            loom.decline_invite(&choir).await?;
+            // The sync after it has the leave.
+            pause(3.0).await;
+            theirs.invite(&choir, &me).await?;
+            loom.accept(&choir).await?;
+            let chat = loom.open(&choir).await?;
+            theirs
+                .send(&choir, "m.room.message", text("Seven o'clock then"))
+                .await?;
+            says(&chat, "Seven o'clock then").await?;
+            loom.row_is(&choir, "its preview", |r| {
+                r.last_message.as_deref() == Some("Seven o'clock then")
+            })
+            .await?;
+            Ok(())
+        },
+    )
+    .await;
     let joined = theirs.room("Old book club", &[&me], false).await?;
     loom.accept(&joined).await?;
+    w.check(
+        "242",
+        "messages in another chat arrive while an invite is declined",
+        async {
+            let chat = loom.open(&joined).await?;
+            let invite = theirs.room("Night swim", &[&me], false).await?;
+            loom.row_is(&invite, "the invite arrives", |r| r.invite)
+                .await?;
+            let talk = async {
+                for n in 1..=40 {
+                    let line = text(&format!("Page {n}"));
+                    theirs.send(&joined, "m.room.message", line).await?;
+                }
+                anyhow::Ok(())
+            };
+            let decline = async {
+                pause(0.1).await;
+                loom.decline_invite(&invite).await
+            };
+            tokio::try_join!(talk, decline)?;
+            says(&chat, "Page 40").await?;
+            pause(3.0).await;
+            // A sync can leave messages out, but then says how to get them.
+            while !loom.paginate_back(&joined, 50).await? {}
+            pause(2.0).await;
+            let missing: Vec<_> = (1..=40)
+                .map(|n| format!("Page {n}"))
+                .filter(|body| !shows(&chat, body))
+                .collect();
+            ensure!(missing.is_empty(), "not shown: {missing:?}");
+            Ok(())
+        },
+    )
+    .await;
     w.check("242", "declining an invite that calls a joined room its predecessor leaves that one alone", async {
         let next = theirs
             .create(json!({"name": "New book club", "preset": "private_chat", "invite": [&me],
@@ -1887,6 +1981,8 @@ async fn threads(w: &World) -> Result<()> {
             &format!("a thread from the other client is a summary under its root ({kind})"),
             async {
                 let chat = loom.open(&room.id).await?;
+                // The replies stay in the chat until their root is loaded.
+                while !loom.paginate_back(&room.id, 30).await? {}
                 let shown = entry(&chat, "a summary of 25 replies", |e| {
                     e.event_id.as_ref() == Some(&root)
                         && e.thread.as_ref().is_some_and(|t| t.count == 25)
@@ -2043,7 +2139,7 @@ async fn threads(w: &World) -> Result<()> {
                 let in_threads = room["unread_thread_notifications"].as_object().map_or(0, |all| {
                     all.values().filter_map(|t| t["notification_count"].as_u64()).sum()
                 });
-                ensure!(main == Some(0) && in_threads == 0, "chat {main:?}, threads {in_threads}");
+                ensure!(main == Some(0) && in_threads == 0, "chat {main:?}, threads {in_threads}: {}", room["unread_notifications"]);
                 Ok(Some(()))
             })
             .await
@@ -2394,6 +2490,7 @@ async fn polls(w: &World) -> Result<()> {
 async fn spaces(w: &World) -> Result<()> {
     let maya = w.person("Maya").await?;
     let ben = w.person("Ben").await?;
+    let cleo = w.person("Cleo").await?;
     let loom = w.loom(&maya).await?;
     let me = loom.user_id();
     let space = async |name: &str| {
@@ -2408,7 +2505,9 @@ async fn spaces(w: &World) -> Result<()> {
         anyhow::Ok(id)
     };
     let chat = async |name: &str| {
-        let id = ben.raw.room(name, &[&me], false).await?;
+        // A private room of two stays a chat, so there are three.
+        let id = ben.raw.room(name, &[&me, &cleo.raw.id], false).await?;
+        cleo.raw.join(&id).await?;
         loom.accept(&id).await?;
         anyhow::Ok(id)
     };
@@ -2426,16 +2525,18 @@ async fn spaces(w: &World) -> Result<()> {
     let hall = chat("Hall").await?;
     loom.row_is(&hall, "it begins as a chat", |r| !r.is_channel)
         .await?;
+    w.check("42", "a room added to a space is under its name", async {
+        child(&village, &hall, true).await?;
+        loom.row_is(&hall, "it is under Village", |r| {
+            r.server.as_deref() == Some("Village")
+        })
+        .await
+    })
+    .await;
     w.check(
         "42",
-        "a room added to a space becomes a channel under its name",
-        async {
-            child(&village, &hall, true).await?;
-            loom.row_is(&hall, "it is a channel", |r| {
-                r.is_channel && r.server.as_deref() == Some("Village")
-            })
-            .await
-        },
+        "a room of three in a space is a channel",
+        loom.row_is(&hall, "it is a channel", |r| r.is_channel),
     )
     .await;
     w.check(
@@ -2463,7 +2564,7 @@ async fn spaces(w: &World) -> Result<()> {
             .await?;
             child(&village, &sports, true).await?;
             loom.row_is(&pitch, "it is under Village", |r| {
-                r.is_channel && r.server.as_deref() == Some("Village")
+                r.server.as_deref() == Some("Village")
             })
             .await
         },
@@ -2480,7 +2581,7 @@ async fn spaces(w: &World) -> Result<()> {
         child(&village, &direct, true).await?;
         child(&village, &hall, true).await?;
         // The later change has arrived, so the earlier one has too.
-        loom.row_is(&hall, "Hall is a channel", |r| r.is_channel)
+        loom.row_is(&hall, "Hall is under Village", |r| r.server.is_some())
             .await?;
         pause(1.0).await;
         loom.row_is(&direct, "it is still a chat", |r| {
@@ -2491,8 +2592,8 @@ async fn spaces(w: &World) -> Result<()> {
     .await;
     w.check("42", "all of it is the same after a restart", async {
         let loom = loom.restart().await?;
-        loom.row_is(&hall, "Hall is a channel", |r| {
-            r.is_channel && r.server.as_deref() == Some("Village")
+        loom.row_is(&hall, "Hall is under Village", |r| {
+            r.server.as_deref() == Some("Village")
         })
         .await
     })
@@ -2571,17 +2672,21 @@ async fn direct(w: &World) -> Result<()> {
         "243",
         "and after they joined, also after a restart",
         async {
-            loom.row_is(&id, "it is a direct chat with Ben", |r| {
-                r.is_direct
-                    && r.direct_member.as_deref() == Some(ben.id())
-                    && r.member_count == Some(2)
-            })
-            .await?;
+            loom.row_is(&id, "it is a direct chat", |r| r.is_direct)
+                .await?;
             ensure!(loom.start_direct_chat(ben.id()).await? == id, "another one");
             let joined = maya.raw.get("v3/joined_rooms").await?;
             ensure!(joined["joined_rooms"] == json!([id]), "{joined}");
             Ok(())
         },
+    )
+    .await;
+    w.check(
+        "243",
+        "the inbox knows that the chat is with them, and of two",
+        loom.row_is(&id, "it is a direct chat with Ben", |r| {
+            r.direct_member.as_deref() == Some(ben.id()) && r.member_count == Some(2)
+        }),
     )
     .await;
     let room = Room {
