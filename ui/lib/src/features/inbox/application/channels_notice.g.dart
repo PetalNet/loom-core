@@ -67,7 +67,7 @@ final class ChannelsNoticeProvider
   }
 }
 
-String _$channelsNoticeHash() => r'c91e6d0c60acdccc75161027b4597ea613696686';
+String _$channelsNoticeHash() => r'813d4e9f1a565a41f9be7466b059cc49ac6a28dd';
 
 /// Whether Chats says that chats went to Channels by themselves (#42). It is
 /// said once on each device: until it is dismissed, or Loom is next started.

@@ -623,7 +623,8 @@ mixin _$InboxView {
  IList<String> get visible;/// Chats in a Matrix space or a bridged community that are still in
 /// Chats: Channels lists them under their space so it can be browsed, and
 /// sent over in one go (#248).
- IList<String> get waiting;/// Invites nobody has answered yet, whichever view shows.
+ IList<String> get waiting;/// Invites nobody has answered yet, whichever view shows. This account's
+/// own requests to join wait for somebody else, so they don't count.
  int get invites;/// Pins lead Chats and Channels, by the person's ID and in their order.
  IList<String> get pinIds; IMap<String, InboxPin> get pins;
 /// Create a copy of InboxView
@@ -841,7 +842,8 @@ class _InboxView implements InboxView {
 /// Chats: Channels lists them under their space so it can be browsed, and
 /// sent over in one go (#248).
 @override final  IList<String> waiting;
-/// Invites nobody has answered yet, whichever view shows.
+/// Invites nobody has answered yet, whichever view shows. This account's
+/// own requests to join wait for somebody else, so they don't count.
 @override final  int invites;
 /// Pins lead Chats and Channels, by the person's ID and in their order.
 @override final  IList<String> pinIds;
