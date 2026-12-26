@@ -1091,14 +1091,14 @@ async fn sync_once(
     let asked = presence.ask();
     let settings = settings.set_presence(asked.state());
     let mut sync = std::pin::pin!(client.sync_once(settings));
-    tokio::select! {
+    let updates = tokio::select! {
         biased;
         updates = applied.recv() => {
-            if let Ok(updates) = updates {
-                members.synced(&updates);
+            if let Ok(updates) = &updates {
+                members.synced(updates);
                 told.1 = true;
-                room_details::joined(client, updates.joined.keys()).await;
             }
+            updates
         },
         res = &mut sync => {
             // It can end in the same poll as it reports its rooms.
@@ -1113,9 +1113,16 @@ async fn sync_once(
             told.1 = res.is_ok();
             return res;
         },
-    }
+    };
     drop((clear, applied));
-    sync.await
+    let joined = async {
+        if let Ok(updates) = &updates {
+            room_details::joined(client, updates.joined.keys()).await;
+        }
+    };
+    // Together: a sync that is not polled may hold a lock on the store that
+    // the other then waits for, for good.
+    tokio::join!(joined, sync).1
 }
 
 /// The sync state once the server has refused this session's token for
@@ -6956,8 +6963,7 @@ async fn identity(
         && match made_by(room).await {
             Some(who) if who == room.own_user_id().as_str() => true,
             // A server that counts may not have told who made it.
-            None => room.joined_members_count() > 0,
-            Some(_) => room.joined_members_count() > 0 && !others_left(room, roster).await,
+            _ => room.joined_members_count() > 0 && !others_left(room, roster).await,
         };
     // The server knows an on-device bridge's room by this account alone.
     let nameless = alone
@@ -12828,11 +12834,16 @@ mod tests {
             ("trap", ROBIN, &v11, false),
             ("claimed", ROBIN, &old, false),
             ("shared", ROBIN, &both, false),
+            ("unknown", "", &v11, false),
         ];
         let mut join = serde_json::Map::new();
         for (room, by, content, _) in &cases {
             let mine = uncounted("m.room.member", &me, json!({"membership": "join"}));
-            let events = json!([made(by, (*content).clone()), mine, gone]);
+            let mut events = vec![mine, gone.clone()];
+            // A server need not have told who made it.
+            if !by.is_empty() {
+                events.push(made(by, (*content).clone()));
+            }
             for counted in [false, true] {
                 let mut body = json!({"state": {"events": events}});
                 if counted {

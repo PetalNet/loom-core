@@ -1917,6 +1917,47 @@ pub(crate) mod tests {
         }
     }
 
+    /// The SDK's half of a sync goes on while the note is seen to. Left
+    /// alone, it could keep a lock on the store that the note waits for.
+    #[tokio::test]
+    async fn a_sync_goes_on_while_the_note_of_declined_rooms_waits() {
+        let (server, client, loom) = with_an_open("invite", PARTY).await;
+        answers(&server, "leave", 200).await;
+        answers(&server, "forget", 200).await;
+        loom.decline_invite(PARTY).await.unwrap();
+        use matrix_sdk::ruma::events::room::member::OriginalSyncRoomMemberEvent;
+        use std::time::Duration;
+        // Something of the SDK's that needs the sync to go on to its end.
+        let (done, mut handled) = tokio::sync::watch::channel(false);
+        client.add_event_handler(async move |_: OriginalSyncRoomMemberEvent| {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            done.send_replace(true);
+        });
+        let me = client.user_id().unwrap().to_string();
+        let body = json!({"next_batch": "elsewhere",
+            "rooms": {"join": {PARTY: {"timeline": {"events": [
+                {"type": "m.room.member", "state_key": me, "sender": me,
+                 "event_id": "$own", "origin_server_ts": 5,
+                 "content": {"membership": "join"}}]}}}}});
+        server
+            .mock_sync()
+            .respond_with_code_and_json(200, body)
+            .mount()
+            .await;
+        let held = super::NOTING.lock().await;
+        let watched = async {
+            let wait = Duration::from_secs(5);
+            let went_on = tokio::time::timeout(wait, handled.wait_for(|done| *done))
+                .await
+                .is_ok();
+            drop(held);
+            went_on
+        };
+        let ((), went_on) = tokio::join!(loom.sync_now(), watched);
+        assert!(went_on, "the sync stood still");
+        assert!(super::declined_rooms(&client).await.is_empty());
+    }
+
     /// Another tab can join the room while this one waits for the store.
     #[tokio::test]
     async fn a_room_joined_while_the_store_is_waited_for_is_not_removed() {
