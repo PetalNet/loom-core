@@ -664,7 +664,11 @@ void main() {
 
     /// Drafts moved out of the way.
     late Map<String, Uint8List> aside;
+
+    /// All that was saved, after each write.
+    late List<Map<String, Uint8List>> states;
     setUp(() {
+      states = [];
       aside = {};
       full = false;
       kept = {};
@@ -702,6 +706,7 @@ void main() {
         value == null
             ? kept.remove(key)
             : kept[key! as String] = value as Uint8List;
+        states.add(Map.of(kept));
         return null;
       });
       addTearDown(
@@ -736,6 +741,48 @@ void main() {
       await t.pumpAndSettle();
       await t.pump(const Duration(seconds: 1));
     }
+
+    // The bar is saved a moment after each change, so what was saved last can
+    // be behind what is sent.
+    testWidgets("is one message, whenever the app closes after it is sent", (
+      t,
+    ) async {
+      final _Chat chat = await run(t);
+      chat.hold = Completer<void>().future;
+      await write(t, "First thought");
+      await t.enterText(find.byType(EditableText), "Teh keys");
+      await t.pump(const Duration(seconds: 1));
+      states.clear();
+      await write(t, "The keys");
+      await t.pump(const Duration(seconds: 1));
+      final List<Map<String, Uint8List>> after = [
+        for (final state in states)
+          if (state.entries.any(
+            (e) =>
+                e.key.contains(":unsent") &&
+                latin1.decode(e.value).contains("The keys"),
+          ))
+            state,
+      ];
+      check(after.length).isGreaterThan(1);
+      for (final state in after) {
+        kept = Map.of(state);
+        await run(t);
+        check(bar(t)).equals("The keys");
+      }
+    });
+
+    testWidgets("that can't be saved is sent, and nothing says otherwise", (
+      t,
+    ) async {
+      final _Chat chat = await run(t);
+      full = true;
+      await write(t, "On my way");
+      await t.pump(const Duration(seconds: 1));
+      check(chat.calls.map((c) => c["text"])).deepEquals(["On my way"]);
+      check(bar(t)).equals("");
+      check(find.text("Could not save this draft.")).findsNothing();
+    });
 
     testWidgets("joins what was typed before it could be read", (t) async {
       await closedOn(t);

@@ -521,14 +521,16 @@ class Composer extends _$Composer {
     _draftTimer = Timer(const Duration(seconds: 2), saveDraft);
   }
 
-  void saveDraft() {
+  /// Saves the bar. When it is just [sent], failing to is nothing to tell or
+  /// to try again: it is cleared next.
+  void saveDraft({bool sent = false}) {
     _draftTimer?.cancel();
     if (_now.editing != null || _outdated) return;
     // The words wait for the files, which are saved until they are gone.
     if (_now.uploading) return unawaited(_storeMedia());
     final String room = _route.roomId;
     if (_cannotSend(room)) return;
-    _saveWords();
+    _saveWords(sent: sent);
     if (!_loadingDraft) {
       _unsynced.add(room);
       _syncTimer?.cancel();
@@ -552,7 +554,7 @@ class Composer extends _$Composer {
   }
 
   /// Saves [_words], or first reads the draft they would replace.
-  void _saveWords() {
+  void _saveWords({bool sent = false}) {
     final String room = _route.roomId;
     final ChatDraft words = _words;
     if (!_loadingDraft) {
@@ -564,6 +566,7 @@ class Composer extends _$Composer {
         words.text,
         words.reply,
         apart ? null : _owed,
+        sent,
       );
     } else if (_draftFailed && _says(words)) {
       _draftFailed = false;
@@ -770,6 +773,7 @@ class Composer extends _$Composer {
     String text,
     Event? reply, [
     List<String>? owed,
+    bool sent = false,
   ]) async {
     final held = <String>[...?owed];
     final Object turn = _bars.saves[room] = Object();
@@ -782,6 +786,7 @@ class Composer extends _$Composer {
     try {
       await save();
     } on Object {
+      if (sent) return;
       if (ref.mounted && _route.roomId == room) {
         report("Could not save this draft.");
       } else if (_bars.at(room) case final bar?) {
@@ -1612,6 +1617,9 @@ class Composer extends _$Composer {
     if (quoted != null && quoted.roomId != target.roomId) {
       return report("Choose the original network to reply.");
     }
+    final ChatAdapter chat = _chat(target.roomId);
+    // Nothing waits for this: it only has its place before the copy.
+    if (chat.keepsUnsent) saveDraft(sent: true);
     // The field stays editable during a send (#120): clear it now, so text
     // typed meanwhile starts the next message, and put it back on failure.
     _setReply(null);
@@ -1620,7 +1628,6 @@ class Composer extends _$Composer {
     // The next message is still to be begun, here or on another device.
     _loaded = (text: "", reply: null);
     _loadedAt = _touched;
-    final ChatAdapter chat = _chat(target.roomId);
     final Future<String?> answer = chat.send(
       ref,
       target.roomId,

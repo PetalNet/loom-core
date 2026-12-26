@@ -149,7 +149,8 @@ class UnsentItems {
 
   /// Notes which draft [item] was sent from. The bar is cleared after this is
   /// saved: closed in between, the draft is still there and is the same
-  /// message. What is saved of it can be a little behind what was sent.
+  /// message. The bar saves its words as they are sent, just before this, so
+  /// a draft with any others is not it.
   static Future<void> _markBar(
     DraftAccess drafts,
     String id,
@@ -162,7 +163,7 @@ class UnsentItems {
         id,
       )).firstOrNull;
       final String words = bar?.caption.trim() ?? "";
-      if (words.isEmpty || !item.text.trim().startsWith(words)) return;
+      if (words.isEmpty || item.text.trim() != words) return;
       item._bar = bar!.id;
       room.version++;
     } on Object {

@@ -144,6 +144,11 @@ abstract class ChatAdapter {
   /// Elsewhere the answer is the message being queued.
   bool get showsBeforeConfirmed => false;
 
+  /// Whether a [send] keeps a copy until the message is out, which has to be
+  /// told apart from the saved draft it came from: that has to hold the same
+  /// words as [send] is called.
+  bool get keepsUnsent => false;
+
   /// Returns a user-facing failure, or null on acceptance.
   Future<String?> send(
     MutationTarget ref,

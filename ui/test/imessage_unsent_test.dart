@@ -287,6 +287,18 @@ void main() {
       check(await text()).equals(("Ha\nHa", null));
     });
 
+    test("and with a draft that only begins like it", () async {
+      final OpenBubblesNetwork before = await start();
+      silent = true;
+      unawaited(before.send(route, "One"));
+      // Still being read for the bar as the other was sent.
+      await saveAppleDraft(room, "ok", null);
+      unawaited(before.send(route, "ok, on my way"));
+      await saved();
+      await (await start()).recoverUnsent(route);
+      check(await text()).equals(("ok, on my way\nok", null));
+    });
+
     test("when it was refused and is with a staged file", () async {
       final OpenBubblesNetwork before = await start();
       code = "offline";
